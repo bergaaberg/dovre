@@ -1,8 +1,8 @@
 /**
  * The Mac's side of the bridge (PLAN D24, WP-N10): the calls a hosted page may make of the Mac's
  * desk, and the state the hub is told of. A call is one of the desk's own (src/agents/desk.ts),
- * which checks what it's given as a route would; nothing else is answered: no terminals, no shell,
- * no files.
+ * which checks what it's given as a route would. The socket also dispatches the opted-in, typed
+ * Rex operations in rex.ts.
  *
  * What the hub keeps (`stateOf`) is metadata only: runs' ids, status, mode and model, the first
  * line of the prompt, cost, and the specs of calls that were denied; sessions as the snapshot holds

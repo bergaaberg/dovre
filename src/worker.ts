@@ -558,6 +558,7 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Wins 
     for (const o of off) console.log(`pack ${o.id}: off, ${o.why}`);
     const app = createApp(env, {
       hub,
+      rex: remote ? (machine, request) => remote.rex(machine, request) : undefined,
       notify: ringer?.notify,
       machines: hub ? async () => (await hub.mac()).machines : undefined,
       events: hub ? (as) => hub.events({ who: currentViewer(), own: own(as) }) : undefined,

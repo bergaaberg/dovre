@@ -18,11 +18,13 @@ import type { HubClient } from "../hosted/client.ts";
 import type { MacView, MachineView } from "../hosted/hub.ts";
 import type { Session } from "../sources/claude.ts";
 import { currentViewer, sees } from "../viewer.ts";
+import type { RexCall, RexReply } from "./rex-contract.ts";
 import { LEGACY_MACHINE, type Call } from "./wire.ts";
 
 type RemoteDesk = Desk & {
   /** Reads the hub's view of the machines again, unless it did a moment ago. */
   refresh(): Promise<void>;
+  rex(machine: string | undefined, request: RexCall): Promise<{ machine: string; reply: RexReply }>;
   /** The models the machines online found in a harness's config (#238), without its default; none: the fixed list stays. */
   foundModels(id: HarnessId): { value: string; label: string }[];
 };
@@ -80,6 +82,14 @@ export function remoteDesk(hub: Pick<HubClient, "mac" | "call">, o: { ttlMs?: nu
   };
 
   return {
+    async rex(machine, request) {
+      await this.refresh();
+      const on = online();
+      const target = machine ?? (on.length === 1 ? on[0]!.id : undefined);
+      if (!target) throw new Error(on.length ? "Configure which machine the pack should use." : "No Mac bridge is online.");
+      const reply = await call(target, request, 25_000) as RexReply;
+      return { machine: target, reply };
+    },
     refresh() {
       if (now() - at < ttl) return Promise.resolve();
       return (inflight ??= hub

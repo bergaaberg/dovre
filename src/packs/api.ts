@@ -132,4 +132,5 @@ export const API_ADDED: Record<string, ApiUse[]> = {
   "2.5": [has("a setting's default", (p) => p.manifest.settings?.some((s) => s.default !== undefined)), has("a setting's kind: number", (p) => p.manifest.settings?.some((s) => s.kind === "number"))],
   "2.6": [forge("shipped"), ...door("ForgeShipped")],
   "2.7": [text("a need's person", /(?:^|[{,(])\s*person\s*:/m)],
+  "2.8": [ctx("rex"), has("manifest.rex", (p) => p.manifest.rex)],
 };

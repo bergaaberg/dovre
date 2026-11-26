@@ -215,6 +215,10 @@ export function mountPacks(app: App, o: MountOpts) {
             audit: (detail, ok) => void logAction(env.DB, { kind: "packs.agent", target: c.manifest.id, detail, ok }).catch(() => {}),
           }),
           pulse: () => pulseNow(),
+          ...(hosted && c.manifest.rex && deps.rex ? { rex: (machine: Parameters<NonNullable<PackContext["rex"]>>[0], request: Parameters<NonNullable<PackContext["rex"]>>[1]) => {
+            if (!/^[\w.-]+\/[\w.-]+$/.test(request.repo) || !owns(ownersIn(env), request.repo.split("/")[0]!)) throw new Error("This repository is outside the instance’s owners.");
+            return deps.rex!(machine, request);
+          } } : {}),
           forge: () => {
             const login = gatherer.peek()?.login;
             if (!login) return undefined;

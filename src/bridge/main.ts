@@ -36,6 +36,7 @@ import { findTool, harnessesOn, withToolDirs } from "../tools.ts";
 import { jwtHeaders, loadCreds, saveCreds, Unpaired } from "./creds.ts";
 import { fileLedger, SENT_FILE } from "./sentfile.ts";
 import { type Bridge, startBridge } from "./mac.ts";
+import { rexBridge } from "./rex.ts";
 import { DIAL_HEADER, dialProof, keyOk } from "./wire.ts";
 
 /** Unpaired or revoked: the launcher doesn't start it again. */
@@ -147,7 +148,8 @@ const sessions = () => {
 };
 
 const desk = localDesk({ env, runner, queue, sessions });
-bridge = startBridge({ url, key, headers, ledger, desk, sessions, version: VERSION, name, log: (l) => console.log(l), onRevoked: () => quit("this machine was unpaired: run `dovre bridge login` again to pair it") });
+const rex = v.DOVRE_REX_SESSION?.trim() ? rexBridge({ codeDir: env.CODE_DIR, owners: ownersIn(env), session: v.DOVRE_REX_SESSION.trim(), client: v.DOVRE_REX_CLIENT?.trim() }) : undefined;
+bridge = startBridge({ url, key, headers, ledger, desk, sessions, rex, version: VERSION, name, log: (l) => console.log(l), onRevoked: () => quit("this machine was unpaired: run `dovre bridge login` again to pair it") });
 console.log(`dovre bridge: ${revision}; ${runner.harnesses().join(", ") || "no agent CLIs found"}; dialling ${new URL(url).host}`);
 
 /** Stop: the bridge, and turns that would otherwise go on unseen. */
