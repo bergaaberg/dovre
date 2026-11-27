@@ -55,3 +55,50 @@ test("the Rex bridge only launches a fixed agent in an approved, registered work
   assert.deepEqual(await bridge(task), { pane });
   assert.equal(calls.filter((call) => call[0] === "rex" && call[6] === "run").length, 1);
 });
+
+test("Rex activity uses the live process and its native report, then rechecks the exact pane on resume", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "dovre-rex-activity-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, "repo");
+  await mkdir(cwd);
+  const session = "session:12345678-1234-1234-1234-123456789abc";
+  const pane = "block:12345678-1234-1234-1234-123456789abc";
+  const block = { label: "shell", block_id: pane, creator_name: "com.superlogical.terminal", placement: "placed" };
+  let harness = "codex";
+  let state = "working";
+  let owner = 10;
+  let live = true;
+  let focused = "";
+  let selected = "";
+  const client = "client:12345678-1234-1234-1234-123456789abc";
+  const bridge = rexBridge({ codeDir: root, owners: "owner", session, run: async (bin, args) => {
+    if (bin === "git") return "https://github.com/owner/repo.git";
+    if (args[5] === "ls") return JSON.stringify({ sessions: [{ session_id: session }] });
+    if (args[5] === "focus") { focused = args[7]!; return ""; }
+    if (args[5] === "client") return JSON.stringify({ clients: [
+      { client_id: client, connection_state: "connected", info: { kind: "app", platform: "macos" } },
+    ] });
+    if (args[5] === `--client=${client}`) { selected = args.at(-1)!; return ""; }
+    if (args[6] === "ls") return JSON.stringify({ blocks: [block] });
+    if (args[6] === "inspect") return JSON.stringify({ session_id: session, block });
+    if (args.at(-1) === "process") return JSON.stringify({ foreground: { pid: 10, argv0: harness, name: live ? harness + (harness === "agy" ? ".123.old" : "") : "zsh", cwd }, last_exit: live ? null : {} });
+    if (args.at(-1) === "program_status") return JSON.stringify({ records: [
+      { app: harness === "agy" ? "antigravity" : harness, state, owner: { pid: owner, name: harness }, updated_at: "2026-11-27T20:00:00Z" },
+    ] });
+    throw new Error("Unexpected Rex command");
+  }});
+  assert.equal((await bridge.activity())[0]?.status, "busy");
+  harness = "agy";
+  state = "blocked";
+  assert.equal((await bridge.activity())[0]?.status, "waiting");
+  owner = 11;
+  assert.equal((await bridge.activity())[0]?.status, "unknown");
+  assert.equal(await bridge({ op: "rex.resume", pane, repo: "owner/other" }), null);
+  assert.equal(focused, "");
+  assert.deepEqual(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), { pane });
+  assert.equal(focused, pane);
+  assert.equal(selected, `session_id=${session}`);
+  live = false;
+  assert.deepEqual(await bridge.activity(), []);
+  assert.equal(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), null);
+});

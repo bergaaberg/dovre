@@ -1,0 +1,74 @@
+import { basename, relative, sep } from "node:path";
+import { realpath } from "node:fs/promises";
+import { owns } from "../owners.ts";
+import type { Session } from "../sources/claude.ts";
+
+export const REX_PANE = /^block:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Rex = (root: string, ...args: string[]) => Promise<string>;
+type Git = (cwd: string) => Promise<string>;
+type Proc = { pid?: number; name?: string; path?: string; argv0?: string; cwd?: string };
+type Record = { id?: string; state?: string; effective_app?: string; app?: string; owner?: Proc; title?: string; updated_at?: string };
+type Block = { block_id: string; label?: string; creator_name?: string; placement?: string };
+
+const harnessOf = (p: Proc) => {
+  const names = [p.name, p.path, p.argv0].flatMap((name) => typeof name === "string" ? [basename(name)] : []);
+  if (names.some((name) => /^codex(?:-aarch64-apple-darwin|-x86_64-apple-darwin)?$/.test(name))) return "codex" as const;
+  if (names.some((name) => /^(?:agy|antigravity)(?:-cli|-binary)?$/.test(name))) return "agy" as const;
+  return undefined;
+};
+
+export function rexActivity(root: string, owners: string, rex: Rex, origin: Git) {
+  const read = async <T>(...args: string[]) => JSON.parse(await rex(root, ...args)) as T;
+  const pane = async (id: string, label?: string): Promise<Session | undefined> => {
+    if (!REX_PANE.test(id)) return undefined;
+    const [process, status] = await Promise.all([
+      read<{ foreground?: Proc; ancestors?: Proc[]; last_exit?: unknown }>("block", "call", "-b", id, "process"),
+      read<{ records?: Record[] }>("block", "call", "-b", id, "program_status").catch(() => undefined),
+    ]);
+    if (process.last_exit != null || !process.foreground) return undefined;
+    const agent = [process.foreground, ...(process.ancestors ?? [])].find((p) => harnessOf(p));
+    if (!agent?.pid) return undefined;
+    const harness = harnessOf(agent)!;
+    const cwd = await realpath(agent.cwd ?? process.foreground.cwd ?? "").catch(() => undefined);
+    if (!cwd) return undefined;
+    const rel = relative(root, cwd);
+    if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) return undefined;
+    const remote = await origin(cwd);
+    const repo = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i.exec(remote.trim())?.[1]?.replace(/\.git$/i, "").toLowerCase();
+    if (!repo || !owns(owners, repo.split("/")[0]!)) return undefined;
+    const app = harness === "agy" ? /^(?:agy|antigravity|antigravity-cli)$/i : /^codex$/i;
+    const signal = status?.records?.find((r) => !r.id && app.test(r.effective_app ?? r.app ?? "") &&
+      (!r.owner || (r.owner.pid === agent.pid && (r.owner.name === agent.name || harnessOf(r.owner) === harness))));
+    const activity = signal?.state === "working" ? "busy" : signal?.state === "blocked" ? "waiting"
+      : ["idle", "done", "error"].includes(signal?.state ?? "") ? "idle" : "unknown";
+    const title = signal?.title || (label && label !== "shell" ? label : harness === "codex" ? "Codex session" : "Antigravity session");
+    const at = Date.parse(signal?.updated_at ?? "");
+    return {
+      sessionId: id.slice("block:".length).toLowerCase(), rexPane: id, kind: "rex", live: true, harness,
+      repo, status: activity, title: title?.replace(/[\r\n]/g, " ").slice(0, 140),
+      statusSince: Number.isFinite(at) ? at : undefined, prs: [], subagentsRunning: 0,
+    };
+  };
+
+  const inspect = async (id: string) => {
+    const info = await read<{ block?: Block; session_id?: string }>("block", "inspect", "--json", "--", id);
+    if (info.block?.block_id !== id || info.block.creator_name !== "com.superlogical.terminal" || info.block.placement !== "placed" ||
+        !/^session:[\da-f-]{36}$/i.test(info.session_id ?? "")) return undefined;
+    const live = await pane(id, info.block.label);
+    return live ? { live, session: info.session_id! } : undefined;
+  };
+
+  const list = async () => {
+    const { sessions } = await read<{ sessions?: { session_id: string }[] }>("ls", "--json");
+    const lists = await Promise.all((sessions ?? []).slice(0, 12).map(({ session_id }) =>
+      read<{ blocks?: Block[] }>("block", "ls", "-s", session_id, "--json").then((r) => r.blocks ?? []).catch(() => [])));
+    const blocks = lists.flat().filter((b) => b.creator_name === "com.superlogical.terminal" && b.placement === "placed").slice(0, 48);
+    const active: Session[] = [];
+    for (let i = 0; i < blocks.length; i += 6) {
+      const batch = await Promise.all(blocks.slice(i, i + 6).map((b) => pane(b.block_id, b.label).catch(() => undefined)));
+      active.push(...batch.filter((s) => s !== undefined));
+    }
+    return active;
+  };
+  return { inspect, list };
+}

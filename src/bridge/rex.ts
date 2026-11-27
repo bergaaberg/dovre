@@ -6,11 +6,12 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { checkoutOf, checkouts } from "../checkouts.ts";
 import type { RexReply, RexWorktree } from "./rex-contract.ts";
+import { rexActivity, REX_PANE } from "./rex-activity.ts";
 import type { Call } from "./wire.ts";
 
 const exec = promisify(execFile);
 const REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
-const PANE = /^block:[0-9a-f-]{36}$/i;
+const PANE = REX_PANE;
 const agents = new Set(["codex", "claude", "agy"]);
 const labelFor = (repo: string, number: number) => {
   const key = createHash("sha256").update(`${repo}#${number}`).digest("hex").slice(0, 12);
@@ -66,12 +67,34 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
     return { pane: found[0]?.block_id, session };
   };
 
-  const focus = async (root: string, pane: string, session: string) => {
+  const focus = async (root: string, pane: string, session: string, selectApp = false) => {
     await rex(root, "focus", "--", pane);
-    if (o.client) await rex(root, `--client=${o.client}`, "do", "session.select", `session_id=${session}`);
+    let client = o.client;
+    if (selectApp && !client) {
+      const raw = await rex(root, "client", "ls", "--json").catch(() => "");
+      if (raw) {
+        const { clients } = JSON.parse(raw) as { clients?: {
+          client_id: string; connection_state?: string; info?: { kind?: string; platform?: string };
+        }[] };
+        const apps = (clients ?? []).filter((c) => c.connection_state === "connected" &&
+          c.info?.kind === "app" && c.info.platform === "macos" && /^client:[0-9a-f-]{36}$/i.test(c.client_id));
+        if (apps.length === 1) client = apps[0]!.client_id;
+      }
+    }
+    if (client) await rex(root, `--client=${client}`, "do", "session.select", `session_id=${session}`);
   };
 
-  return async (c: Call): Promise<RexReply> => {
+  const activity = (root: string) => rexActivity(root, o.owners, rex, (cwd) =>
+    command("git", ["config", "--get", "remote.origin.url"], cwd));
+
+  const answer = async (c: Call): Promise<RexReply> => {
+    if (c.op === "rex.resume" && typeof c.pane === "string" && PANE.test(c.pane)) {
+      const root = await realpath(o.codeDir);
+      const current = await activity(root).inspect(c.pane);
+      if (!current || current.live.repo !== c.repo) return null;
+      await focus(root, c.pane, current.session, true);
+      return { pane: c.pane };
+    }
     if (c.op !== "rex.worktrees" && c.op !== "rex.launch" && c.op !== "rex.focus") throw new Error("Unknown Rex operation.");
     if (typeof c.repo !== "string" || !REPO.test(c.repo)) throw new Error("Choose a GitHub repository.");
     const repo = c.repo.toLowerCase();
@@ -117,4 +140,5 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
       active.delete(label);
     }
   };
+  return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list() });
 }
