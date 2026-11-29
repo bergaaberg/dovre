@@ -215,8 +215,12 @@ export function mountPacks(app: App, o: MountOpts) {
             audit: (detail, ok) => void logAction(env.DB, { kind: "packs.agent", target: c.manifest.id, detail, ok }).catch(() => {}),
           }),
           pulse: () => pulseNow(),
+          ...(hosted && c.manifest.rex && deps.rex ? { rex: (machine: Parameters<NonNullable<PackContext["rex"]>>[0], request: Parameters<NonNullable<PackContext["rex"]>>[1]) => {
+            if (!/^[\w.-]+\/[\w.-]+$/.test(request.repo) || !owns(ownersIn(env), request.repo.split("/")[0]!)) throw new Error("This repository is outside the instance’s owners.");
+            return deps.rex!(machine, request);
+          } } : {}),
           forge: () => {
-            const login = gatherer.peek()?.login;
+            const login = gatherer.peek()?.login ?? (c.manifest.pageData === "cached" ? env.GITHUB_USER : undefined);
             if (!login) return undefined;
             const owners = ownersIn(env);
             const f = forge;
@@ -240,7 +244,7 @@ export function mountPacks(app: App, o: MountOpts) {
             if (typeof svg === "string" && svg.length <= 200_000 && /^\s*<svg[\s>]/.test(svg)) deps.startPicture?.(svg);
           },
           page: async (cx, o) => {
-            const { frame } = await page({ path: cx.req.path });
+            const { frame } = await page({ path: cx.req.path, cached: c.manifest.pageData === "cached" });
             return cx.html(shell({ title: o.title, frame, current: o.current ?? cx.req.path, body: boxed(o.body, c.manifest.id, c.manifest.name, "page", packLog(c.manifest.id)), head: guardHtml(o.head, c.manifest.name, "page head", packLog(c.manifest.id)) }));
           },
           dockPage: (cx, o) => cx.html(dockShell({ title: o.title, full: `/${c.manifest.id}`, body: boxed(o.body, c.manifest.id, c.manifest.name, "dock", packLog(c.manifest.id)), head: guardHtml(o.head, c.manifest.name, "dock head", packLog(c.manifest.id)), styles: PACK_CSS ? [PACK_CSS.path] : undefined, scripts: packScripts })),

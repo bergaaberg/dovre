@@ -14,6 +14,8 @@ import { repoOf } from "../format.ts";
 
 export type Session = {
   sessionId: string;
+  /** An interactive Rex pane. Its synthetic session ID is the pane UUID. */
+  rexPane?: string;
   /** Hosted, with several machines: the one it's on (H7). */
   machine?: string;
   /** Which agent CLI the session belongs to; Claude Code unless set. */
@@ -295,12 +297,12 @@ export async function loadSessions(claude: string, opts: { days?: number; limit?
       since.set(j.sessionId, j.statusUpdatedAt ?? j.updatedAt);
       if (typeof j.entrypoint === "string" && j.entrypoint.startsWith("sdk")) headless.add(j.sessionId);
     }
-    for (const a of opts.agents)
+    for (const a of opts.agents.filter((a) => typeof a.pid === "number" && Number.isSafeInteger(a.pid) && a.pid > 0 && isAlive(a.pid)))
       live.push(await buildAsync({ sessionId: a.sessionId, live: true, pid: a.pid, status: a.status, statusSince: since.get(a.sessionId) ?? a.updatedAt ?? a.startedAt, name: a.name, cwd: a.cwd, waitingFor: a.waitingFor, kind: headless.has(a.sessionId) ? "headless" : a.kind }, await transcriptOfAsync(claude, a.sessionId), history, 4 * 1024 * 1024));
   } else {
     for (const f of registry) {
       const s = await read(f);
-      if (!s?.sessionId || !isAlive(Number(s.pid))) continue;
+      if (!s?.sessionId || !Number.isSafeInteger(s.pid) || s.pid <= 0 || !isAlive(s.pid)) continue;
       live.push(await buildAsync({ sessionId: s.sessionId, live: true, pid: s.pid, status: s.status, statusSince: s.statusUpdatedAt ?? s.updatedAt, name: s.name, cwd: s.cwd }, await transcriptOfAsync(claude, s.sessionId), history, 4 * 1024 * 1024));
     }
   }

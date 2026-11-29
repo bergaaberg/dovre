@@ -1,3 +1,4 @@
+import type { RexCall, RexReply } from "../bridge/rex-contract.ts";
 /**
  * Dovre Packs (PLAN D15, D22, D23): every app Dovre works with beyond the core comes as a pack,
  * kept in the instance's own packs repo and listed in that machine's config (PACKS). Core never
@@ -24,7 +25,7 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  */
-export const PACK_API = "2.7";
+export const PACK_API = "2.10";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -85,6 +86,10 @@ export type PackManifest = {
   description: string;
   domain: PackDomain;
   execution?: ExecutionAffinity;
+  /** Its routes load their own data. Use the last snapshot for the shell and skip global beforePage hooks. */
+  pageData?: "cached";
+  /** Ask the viewer’s bridge for its opt-in Rex operations. */
+  rex?: boolean;
   /** CLIs it needs on PATH (local). */
   requiredBinaries?: string[];
   /** API 1.26: programs it may run with `ctx.run` when they're on PATH (local), besides `requiredBinaries`; a missing one doesn't turn it off. Plain names, never an agent CLI. */
@@ -528,6 +533,8 @@ export type PackContext = {
   checkouts(): string[];
   /** A checkout's folder by name, or null when it isn't one of `checkouts()` (always, hosted). */
   checkout(name: unknown): string | null;
+  /** Hosted, for packs declaring rex. Calls are limited to repos covered by this instance’s owners. */
+  rex?(machine: string | undefined, request: RexCall): Promise<{ machine: string; reply: RexReply }>;
   /**
    * Whether something works here, and why not when it doesn't: the one answer for what's local
    * only or needs my OK (#484). `ask` (the bar), `ring`, `acts` (Bino's cards), `tools` (agent

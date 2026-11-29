@@ -90,6 +90,9 @@ test("from agents --json: a session started with claude -p is headless, not a te
   writeFileSync(join(dir, "sessions", "100.json"), line({ pid: 100, sessionId: "aaa", entrypoint: "cli", statusUpdatedAt: 5 }));
   writeFileSync(join(dir, "sessions", "300.json"), line({ pid: 300, sessionId: "ccc", entrypoint: "sdk-cli", statusUpdatedAt: 6 }));
   const agents = [{ sessionId: "aaa", pid: 100, kind: "interactive" }, { sessionId: "ccc", pid: 300, kind: "interactive" }];
-  const { live } = await loadSessions(dir, { agents });
+  const { live } = await loadSessions(dir, { agents: [...agents,
+    { sessionId: "ancient", status: "waiting" },
+    { sessionId: "dead", pid: 999, status: "busy" },
+  ], isAlive: (pid) => pid === 100 || pid === 300 });
   assert.deepEqual(Object.fromEntries(live.map((s) => [s.sessionId, s.kind])), { aaa: "interactive", ccc: "headless" });
 });

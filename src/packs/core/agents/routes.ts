@@ -5,6 +5,9 @@
  * what it's given as a route would; here is only what's about the page: flashes, back where I was,
  * sessions cleared away.
  */
+import { html } from "hono/html";
+import { Confirm, Notice, PageHeader } from "../../../ui/kit.ts";
+import { strictOrigin } from "../../../strict.ts";
 import type { Context, Hono } from "hono";
 import { type Done, type Desk, SID } from "../../../agents/desk.ts";
 import type { Dismissed } from "../../../agents/dismissed.ts";
@@ -169,9 +172,39 @@ export function agentRoutes(app: Hono<AppEnv>, ctx: PackContext, { desk, dismiss
     flashes.delete(run.id);
     return ctx.page(c, agentPage({ sessionId: run.id, turns: [{ role: "user", text: run.prompt }], run, pair: run.pair, flash, mac: macOf(run.id), diff: ctx.hosted || run.sandbox ? undefined : diffOf(ctx.env.CODE_DIR, run.cwd) }));
   });
+  const rexSession = (sid: string) => SID.test(sid)
+    ? sessionsOf(desk, here).live.find((s) => s.sessionId === sid && s.rexPane === `block:${sid}`)
+    : undefined;
+  app.post("/agents/s/:sid/rex", strictOrigin, async (c) => {
+    const sid = c.req.param("sid");
+    const session = rexSession(sid);
+    const host = desk.machineOf?.(sid);
+    const to = `/agents/s/${encodeURIComponent(sid)}`;
+    if (!session?.rexPane || !session.repo || !host?.online || !ctx.rex) return c.redirect(`${to}?rex=unavailable`, 303);
+    const result = await ctx.rex(host.id, { op: "rex.resume", repo: session.repo, pane: session.rexPane }).catch(() => undefined);
+    const ok = !!result?.reply && !Array.isArray(result.reply) && result.reply.pane === session.rexPane;
+    await ctx.logged({ kind: "rex", target: sid, ok });
+    if (!ok) return c.redirect(`${to}?rex=unavailable`, 303);
+    const back = (await c.req.parseBody()).back === "page" ? refBack(c, to) : to;
+    if (back === to) return c.redirect(`${to}?rex=focused`, 303);
+    const page = new URL(back, c.req.url);
+    page.searchParams.set("status", "focused");
+    return c.redirect(page.pathname + page.search, 303);
+  });
   app.get("/agents/s/:sid", async (c) => {
     const sid = c.req.param("sid");
     if (!SID.test(sid)) return c.notFound();
+    const pane = rexSession(sid);
+    if (pane) {
+      const connected = desk.machineOf?.(sid)?.online;
+      const result = c.req.query("rex");
+      return ctx.page(c, { title: "Rex agent", current: "/agents", body: html`
+        ${PageHeader({ title: pane.title ?? pane.repo ?? "Rex agent", sub: pane.repo, crumbs: [{ href: "/agents", label: "Agents" }] })}
+        ${result === "focused" ? Notice({ tone: "ok", children: "Pane focused in Rex." }) : ""}
+        ${!connected || result === "unavailable" ? Notice({ tone: "warn", children: "Couldn’t focus this pane. Check that Rex and its Mac are online." }) : ""}
+        ${connected ? Confirm({ kind: "agents.rex", action: `/agents/s/${sid}/rex`, label: "Resume in Rex", question: "Focus this agent’s pane in Rex?" }) : ""}
+      ` });
+    }
     const v = await desk.session(sid);
     if (!v) return gone(c);
     const flash = flashes.get(sid);

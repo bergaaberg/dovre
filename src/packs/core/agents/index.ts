@@ -17,6 +17,7 @@
 import { type Spend, spendKeeper, spendStats } from "./spend.ts";
 import { html } from "hono/html";
 import type { Desk } from "../../../agents/desk.ts";
+import { latestRuns } from "../../../agents/latest.ts";
 import type { Dismissed } from "../../../agents/dismissed.ts";
 import type { Run } from "../../../agents/runner.ts";
 import type { Ghe } from "../../../sources/ghe.ts";
@@ -89,6 +90,32 @@ export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, 
     return spent;
   };
   const sessions = (cleared?: boolean) => sessionsOf(desk, here, cleared ? dismissed : undefined);
+  const activity = async () => {
+    const view = desk.view();
+    const current = desk.activity ? await desk.activity() : here || view.here || view.runs.length
+      ? { live: (view.sessions ?? here?.sessions() ?? NONE).live, runs: view.runs }
+      : undefined;
+    if (!current) return undefined;
+    const live = current.live.filter((s) => s.status === "busy" || s.status === "waiting" || !!s.rexPane);
+    const ids = new Set(live.map((s) => s.sessionId));
+    const ongoing = latestRuns(current.runs).filter((r) =>
+      r.status === "running" && !ids.has(r.sessionId ?? (r.forked ? undefined : r.resumed) ?? ""));
+    return [
+      ...live.map((s) => ({
+        title: s.name || s.title || s.branch || s.repo || "Agent session",
+        repo: s.repo, harness: s.harness ?? "claude", href: AGENT_LINKS.session(s.sessionId),
+        state: s.status === "waiting" ? "waiting" : s.status === "busy" ? "working" : s.status === "idle" ? "idle" : "unknown",
+        ...(s.rexPane ? { resume: `${AGENT_LINKS.session(s.sessionId)}/rex` } : {}),
+        at: s.statusSince ?? (Date.parse(s.lastAt ?? "") || 0),
+      })),
+      ...ongoing.map((r) => ({
+        title: r.prompt.split("\n", 1)[0]?.slice(0, 140) || r.repo || "Agent run",
+        repo: r.repo, harness: r.harness,
+        href: r.sessionId ? AGENT_LINKS.session(r.sessionId) : AGENT_LINKS.run(r.id),
+        state: "working", at: r.startedAt,
+      })),
+    ];
+  };
   let stop = () => {};
   // Auto runs (#207): the limits and the last pass, kept for needs and the Settings panel.
   let auto: AutoSettings = { ...DEFAULT_AUTO };
@@ -110,6 +137,7 @@ export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, 
       domain: "general",
       answers: ["agents:many", "agents:some"],
       execution: "any",
+      rex: true,
       paths: ["worktrees"],
       rings: [
         { kind: "agent-ask", label: "An agent needs my OK", hint: "A permission question, or a tool it was refused" },
@@ -127,7 +155,7 @@ export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, 
         ],
       },
     },
-    writes: [{ kind: SANDBOX_KIND, label: "Open a PR adding a repo's sandbox files (setup)" }],
+    writes: [{ kind: SANDBOX_KIND, label: "Open a PR adding a repo's sandbox files (setup)" }, { kind: "rex", label: "Resume an agent in Rex" }],
     setup: sandboxes.setup,
     async refresh(ctx, o) {
       if (o?.asked) spentOf(ctx)?.read(true);
@@ -140,7 +168,7 @@ export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, 
       if (JSON.stringify(pass) !== before) ctx.publish(["agents"]);
     },
     // Where its pages are (#394), and its auto runs for Auto review (#326): only with the forge, where they run at all.
-    shares: (ctx) => ({ agent: AGENT_LINKS, ...(github ? { auto: autoShare(ctx.db, desk, { owners: github.owners, ...(ctx.env.TZ_NAME ? { tz: ctx.env.TZ_NAME } : {}) }) } : {}) }),
+    shares: (ctx) => ({ agent: AGENT_LINKS, activity, ...(github ? { auto: autoShare(ctx.db, desk, { owners: github.owners, ...(ctx.env.TZ_NAME ? { tz: ctx.env.TZ_NAME } : {}) }) } : {}) }),
     settings: (ctx) => (github ? autoPanel(auto, pass, ctx.env.GHE_HOST ?? "github.com", ctx.env.TZ_NAME, notifyQuiet) : ""),
     // Agent spend on /stats, where it's read (#387): read again when Stats asks and it's older than ten minutes.
     ...(spend

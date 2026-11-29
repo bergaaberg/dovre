@@ -70,6 +70,8 @@ export type Desk = {
   view(): DeskView;
   /** Hosted: reads what the Mac last said again, before a page is drawn (the app calls it after its guard). */
   refresh?(): Promise<void>;
+  /** Hosted: current activity from connected, visible machines, or undefined when unavailable. */
+  activity?(): Promise<{ live: Session[]; runs: Run[] } | undefined>;
   /** The checkouts agents may start in: on `machine` (hosted; throws when it doesn't answer), else all of them. */
   repos(machine?: string): Promise<string[]>;
   /** Hosted: the machine a session or run is on. */
