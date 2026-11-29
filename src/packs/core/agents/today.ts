@@ -24,6 +24,7 @@ const short = (repo: string, org: string) => repo.replace(`${org}/`, "");
 function sessionState(a: Session) {
   if (a.status === "busy") return { pulse: "busy", st: st("acc", "Working") };
   if (a.status === "waiting") return { pulse: "bad", st: st("bad", a.waitingFor ? `Needs your OK: ${a.waitingFor}` : "Needs your OK") };
+  if (a.rexPane) return { pulse: "idle", st: st("mute", a.status === "idle" ? "Ready for a prompt" : "Status unavailable") };
   return { pulse: "warn", st: st("warn", "Waiting for you") };
 }
 
@@ -47,7 +48,7 @@ function agentRow(a: Session, s: Snapshot) {
         })}</dd>`
       : ""
   }${a.cost ? html`<dt>Cost</dt><dd>$${a.cost.toFixed(2)}</dd>` : ""}</dl>
-<div class="buttons"><a class="btn primary" href="/agents/s/${a.sessionId}">Open the conversation</a>${a.repo ? html`<a class="btn ghost" href="/agents/new?repo=${encodeURIComponent(a.repo)}">New session here</a>` : ""}</div>
+<div class="buttons"><a class="btn primary" href="/agents/s/${a.sessionId}">${a.rexPane ? "Open Rex pane" : "Open the conversation"}</a>${a.repo ? html`<a class="btn ghost" href="/agents/new?repo=${encodeURIComponent(a.repo)}">New session here</a>` : ""}</div>
 </div>
 </details>
 </li>`;
@@ -87,7 +88,7 @@ export function agentPicks(live: Session[], runs: Run[], now: number, max = 5): 
 export function agentsCard(s: Snapshot, sessions: Sessions, runs: Run[], now: number) {
   const live = sessions.live;
   const here = latestRuns(runs).filter((r) => r.status === "running" || now - r.startedAt < 6 * 3600e3);
-  const needs = live.filter((a) => a.status !== "busy").length + here.filter((r) => r.status !== "running" && r.events.some((e) => e.t === "denied")).length;
+  const needs = live.filter((a) => a.status === "waiting" || (!a.rexPane && a.status !== "busy")).length + here.filter((r) => r.status !== "running" && r.events.some((e) => e.t === "denied")).length;
   const working = live.filter((a) => a.status === "busy").length + here.filter((r) => r.status === "running").length;
   const { shown, more, done } = agentPicks(live, runs, now);
   const spend = live.reduce((n, a) => n + (a.cost ?? 0), 0);

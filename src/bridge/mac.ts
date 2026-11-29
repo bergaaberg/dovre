@@ -17,7 +17,7 @@ import type { Run } from "../agents/runner.ts";
 import type { Session } from "../sources/claude.ts";
 import { bytesOf, frameKind, type Ledger, recordedDial } from "../sent.ts";
 import { answerCall, stateOf } from "./serve.ts";
-import { type Channel, channel, hello, parseDown, sessionKey, type Up } from "./wire.ts";
+import { type Call, type Channel, channel, hello, parseDown, sessionKey, type Up } from "./wire.ts";
 
 /** As much of a WebSocket as this uses (the global one in Node, or a test's). */
 export type BridgeSocket = {
@@ -43,6 +43,7 @@ type BridgeOpts = {
   /** This machine's name for itself (its hostname), for pages to tell machines apart. */
   name?: string;
   desk: Desk;
+  rex?: (call: Call) => Promise<unknown>;
   /** The agents' sessions, read again (metadata, as the snapshot holds them). */
   sessions: () => Promise<{ live: Session[]; recent: Session[] }>;
   version?: string;
@@ -192,7 +193,7 @@ export function startBridge(o: BridgeOpts): Bridge {
     } else if (d.t === "watch") watch(d.on);
     else if (d.t === "call") {
       try {
-        const value = await answerCall(o.desk, d.call);
+        const value = d.call.op.startsWith("rex.") && o.rex ? await o.rex(d.call) : await answerCall(o.desk, d.call);
         await send({ t: "reply", id: d.id, ok: true, value: value ?? null }, d.call.op);
       } catch (e) {
         await send({ t: "reply", id: d.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 500) }, d.call.op);
