@@ -843,6 +843,37 @@ test("found models (#238): the Mac reports what its CLIs' configs name, the hub 
   }
 });
 
+test("live agent activity includes only connected machines visible to the viewer", async () => {
+  const { remoteDesk } = await import("../src/bridge/remote.ts");
+  const { viewingAs } = await import("../src/viewer.ts");
+  const state = (id: string) => ({
+    at: 1, harnesses: ["claude"], runs: [],
+    sessions: { live: [{ sessionId: id, status: "busy" }], recent: [] },
+  });
+  let offline = false;
+  let unavailable = false;
+  const desk = remoteDesk({
+    mac: async () => {
+      if (unavailable) throw new Error("Hub unavailable");
+      return { watching: true, machines: [
+        { id: "current", online: !offline, owner: "me@example.com", state: state("mine") },
+        { id: "old", online: false, state: state("old") },
+        { id: "private", online: true, owner: "elsewhere@example.com", state: state("private") },
+      ] };
+    },
+    call: async () => ({ ok: false, error: "Unexpected call" }),
+  }, { ttlMs: 0 });
+  await viewingAs("me@example.com", async () => {
+    assert.deepEqual((await desk.activity?.())?.live.map((s) => s.sessionId), ["mine"]);
+    assert.deepEqual(desk.view().sessions?.live.map((s) => s.sessionId), ["mine", "old"]);
+    unavailable = true;
+    assert.equal(await desk.activity?.(), undefined);
+    unavailable = false;
+    offline = true;
+    assert.equal(await desk.activity?.(), undefined);
+  });
+});
+
 test("hub: changes reach pages one per gap at most, the first at once and a burst after it merged into one", async () => {
   const { state } = fakeState();
   const hub = new DovreHub(state, { DB: undefined as never, BRIDGE_KEY: KEY });

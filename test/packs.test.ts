@@ -1177,6 +1177,23 @@ test("beforePage: the core waits for the packs together, 1.5 s at most; one that
   assert.ok(Date.now() - t < 1000, "nothing to wait for: no wait");
 });
 
+test("cached pack pages skip global before-page refreshes", async () => {
+  let refreshes = 0;
+  const watcher = pack({ id: "watcher" }, { beforePage: async () => void refreshes++ });
+  const workspace = pack({ id: "workspace", api: "2.9", pageData: "cached" }, {
+    routes(app, ctx) {
+      app.get("/workspace", (c) => ctx.page(c, { title: "Workspace", body: html`<h1>Workspace</h1>` }));
+    },
+  });
+  const { get } = signedIn(snapshot(), {}, { packs: [watcher, workspace] });
+  const result = await get("/workspace");
+  assert.equal(result.status, 200);
+  assert.match(await result.text(), /<h1>Workspace<\/h1>/);
+  assert.equal(refreshes, 0);
+  await get("/prs");
+  assert.equal(refreshes, 1, "other pages still refresh normally");
+});
+
 test("dock: a pack's button beside Bino's on every page but its own, cut to size, hostile text inert; its dock pages may be framed, others not; one that throws adds none", async () => {
   const chat = pack(
     { id: "chat" },

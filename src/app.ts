@@ -19,7 +19,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { type AccessVerifier, COOKIE, allowed, isLocal, isOwnOrigin, publicOriginOf, sameSecret, secureCookie } from "./access.ts";
 import { recentActions } from "./actions/deploys.ts";
 import type { App, AppEnv, Env } from "./env.ts";
-import type { Gatherer, Snapshot } from "./gather.ts";
+import { emptySnapshot, type Gatherer, type Snapshot } from "./gather.ts";
 import { type Need } from "./home/needs.ts";
 import { type Frame, html, type NavItem, SIDE_JS, SIDE_PATH, shell } from "./html.ts";
 import { homePage } from "./pages/home.ts";
@@ -347,7 +347,10 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     if (forgeHidden(path)) return c.notFound();
     const rest = async () => {
       // What the packs bring up to date before a page is drawn (hosted agents: what the Mac last said); a moment at most, and a page's event stream needs none.
-      if (path !== "/events") await beforePages(shown(), ctxOf, (id, line) => packLog(id)(line));
+      const segment = path.split("/")[1];
+      const ownsData = shown().some((pack) => pack.manifest.pageData === "cached" &&
+        (segment === pack.manifest.id || pack.manifest.paths?.includes(segment ?? "")));
+      if (path !== "/events" && !ownsData) await beforePages(shown(), ctxOf, (id, line) => packLog(id)(line));
       await next();
     };
     // Hosted, the rest is for this person (src/viewer.ts): what's private to someone shows only to them.
@@ -439,15 +442,17 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     return { ...f, nav, bino: false, docks: [], asks: [], banners: [], session: { name: m.name, home: on ? (packNav()[0]?.href ?? `/${m.id}`) : own } };
   };
 
-  const page = async (o: { wait?: boolean; /** The page's path: a pack's bar may leave its own page out. */ path?: string } = {}): Promise<{ s: Snapshot; frame: Frame }> => {
+  const page = async (o: { wait?: boolean; cached?: boolean; /** The page's path: a pack's bar may leave its own page out. */ path?: string } = {}): Promise<{ s: Snapshot; frame: Frame }> => {
     const t0 = performance.now();
     await Promise.all([layout.ready, onboarding.ready]);
-    const got = gatherer.peek() ? await gatherer.get({ wait: o.wait }) : await Promise.race([gatherer.get(), new Promise<undefined>((res) => setTimeout(res, 1200))]);
+    const kept = gatherer.peek();
+    const got = o.cached ? kept ?? emptySnapshot({ at: 0, org: env.GHE_ORG, login: env.GITHUB_USER ?? "", name: signedInName() ?? "" })
+      : kept ? await gatherer.get({ wait: o.wait }) : await Promise.race([gatherer.get(), new Promise<undefined>((res) => setTimeout(res, 1200))]);
     const waited = performance.now() - t0;
     if (waited >= 1) tryGetContext<AppEnv>()?.set(WAITED, (tryGetContext<AppEnv>()?.get(WAITED) ?? 0) + waited);
     if (!got) throw new Pending();
     const keys = await keyPrefs.get(currentViewer()).catch(() => undefined);
-    return { s: got, frame: { ...frameOf(got, o.path ?? tryGetContext()?.req.path), keys } };
+    return { s: got, frame: { ...frameOf(got, o.path ?? tryGetContext()?.req.path), ...(o.cached && !kept ? { syncedAt: undefined } : {}), keys } };
   };
 
   // "Since I last looked" (#421): when this person last had Today open, kept per person.

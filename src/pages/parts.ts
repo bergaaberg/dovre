@@ -120,7 +120,8 @@ export function sessionItem(s: Session, ctx: { org: string; mine: Map<string, Pr
       ? { tone: "ok" as const, label: "working" }
       : s.status === "waiting"
         ? { tone: "bad" as const, label: s.waitingFor ? `needs you: ${s.waitingFor}` : "needs your OK" }
-        : { tone: "warn" as const, label: "waiting for you" }
+        : s.rexPane ? { tone: undefined, label: s.status === "idle" ? "ready for a prompt" : "status unavailable" }
+          : { tone: "warn" as const, label: "waiting for you" }
     : { tone: undefined, label: "ended" };
   const prs = s.prs.slice(-(ctx.prs ?? 4));
   const line: Child[] = [];

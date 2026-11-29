@@ -16,7 +16,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
    shell + kit, hub (live.ts), gather + snapshot, agent runner, search,
    My list, Bino, notifications, actions log, Settings
    src/pack.ts            the contract, as packs import it (`dovre/pack.ts`)
-   src/packs/types.ts     its types (PACK_API = "2.8")
+   src/packs/types.ts     its types (PACK_API = "2.10")
    src/packs/registry.ts  core's side of every hook
    src/packs/hooks.ts     every hook, as one table
    src/packs/mount.ts     each pack's ctx, and where its hooks and routes are mounted
@@ -402,6 +402,8 @@ Also:
   | 2.6 | `forge().shipped(since)`: what shipped in the owners' repos since a day (`YYYY-MM-DD`, 92 days back at most), as a `ForgeShipped`: the PRs merged (repo, number, title, url, mergedAt, author; the 3000 newest at most, `more` when there were more), the releases published (drafts left out) and the tags with no release, each newest first and kept a few minutes. Optional like the other reads: a forge that doesn't say has none. |
   | 2.7 | A need's `person` (`PackNeed.person`): the one person it's for, by the email they sign in with. Only they are told of it: its row in what needs me, its ring and what Bino hears of it. Without it a need is everyone's on the cockpit, as before. Read for no one (local), a need that names someone is left out, and one whose `person` isn't text is dropped, never widened. A pack that sets it declares `api: "2.7"`, or an older core would show the need to all. |
   | 2.8 | A pack declaring `manifest.rex` can use the hosted `ctx.rex` to list verified worktrees, launch a fixed agent in Rex, or focus a task pane on the viewer’s opted-in machine. The Mac validates its own checkouts and arguments. |
+  | 2.9 | `manifest.pageData: "cached"` makes a pack’s own routes skip global before-page refreshes and draws the shell from the last snapshot or its empty state. The pack chooses when to load external data. |
+  | 2.10 | Rex pane resume lets opted-in packs send `rex.resume` to focus a verified live coding agent pane on its paired Mac. |
 
 ## Open questions
 

@@ -25,7 +25,7 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  */
-export const PACK_API = "2.8";
+export const PACK_API = "2.10";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -86,6 +86,8 @@ export type PackManifest = {
   description: string;
   domain: PackDomain;
   execution?: ExecutionAffinity;
+  /** Its routes load their own data. Use the last snapshot for the shell and skip global beforePage hooks. */
+  pageData?: "cached";
   /** Ask the viewer’s bridge for its opt-in Rex operations. */
   rex?: boolean;
   /** CLIs it needs on PATH (local). */

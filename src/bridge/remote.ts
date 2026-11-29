@@ -42,6 +42,7 @@ export function remoteDesk(hub: Pick<HubClient, "mac" | "call">, o: { ttlMs?: nu
   const now = o.now ?? Date.now;
   let last: MacView | undefined;
   let at = 0;
+  let refreshed = false;
   let inflight: Promise<void> | undefined;
   /** Which machine each session and run is on, from what they last said. */
   let owner = new Map<string, string>();
@@ -91,12 +92,13 @@ export function remoteDesk(hub: Pick<HubClient, "mac" | "call">, o: { ttlMs?: nu
       return { machine: target, reply };
     },
     refresh() {
-      if (now() - at < ttl) return Promise.resolve();
+      if (refreshed && now() - at < ttl) return Promise.resolve();
       return (inflight ??= hub
         .mac()
         .then((v) => {
           last = v;
           at = now();
+          refreshed = true;
           const next = new Map<string, string>();
           for (const m of v.machines) {
             const s = stateSessions(m);
@@ -105,8 +107,17 @@ export function remoteDesk(hub: Pick<HubClient, "mac" | "call">, o: { ttlMs?: nu
           }
           owner = next;
         })
-        .catch(() => {})
+        .catch(() => { refreshed = false; })
         .finally(() => (inflight = undefined)));
+    },
+    async activity() {
+      await this.refresh();
+      const connected = online().filter((m) => m.state);
+      if (!refreshed || !connected.length) return undefined;
+      return {
+        live: connected.flatMap((m) => stateSessions(m).live.map((x) => tag(x, m))),
+        runs: connected.flatMap((m) => ((m.state?.runs ?? []) as Run[]).map((r) => tag(r, m))),
+      };
     },
     view(): DeskView {
       const all = machines();

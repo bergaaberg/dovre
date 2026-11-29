@@ -133,4 +133,6 @@ export const API_ADDED: Record<string, ApiUse[]> = {
   "2.6": [forge("shipped"), ...door("ForgeShipped")],
   "2.7": [text("a need's person", /(?:^|[{,(])\s*person\s*:/m)],
   "2.8": [ctx("rex"), has("manifest.rex", (p) => p.manifest.rex)],
+  "2.9": [has("manifest.pageData", (p) => p.manifest.pageData)],
+  "2.10": [text("Rex pane resume", /\bop\s*:\s*["']rex\.resume["']/)],
 };

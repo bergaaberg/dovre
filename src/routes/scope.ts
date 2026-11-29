@@ -40,7 +40,7 @@ export type AppScope = {
   /** Whether the cockpit is currently running without a code host. */
   noForge(): boolean;
   /** The snapshot and frame a page is drawn with. */
-  page(o?: { wait?: boolean; path?: string }): Promise<{ s: Snapshot; frame: Frame }>;
+  page(o?: { wait?: boolean; cached?: boolean; path?: string }): Promise<{ s: Snapshot; frame: Frame }>;
   noStore(res: Response): Response;
   /** Keeps Settings' config; true when Dovre starts again with it. */
   keep(config: Config): Promise<boolean>;
