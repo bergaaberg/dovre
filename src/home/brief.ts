@@ -54,14 +54,14 @@ export function isoWeek(at: number, tz: string = currentTz()): number {
  * What needs me, as sentences made of bits: deploys waiting, then what the packs say (`briefs`,
  * one sentence each), then red builds. Empty days say so.
  */
-export function lede(s: Snapshot, briefs: Bit[][] = [], o: { /** The closing line on reviews; false without a code host (#421). */ reviews?: boolean; compact?: boolean } = {}): Bit[][] {
-  const deploys = s.deploys.ok ? s.deploys.value.filter((d) => {
+export function lede(s: Snapshot, briefs: Bit[][] = [], o: { /** The closing line on reviews; false without a code host (#421). */ reviews?: boolean; compact?: boolean; showCi?: boolean; showShipping?: boolean } = {}): Bit[][] {
+  const deploys = o.showShipping !== false && s.deploys.ok ? s.deploys.value.filter((d) => {
     const log = s.changelogs.get(d.id);
     return !(log?.ok && log.value.prodSha && !log.value.changes.length);
   }) : [];
   // A branch with several failing workflows is named once.
-  const byBranch = new Map(s.red.map((r) => [`${r.repo} ${r.branch}`, r]));
-  const red = s.prs.ok ? s.prs.value.mine.filter((p) =>
+  const byBranch = new Map(o.showCi === false ? [] : s.red.map((r) => [`${r.repo} ${r.branch}`, r]));
+  const red = o.showCi !== false && s.prs.ok ? s.prs.value.mine.filter((p) =>
     (p.checks === "FAILURE" || p.checks === "ERROR") && (!o.compact || !byBranch.has(`${p.repo} ${p.branch}`)),
   ) : [];
   const reviews = s.prs.ok ? s.prs.value.review.length : 0;
