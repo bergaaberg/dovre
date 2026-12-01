@@ -12,6 +12,7 @@ import { failedRunOf, failedRuns, loadRedBranches } from "../src/sources/ghe.ts"
 import { H, assertInert, deploy, fakeGhe, move, note, pr, snapshot } from "./helpers.ts";
 import { feedOf } from "../src/home/feed.ts";
 import { homePage, prStats } from "../src/pages/home.ts";
+import { prBody } from "../src/pages/inline.ts";
 
 const at = (iso: string) => Date.parse(iso);
 const text = (bits: ReturnType<typeof lede>) => bits.map((s) => s.map((b) => (typeof b === "string" ? b : b.code ? `\`${b.code}\`` : b.text)).join("")).join(" ");
@@ -284,4 +285,22 @@ test("what's moving: people's work, releases and waiting deploys in one log, new
 test("my PRs counted once each by what they wait on, drafts apart (a red draft is red too, as the briefing says)", () => {
   const n = prStats([pr({ checks: "FAILURE" }), pr({ checks: "FAILURE", draft: true }), pr({ review: "CHANGES_REQUESTED" }), pr({ openThreads: 2 }), pr({ review: "APPROVED" }), pr()]);
   assert.deepEqual({ ...n, ready: undefined }, { failing: 2, changes: 1, threads: 1, drafts: 1, ready: undefined });
+});
+
+test("Today can hide CI and shipping while still showing review work and linking to PR details", () => {
+  const failed = pr({ number: 1, title: "Only CI failed", checks: "FAILURE",
+    runs: [{ name: "Smoke CI", url: "https://github.com/acme/project/actions/runs/5", state: "bad" }] });
+  const threads = pr({ number: 2, title: "Review discussion", checks: "ERROR", openThreads: 1 });
+  const pending = pr({ number: 3, title: "Pending CI", checks: "PENDING" });
+  const s = snapshot({
+    prs: { ok: true, value: { mine: [failed, threads, pending], review: [] } },
+    red: [{ repo: "acme/project", branch: "ci-noise", workflow: "CI", failures: 1, since: "", url: failed.url }],
+    deploys: { ok: true, value: [deploy()] },
+  });
+  const page = String(homePage({ operator: "me", nav: [] }, s, () => undefined,
+    { showCi: false, cards: { ship: { col: "off", order: 20 } } }));
+  assert.doesNotMatch(page, /ci-noise|red builds?|Build failing|Checks running|failing<|Smoke CI|Ready to ship|waits for your approval/);
+  assert.match(page, /Review discussion[\s\S]*1 open thread[\s\S]*Only CI failed/);
+  assert.match(page, new RegExp(`href="/prs/${failed.repo}/1"`));
+  assert.match(String(prBody(failed, { summary: () => undefined })), /Checks[\s\S]*1 failing[\s\S]*Smoke CI/);
 });

@@ -296,9 +296,9 @@ export function prNeeds(p: Pr): string[] {
 
 const prFailing = (p: Pr) => p.checks === "FAILURE" || p.checks === "ERROR";
 /** Mine first where I'm needed: red, changes asked, threads, ready to merge; then the freshest. */
-export const prWeight = (p: Pr) => (prFailing(p) ? 0 : p.review === "CHANGES_REQUESTED" ? 1 : p.openThreads ? 2 : prNeeds(p)[0]?.startsWith("approved") ? 3 : p.draft ? 5 : 4);
+export const prWeight = (p: Pr, showCi = true) => (showCi && prFailing(p) ? 0 : p.review === "CHANGES_REQUESTED" ? 1 : p.openThreads ? 2 : prNeeds(p)[0]?.startsWith("approved") ? 3 : p.draft ? 5 : 4);
 /** Mine first where I'm needed (Today's card and the PR list's "attention" sort). */
-export const prOrder = (prs: Pr[]): Pr[] => [...prs].sort((a, b) => prWeight(a) - prWeight(b) || b.updatedAt.localeCompare(a.updatedAt));
+export const prOrder = (prs: Pr[], showCi = true): Pr[] => [...prs].sort((a, b) => prWeight(a, showCi) - prWeight(b, showCi) || b.updatedAt.localeCompare(a.updatedAt));
 
 /**
  * My open PRs and those asking for my review. A forge reads only so many of each: `total` says how

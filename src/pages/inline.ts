@@ -56,7 +56,7 @@ function checksLine(runs: Pr["runs"]): Child {
 /** What packs put on a PR (the "pr.lead" and "pr.facts" slots: a catalog pack's tier and docs). */
 export type PrSlots = { lead(pr: PrSlotArg): Child[]; facts(pr: PrSlotArg): [Child, Child][] };
 
-export function prBody(p: Pr, opts: { summary: SummaryOf; agent?: AgentOf; slots?: PrSlots; /** The forge: without Dovre's viewer, the PR opens on the forge. */ forge?: ForgeView }): Html {
+export function prBody(p: Pr, opts: { summary: SummaryOf; agent?: AgentOf; slots?: PrSlots; showCi?: boolean; /** The forge: without Dovre's viewer, the PR opens on the forge. */ forge?: ForgeView }): Html {
   const forge = opts.forge ?? GITHUB_VIEW;
   const sum = opts.summary(prSummaryKey(p));
   const where = areas(p.files);
@@ -67,7 +67,7 @@ export function prBody(p: Pr, opts: { summary: SummaryOf; agent?: AgentOf; slots
   return html`${aiLine(sum)}
 ${KeyValues([
   ["Reviews", reviewers.length ? html`<span class="pills">${reviewers}</span>` : html`<span class="t3">nobody yet</span>`],
-  ["Checks", checksLine(p.runs)],
+  ...(opts.showCi === false ? [] : [["Checks", checksLine(p.runs)] as [Child, Child]]),
   ...(p.openThreads ? ([["Threads", Pill({ tone: "warn", children: `${p.openThreads} unresolved` })]] as [Child, Child][]) : []),
   ["Touches", where.length ? html`${where.map((a) => html`<span class="area"><code>${a.area}</code> <span class="t3">${a.files} ${a.files === 1 ? "file" : "files"}, ${a.lines} lines</span></span>`)}` : html`<span class="t3">no files</span>`],
   ...(p.labels.length ? ([["Labels", html`<span class="pills">${p.labels.map((l) => Pill({ children: l }))}</span>`]] as [Child, Child][]) : []),
