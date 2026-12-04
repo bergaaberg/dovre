@@ -20,6 +20,12 @@ export async function recentActions(db: D1, limit = 20): Promise<Logged[]> {
   return (await db.prepare("SELECT * FROM actions ORDER BY id DESC LIMIT ?").bind(limit).all<Logged>()).results;
 }
 
+/** The newest failures in the dashboard's time window, before successful actions can crowd them out. */
+export async function recentFailedActions(db: D1, since: string, limit: number): Promise<Logged[]> {
+  return (await db.prepare("SELECT * FROM actions WHERE ok = 0 AND at >= ? ORDER BY id DESC LIMIT ?")
+    .bind(since, limit).all<Logged>()).results;
+}
+
 /** The newest `limit` writes of one kind. */
 export async function actionsOf(db: D1, kind: string, limit = 50): Promise<Logged[]> {
   return (await db.prepare("SELECT * FROM actions WHERE kind = ? ORDER BY id DESC LIMIT ?").bind(kind, limit).all<Logged>()).results;

@@ -1,7 +1,7 @@
 /** ctx.logged (#474): a pack's write in the actions log under its own id, clipped, and never the write's failure. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { recentActions } from "../src/actions/deploys.ts";
+import { recentActions, recentFailedActions } from "../src/actions/deploys.ts";
 import type { D1 } from "../src/db.ts";
 import { type Pack, PACK_API, type PackContext } from "../src/pack.ts";
 import { HOSTILE, packApp, testContext } from "../src/pack-testing.ts";
@@ -41,4 +41,14 @@ test("ctx.logged: a kind that isn't one word throws; a log that can't be kept is
   assert.deepEqual(lines, ["logged shop.send: not kept: disk full"]);
   await testContext().logged({ kind: "send", target: "t", ok: true });
   await assert.rejects(testContext().logged({ kind: "a.b", target: "t", ok: true }), TypeError, "a pack's test finds a bad kind too");
+});
+
+test("Today finds recent action failures before applying its limit and leaves the log intact", async () => {
+  const { db } = packApp([]);
+  const insert = db.DB.prepare("INSERT INTO actions (at, kind, target, ok) VALUES (?, 'inbox.read', ?, ?)");
+  await insert.bind("2026-11-20T12:00:00Z", "old failure", 0).run();
+  await insert.bind("2026-12-01T12:00:00Z", "recent failure", 0).run();
+  for (let i = 0; i < 7; i++) await insert.bind("2026-12-02T12:00:00Z", `routine read ${i}`, 1).run();
+  assert.deepEqual((await recentFailedActions(db.DB, "2026-11-25T00:00:00Z", 6)).map((a) => a.target), ["recent failure"]);
+  assert.equal((await recentActions(db.DB)).length, 9);
 });
