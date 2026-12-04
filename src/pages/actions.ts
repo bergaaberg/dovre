@@ -41,14 +41,14 @@ export function whereOf(a: Pick<Logged, "kind" | "target">, named?: Named): stri
 const st = (tone: "ok" | "bad", text: string) => html`<span class="st ${tone}"><i></i>${text}</span>`;
 
 /** Today's card: the newest few. */
-export function actionsCard(log: Logged[], named?: Named, said?: Said): Html {
+export function actionsCard(log: Logged[], named?: Named, said?: Said, attentionOnly = false): Html {
   const shown = log.slice(0, 6);
   return html`<section class="card" id="actions-card" aria-labelledby="actions-h">
-<div class="card-h"><h2 id="actions-h">Actions</h2><p>${log.length ? "what Dovre did for you" : ""}</p></div>
+<div class="card-h"><h2 id="actions-h">Actions</h2><p>${attentionOnly ? "Recent failures" : log.length ? "what Dovre did for you" : ""}</p></div>
 ${
   shown.length
     ? html`<ul class="wts">${shown.map((a) => html`<li><span class="wt-n">${st(a.ok ? "ok" : "bad", whatOf(a.kind, said))}</span><span class="wt-b">${a.ok ? whereOf(a, named) : `${whereOf(a, named)}: ${a.error ?? "failed"}`}${a.actor ? ` · by ${a.actor}` : ""}</span><span class="wt-t">${Ago(a.at)}</span></li>`)}</ul>`
-    : html`<p class="notes">Nothing yet. Deploys you decide, messages you send and issues you create from here show up here.</p>`
+    : html`<p class="notes">${attentionOnly ? "No failed actions in the last 7 days." : "Nothing yet. Deploys you decide, messages you send and issues you create from here show up here."}</p>`
 }
 <div class="card-f"><span></span><a href="/actions">All actions</a></div>
 </section>`;

@@ -60,7 +60,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v
  * keys are the pack's own under its id, and anything malformed is left out rather than drawn.
  * `windowMs`: how far back (a personal app is quiet; a week says more than a day).
  */
-export function packFeedOf(items: { pack: { id: string; name: string }; item: unknown }[], now: number, windowMs = 7 * DAY, max = 60): FeedEvent[] {
+export function packFeedOf(items: { pack: { id: string; name: string }; item: unknown }[], now: number, { windowMs = 7 * DAY, max = 60, attentionOnly = false } = {}): FeedEvent[] {
   const out: FeedEvent[] = [];
   for (const { pack, item } of items) {
     if (!item || typeof item !== "object") continue;
@@ -69,6 +69,7 @@ export function packFeedOf(items: { pack: { id: string; name: string }; item: un
     const what = text(i.what, 120);
     const at = typeof i.at === "number" ? i.at : NaN;
     if (!key || !what || !Number.isFinite(at) || at <= 0 || at > now + 60_000 || now - at >= windowMs) continue;
+    if (attentionOnly && ((i.tone !== "warn" && i.tone !== "bad") || (pack.id === "agents" && what === "waits for you"))) continue;
     out.push({
       key: `c:${pack.id}:${key}`,
       at,

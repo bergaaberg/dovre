@@ -45,6 +45,19 @@ test("merged feeds stay newest first and capped", () => {
   assert.equal(mergeFeeds(a, b, 1).length, 1);
 });
 
+test("Today attention keeps blockers ahead of routine events, without removing history", () => {
+  const agents = { id: "agents", name: "Agents" };
+  const items = [
+    { pack: agents, item: { key: "stop", at: NOW - 1, tone: "mute", what: "stopped" } },
+    { pack: agents, item: { key: "idle", at: NOW - 2, tone: "warn", what: "waits for you" } },
+    { pack, item: { key: "deploy", at: NOW - 3, tone: "ok", what: "deployed" } },
+    { pack: agents, item: { key: "blocked", at: NOW - 4, tone: "bad", what: "needs your OK" } },
+    { pack, item: { key: "mail", at: NOW - 5, tone: "warn", what: "mail from" } },
+  ];
+  assert.deepEqual(packFeedOf(items, NOW, { attentionOnly: true, max: 2 }).map((e) => e.what), ["needs your OK", "mail from"]);
+  assert.equal(packFeedOf(items, NOW).length, items.length);
+});
+
 test("hosted, the panel is the apps' events alone: What's happening, no org movement", async () => {
   const { homePage } = await import("../src/pages/home.ts");
   const { snapshot } = await import("./helpers.ts");

@@ -418,7 +418,7 @@ const stringsOf = (b: WorkerBindings): Record<string, string | undefined> => Obj
 
 type Hosted = { builtAt: number; started: boolean; app: App; ghe: Ghe; /** What pages and packs read: each person's own snapshot where they have one (`people`), else the instance's. */ gatherer: Gatherer; /** The instance's own snapshot: the cron's. */ instance: Gatherer; people?: People; kept: ReturnType<typeof d1SnapshotStore>; refresh: ReturnType<typeof refresher>; packs: Pack[]; ready: Promise<void>; hub?: HubClient; verify?: AccessVerifier; login?: Login; /** GitHub tokens tell people apart: a person's POST goes as them. */ byPerson: boolean; /** Whether a page drawn as this login reads a person's own snapshot, not the instance's. */ own: (as: string | null | undefined) => boolean };
 
-export function createWorker(opts: { packs?: Pack[]; version?: string; /** Show continuous integration status on Today. Defaults to true. */ showTodayCi?: boolean; /** Wins over GITHUB_TOKEN. */ githubToken?: GithubTokenProvider } = {}) {
+export function createWorker(opts: { packs?: Pack[]; version?: string; /** Show continuous integration status on Today. Defaults to true. */ showTodayCi?: boolean; /** Show only action failures and feed entries that need attention on Today. */ todayAttentionOnly?: boolean; /** Wins over GITHUB_TOKEN. */ githubToken?: GithubTokenProvider } = {}) {
   const version = opts.version ?? "0.2.1";
   // One app per isolate: its caches outlive a request (bindings don't change within an isolate).
   let hosted: Hosted | undefined;
@@ -558,6 +558,7 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Show 
     for (const o of off) console.log(`pack ${o.id}: off, ${o.why}`);
     const app = createApp(env, {
       showTodayCi: opts.showTodayCi,
+      todayAttentionOnly: opts.todayAttentionOnly,
       hub,
       rex: remote ? (machine, request) => remote.rex(machine, request) : undefined,
       notify: ringer?.notify,

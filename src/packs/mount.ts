@@ -334,7 +334,7 @@ export function mountPacks(app: App, o: MountOpts) {
     });
   const packScripts = PACK_JS.length ? PACK_JS.map((j) => j.path) : undefined;
   const packNav = () => navFrom(shown(), ctxOf, log);
-  const packFeed = () => packFeedOf(feedFrom(shown().filter((c) => !layout.get().feedOff?.includes(c.manifest.id)), ctxOf, log), Date.now());
+  const packFeed = (attentionOnly = false) => packFeedOf(feedFrom(shown().filter((c) => !layout.get().feedOff?.includes(c.manifest.id)), ctxOf, log), Date.now(), { attentionOnly });
   /** What each pack says Bino may know (binoFrom). */
   const packBino = () => binoFrom(shown(), ctxOf, log, own);
   /** The packs as Bino's pages know them, and what each says a page of its is (`about`). */
