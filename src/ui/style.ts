@@ -386,6 +386,7 @@ main.page { padding: 26px 0 0; min-width: 0; }
 /* Today: two columns of cards beside the live log, docked at the right. An open row opens in its own
    column: spanning both would move the right column below the whole left one, out of sight. */
 .today-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 22px; margin: 22px 0 0; align-items: start; }
+.today-priority { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 22px; margin: 22px 0; align-items: start; }
 .today-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; min-width: 0; }
 .today-col { display: grid; gap: 22px; align-content: start; min-width: 0; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: var(--fs-xs); }

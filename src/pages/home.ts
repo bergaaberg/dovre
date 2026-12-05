@@ -4,7 +4,7 @@
  * beside a live log of what's moving, docked at the right (src/home/feed.ts). Lists are short: what
  * needs me first, the rest counted and a link away. Every row opens in place.
  */
-import { prOrder } from "../sources/ghe.ts";
+import { prOrder, prWeight } from "../sources/ghe.ts";
 import { html } from "hono/html";
 import { type Snapshot, prSummaryKey } from "../gather.ts";
 import { eyebrow, glance, greeting, lede } from "../home/brief.ts";
@@ -117,21 +117,21 @@ export function prStats(mine: Pr[], showCi = true): { failing: number; changes: 
 const SHOW = 5;
 const SHOW_REVIEW = 3;
 
-function prsCard(s: Snapshot, summary: SummaryOf, showCi: boolean, agent?: AgentOf, forge?: ForgeView, /** The PR list answers here (the prs pack is on). */ list = true) {
+function prsCard(s: Snapshot, summary: SummaryOf, showCi: boolean, attentionOnly: boolean, agent?: AgentOf, forge?: ForgeView, /** The PR list answers here (the prs pack is on). */ list = true) {
   const lists: MyPrs = s.prs.ok ? s.prs.value : { mine: [], review: [] };
-  const mine = prOrder(lists.mine, showCi);
+  const mine = prOrder(attentionOnly ? lists.mine.filter((pr) => prWeight(pr, showCi) < 4) : lists.mine, showCi);
   const review = lists.review;
   const n = prStats(mine, showCi);
   const showReview = Math.min(review.length, SHOW_REVIEW);
   const showMine = SHOW - showReview;
   const more = Math.max(0, mine.length - showMine) + Math.max(0, review.length - showReview);
   return html`<section class="card" id="prs" aria-labelledby="prs-h">
-<div class="card-h"><h2 id="prs-h">Pull requests</h2><p>${prsCount(lists, "mine")} open</p></div>
+<div class="card-h"><h2 id="prs-h">${attentionOnly ? "PRs that need you" : "Pull requests"}</h2>${attentionOnly ? "" : html`<p>${prsCount(lists, "mine")} open</p>`}</div>
 ${!s.prs.ok ? html`<p class="notes bad">Pull requests didn't load: ${s.prs.error}</p>` : ""}
 ${mine.length ? html`<p class="stat-row">${n.failing ? st("bad", `${n.failing} failing`) : ""}${n.changes ? st("bad", `${n.changes} changes asked`) : ""}${n.threads ? st("warn", `${n.threads} with open threads`) : ""}${n.ready ? st("ok", `${n.ready} ready to merge`) : ""}${n.drafts ? st("mute", `${n.drafts} draft${n.drafts === 1 ? "" : "s"}`) : ""}</p>` : ""}
-${review.length ? html`<h3 class="sub-h">Asking for your review <span class="cnt">${prsCount(lists, "review")}</span></h3><ul class="rows">${review.slice(0, showReview).map((p) => prRow(p, s, summary, true, showCi, agent, forge))}</ul><h3 class="sub-h">Yours</h3>` : ""}
-<ul class="rows">${mine.slice(0, showMine).map((p) => prRow(p, s, summary, false, showCi, agent, forge))}${!mine.length ? html`<li class="row"><p class="empty">No open PRs.</p></li>` : ""}</ul>
-${list ? html`<div class="card-f"><span>${more ? html`<a href="/prs">${more} more</a>` : ""}</span><a href="/prs">All ${mine.length + review.length}</a></div>` : ""}
+${review.length ? html`<h3 class="sub-h">Asking for your review <span class="cnt">${prsCount(lists, "review")}</span></h3><ul class="rows">${review.slice(0, showReview).map((p) => prRow(p, s, summary, true, showCi, agent, forge))}</ul>${!attentionOnly || mine.length ? html`<h3 class="sub-h">Yours</h3>` : ""}` : ""}
+${!attentionOnly || mine.length || (s.prs.ok && !review.length) ? html`<ul class="rows">${mine.slice(0, showMine).map((p) => prRow(p, s, summary, false, showCi, agent, forge))}${!mine.length ? html`<li class="row"><p class="empty">${attentionOnly ? "No pull requests need your attention." : "No open PRs."}</p></li>` : ""}</ul>` : ""}
+${list ? html`<div class="card-f"><span>${more ? html`<a href="/prs">${more} more</a>` : ""}</span><a href="/prs">${attentionOnly ? "All pull requests" : `All ${mine.length + review.length}`}</a></div>` : ""}
 </section>`;
 }
 
@@ -243,7 +243,7 @@ export function packPlace(c: Pick<TodayCard, "id" | "column" | "order">, o: { ow
   return { col: c.column === "left" ? "left" : "right", order: o.own ? Math.max(0, Math.min(999, c.order ?? 100)) : packOrder(c.order) };
 }
 
-export function homePage(frame: Frame, s: Snapshot, summary: SummaryOf, opts: { /** Short briefing and four glance numbers in the demo. */ compact?: boolean; /** Show continuous integration status on Today. Defaults to true. */ showCi?: boolean; /** The packs whose own setup isn't finished (src/pages/setup.ts setupStrip). */ setup?: Child; /** What the packs add to the briefing: numbers, sentences, horizon rows. */ apps?: { glance: Glance[]; brief: Bit[][]; lanes: Lane[] }; /** Dovre's own packs: their cards sit among the core's by their own order. */ own?: string[]; ghe?: string; /** The forge: what it can't do (approve deploys, Dovre's viewer) isn't offered. */ forge?: ForgeView; /** The packs' kinds of reference. */ rules?: RefRule[]; now?: number; agent?: AgentOf; /** What Dovre did for me (src/pages/actions.ts). */ actions?: Html; /** The packs' `today.hero` slot (a picture of how things are). */ hero?: Html | ""; /** The packs' cards, and the packs that didn't answer in time or failed (src/packs/). */ packs?: { cards: TodayCard[]; failed: Off[] }; /** Topics besides "snapshot" that change Today: each pack publishes under its id. */ topics?: string[]; /** The packs' events for the feed; `only` shows them alone (hosted). */ feed?: { events: FeedEvent[]; only: boolean; attentionOnly?: boolean }; /** Where I've put each card (src/layout.ts). */ cards?: Layout["cards"]; /** Whether a page answers here (its pack is on): links to others are left out. */ on?: (href: string) => boolean; /** Hosted: the person asking is a guest of the instance's snapshot (#544). */ guest?: Guest; /** No code host (#421): no PR or ship cards, no Merged and Released, the packs' feed alone, the horizon only with their lanes. */ noForge?: boolean; /** The greeting's name when it isn't the forge's (#421: the sign-in's); "" greets without one. */ name?: string; /** No code host (#421): "Your apps", where What ships was. */ yourApps?: AppRow[]; /** No code host (#421): what happened in my apps since I last looked, and since when. */ since?: { rows: SinceRow[]; since: number } } = {}) {
+export function homePage(frame: Frame, s: Snapshot, summary: SummaryOf, opts: { /** Short briefing and four glance numbers in the demo. */ compact?: boolean; /** Show continuous integration status on Today. Defaults to true. */ showCi?: boolean; /** The packs whose own setup isn't finished (src/pages/setup.ts setupStrip). */ setup?: Child; /** What the packs add to the briefing: numbers, sentences, horizon rows. */ apps?: { glance: Glance[]; brief: Bit[][]; lanes: Lane[] }; /** Dovre's own packs: their cards sit among the core's by their own order. */ own?: string[]; ghe?: string; /** The forge: what it can't do (approve deploys, Dovre's viewer) isn't offered. */ forge?: ForgeView; /** The packs' kinds of reference. */ rules?: RefRule[]; now?: number; agent?: AgentOf; /** What Dovre did for me (src/pages/actions.ts). */ actions?: Html; /** The packs' `today.hero` slot (a picture of how things are). */ hero?: Html | ""; /** The packs' cards, and the packs that didn't answer in time or failed (src/packs/). */ packs?: { cards: TodayCard[]; failed: Off[] }; /** Topics besides "snapshot" that change Today: each pack publishes under its id. */ topics?: string[]; /** The packs' events for the feed; `only` shows them alone (hosted). */ feed?: { events: FeedEvent[]; only: boolean; attentionOnly?: boolean }; /** Where I've put each card (src/layout.ts). */ cards?: Layout["cards"]; /** Cards to put ahead of the counters and chart, in order. */ leadCards?: readonly string[]; /** Only show PRs that need attention. */ attentionOnly?: boolean; /** Whether a page answers here (its pack is on): links to others are left out. */ on?: (href: string) => boolean; /** Hosted: the person asking is a guest of the instance's snapshot (#544). */ guest?: Guest; /** No code host (#421): no PR or ship cards, no Merged and Released, the packs' feed alone, the horizon only with their lanes. */ noForge?: boolean; /** The greeting's name when it isn't the forge's (#421: the sign-in's); "" greets without one. */ name?: string; /** No code host (#421): "Your apps", where What ships was. */ yourApps?: AppRow[]; /** No code host (#421): what happened in my apps since I last looked, and since when. */ since?: { rows: SinceRow[]; since: number } } = {}) {
   const now = opts.now ?? Date.now();
   const g = glance(s);
   const apps = opts.apps ?? { glance: [], brief: [], lanes: [] };
@@ -253,13 +253,14 @@ export function homePage(frame: Frame, s: Snapshot, summary: SummaryOf, opts: { 
   const prForge = (f: ForgeView = GITHUB_VIEW): ForgeView => (on("/prs") ? f : { ...f, can: f.can.filter((c) => c !== "viewer") });
   const noForge = !!opts.noForge;
   const showCi = opts.showCi !== false;
+  const leadIds = new Set(opts.leadCards);
   const glanceLimit = opts.compact && !noForge ? 2 : 4;
   const core: Record<CoreCard, Html | "" | undefined> = {
     ship: noForge ? undefined : shipCard(s, summary, opts.ghe ?? "github.com", opts.rules, forgeCan(opts.forge ?? GITHUB_VIEW, "deployApproval")),
     actions: opts.actions,
     since: noForge && opts.since ? sinceCard(opts.since, now, frame.tz ?? currentTz(), on) : undefined,
     apps: noForge && opts.yourApps?.length ? appsCard(opts.yourApps, on) : undefined,
-    prs: noForge ? undefined : prsCard(s, summary, showCi, opts.agent, prForge(opts.forge), on("/prs")),
+    prs: noForge ? undefined : prsCard(s, summary, showCi, opts.attentionOnly === true, opts.agent, prForge(opts.forge), on("/prs")),
   };
   const name = opts.name ?? s.name;
   const slots: Slot<Html>[] = [
@@ -267,24 +268,29 @@ export function homePage(frame: Frame, s: Snapshot, summary: SummaryOf, opts: { 
     ...(opts.packs?.cards ?? []).map((c) => ({ id: c.id, label: c.id, ...packPlace(c, { own: own(c.id), noForge }), render: c.render })),
   ];
   const cols = placeCards(slots, opts.cards);
+  const visibleCards = new Map([...cols.left, ...cols.right].map((card) => [card.id, card.render]));
+  const lead = [...leadIds].flatMap((id) => visibleCards.get(id) ?? []);
   const tz = frame.tz ?? currentTz();
   const lang = frame.greeting ?? currentGreeting();
+  const counters = noForge && !apps.glance.length ? "" : html`<dl class="glance" aria-label="Last 24 hours">${noForge ? "" : html`<div><dt>Merged</dt><dd>${g.merged}</dd></div><div><dt>Released</dt><dd>${g.released}</dd></div>`}${apps.glance.slice(0, glanceLimit).map((x) => html`<div><dt>${x.label}</dt><dd>${x.value}</dd></div>`)}</dl>`;
+  const chart = noForge && !apps.lanes.length ? "" : html`<section class="horizon" aria-labelledby="hz-h"><div class="hz-head"><h2 id="hz-h">The last 24 hours</h2>${legend(apps.lanes, !noForge)}</div>
+${horizon({ moves: s.moves.ok ? s.moves.value : [], deploys: s.deploys.ok ? s.deploys.value : [], lanes: apps.lanes, me: s.login, now, tz })}
+</section>`;
   const body = html`<div data-live id="today">
 <section class="brief" aria-labelledby="greet">
 <div><p class="eyebrow">${eyebrow(now, tz)}</p><h1 id="greet">${greeting(now, { tz, lang })}${name ? html`, ${name}` : ""}.</h1><p class="lede">${lede(s, apps.brief, { reviews: !noForge, compact: opts.compact, showCi, showShipping: opts.cards?.ship?.col !== "off" }).map((sentence, i) => html`${i ? " " : ""}${bits(sentence, on)}`)}</p>${noForge ? "" : guestLine({ guest: opts.guest, whose: s.login, forge: opts.forge?.name })}</div>
-${opts.hero ?? ""}${noForge && !apps.glance.length ? "" : html`<dl class="glance" aria-label="Last 24 hours">${noForge ? "" : html`<div><dt>Merged</dt><dd>${g.merged}</dd></div><div><dt>Released</dt><dd>${g.released}</dd></div>`}${apps.glance.slice(0, glanceLimit).map((x) => html`<div><dt>${x.label}</dt><dd>${x.value}</dd></div>`)}</dl>`}
+${opts.hero ?? ""}${lead.length ? "" : counters}
 </section>
 ${opts.setup ?? ""}
-${noForge && !apps.lanes.length ? "" : html`<section class="horizon" aria-labelledby="hz-h"><div class="hz-head"><h2 id="hz-h">The last 24 hours</h2>${legend(apps.lanes, !noForge)}</div>
-${horizon({ moves: s.moves.ok ? s.moves.value : [], deploys: s.deploys.ok ? s.deploys.value : [], lanes: apps.lanes, me: s.login, now, tz })}
-</section>`}
+${lead.length ? html`<div class="today-priority">${lead}</div>${counters}` : ""}
+${chart}
 <div class="today-main">
 <div class="today-cols">
 <div class="today-col">
-${cols.left.map((c) => c.render)}
+${cols.left.filter((c) => !leadIds.has(c.id)).map((c) => c.render)}
 </div>
 <div class="today-col">
-${cols.right.map((c) => c.render)}
+${cols.right.filter((c) => !leadIds.has(c.id)).map((c) => c.render)}
 ${opts.packs?.failed.length ? packsFailed(opts.packs.failed) : ""}
 </div>
 </div>
