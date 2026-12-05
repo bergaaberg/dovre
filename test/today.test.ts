@@ -1,6 +1,7 @@
 /** Today: the briefing, the horizon, red branches, and the live layer that keeps it current. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { html } from "hono/html";
 import { eyebrow, greeting, isoWeek, lede, glance } from "../src/home/brief.ts";
 import { currentTz, hostZone, resetWhen, setWhen, validZone } from "../src/when.ts";
 import { horizon, nightIn, peaks, rng, sunTimes } from "../src/home/horizon.ts";
@@ -303,4 +304,39 @@ test("Today can hide CI and shipping while still showing review work and linking
   assert.match(page, /Review discussion[\s\S]*1 open thread[\s\S]*Only CI failed/);
   assert.match(page, new RegExp(`href="/prs/${failed.repo}/1"`));
   assert.match(String(prBody(failed, { summary: () => undefined })), /Checks[\s\S]*1 failing[\s\S]*Smoke CI/);
+});
+
+test("Today puts visible priority cards before the counters and chart, in the configured order", () => {
+  const packs = { cards: [
+    { id: "signals-open", render: html`<section id="signals">Signals</section>` },
+    { id: "hurven-focus", render: html`<section id="hurven">Hurven</section>` },
+  ], failed: [] };
+  const frame = { operator: "me", nav: [] };
+  const s = snapshot();
+  const standard = String(homePage(frame, s, () => undefined, { packs }));
+  assert.match(standard, /class="glance"[\s\S]*class="horizon"[\s\S]*id="prs"/);
+
+  const leadCards = ["hurven-focus", "prs", "signals-open"];
+  const priority = String(homePage(frame, s, () => undefined, { packs, leadCards }));
+  assert.match(priority, /class="today-priority"[\s\S]*id="hurven"[\s\S]*id="prs"[\s\S]*id="signals"[\s\S]*class="glance"[\s\S]*class="horizon"[\s\S]*class="today-main"/);
+  for (const id of ["hurven", "prs", "signals"]) assert.equal(priority.split(`id="${id}"`).length, 2);
+
+  const hidden = String(homePage(frame, s, () => undefined, { packs, leadCards, cards: { "hurven-focus": { col: "off", order: 0 } } }));
+  assert.doesNotMatch(hidden, /id="hurven"/);
+  assert.match(hidden, /id="prs"[\s\S]*id="signals"[\s\S]*class="glance"/);
+});
+
+test("the attention-only PR card includes review work and leaves out routine or CI-only PRs when CI is hidden", () => {
+  const s = snapshot({ prs: { ok: true, value: {
+    mine: [
+      pr({ number: 1, title: "Routine PR" }),
+      pr({ number: 2, title: "CI-only failure", checks: "FAILURE" }),
+      pr({ number: 3, title: "Resolve this thread", checks: "FAILURE", openThreads: 1 }),
+      pr({ number: 4, title: "Make these changes", review: "CHANGES_REQUESTED" }),
+    ],
+    review: [pr({ number: 5, title: "Review requested" })],
+  } } });
+  const page = String(homePage({ operator: "me", nav: [] }, s, () => undefined, { showCi: false, attentionOnly: true }));
+  assert.match(page, /PRs that need you[\s\S]*Review requested[\s\S]*Make these changes[\s\S]*Resolve this thread[\s\S]*href="\/prs">All pull requests/);
+  assert.doesNotMatch(page, /Routine PR|CI-only failure|Build failing/);
 });
