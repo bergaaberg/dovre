@@ -59,6 +59,8 @@ type AgentsDeps = {
   repoOf?: (dir: string) => string | undefined;
   /** Locally: agent spend from this machine's transcripts, for /stats (spend.ts). Hosted there's none. */
   spend?: Spend;
+  /** Hide the Agents sidebar entry. The same pages, activity and Rex actions still serve. */
+  hideNav?: boolean;
 };
 
 const NONE: Sessions = { live: [], recent: [] };
@@ -79,7 +81,7 @@ export function sessionsOf(desk: Desk, here: Here | undefined, dismissed?: Pick<
   return dismissed ? { live: all.live, recent: all.recent.filter((x) => !dismissed.has(x.sessionId)) } : all;
 }
 
-export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, repoOf, spend }: AgentsDeps): Pack {
+export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, repoOf, spend, hideNav }: AgentsDeps): Pack {
   let spent: ReturnType<typeof spendKeeper> | undefined;
   // Made on first use.
   const spentOf = (ctx: PackContext) => {
@@ -201,7 +203,7 @@ export function agentsPack({ desk, dismissed, here, onTurn, longTurnMs, github, 
       const count = live.length + runs.filter((r) => r.status === "running").length;
       const hot = live.some((a) => a.status !== "busy") || runs.some((r) => r.status !== "running" && r.events.some((e) => e.t === "denied"));
       return [
-        { href: "/agents", title: "Agents", icon: "spark", group: "Agents", order: 10, count, hot },
+        ...(hideNav ? [] : [{ href: "/agents", title: "Agents", icon: "spark" as const, group: "Agents" as const, order: 10, count, hot }]),
         ...(ctx.hosted ? [] : [{ href: "/worktrees", title: "Worktrees", icon: "branch" as const, group: "Code", order: 30 }]),
       ];
     },
