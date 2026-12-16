@@ -20,6 +20,7 @@ import { lookupsFrom, type PackLookup } from "./packs/registry.ts";
 import type { Pack, PackContext, PackTool, ToolCall } from "./packs/types.ts";
 
 import { checkMcpToken, MCP_TOKEN_PREFIX, type McpScopeName } from "./mcp-tokens.ts";
+import { type CoreOrientDeps, coreOrientTools } from "./mcp-orient.ts";
 import { MCP_VERSIONS } from "./mcp-stdio.ts";
 
 export { MCP_VERSIONS };
@@ -41,9 +42,11 @@ type McpOpts = {
   db: () => D1 | undefined;
   log: (line: string) => void;
   version?: string;
+  /** Core orientation tools (`dovre_map`, `dovre_brief`, `dovre_next`), omitted in pack sessions. */
+  orient?: CoreOrientDeps;
 };
 
-type Offered = { name: string; pack: Pack; tool: PackTool; readonly: boolean };
+type Offered = { name: string; pack?: Pack; tool: PackTool; readonly: boolean };
 
 /** Every tool the shown packs offer, by its MCP name; a pack whose `tools` throws offers none. */
 export function offered(packs: Pack[], ctxOf: (p: Pack) => PackContext, log: (line: string) => void): Map<string, Offered> {
@@ -60,7 +63,7 @@ export function offered(packs: Pack[], ctxOf: (p: Pack) => PackContext, log: (li
     for (const t of list) {
       if (!TOOL_NAME.test(t.name)) continue;
       const name = `${p.manifest.id.replace(/-/g, "_")}_${t.name}`;
-      if (!out.has(name)) out.set(name, { name, pack: p, tool: t, readonly: false });
+      if (!out.has(name)) out.set(name, { name, pack: p, tool: t, readonly: t.readOnly === true });
     }
   }
   // Its lookups too (Pack.lookups), read-only, unless a tool already has the name.
@@ -117,7 +120,12 @@ export function mountMcp(app: Hono<any>, o: McpOpts) {
   const seen = (turn: Turn): Map<string, Offered> => {
     const all = offered(o.shown(), o.ctxOf, o.log);
     const scope = turn.scope;
-    if (scope) return new Map([...all].filter(([name, t]) => t.pack.manifest.id === scope.pack || scope.tools.includes(name)));
+    if (scope) return new Map([...all].filter(([name, t]) => t.pack?.manifest.id === scope.pack || scope.tools.includes(name)));
+    if (o.orient) {
+      for (const ct of coreOrientTools(o.orient)) {
+        if (!all.has(ct.name)) all.set(ct.name, { name: ct.name, tool: ct.tool, readonly: true });
+      }
+    }
     if (turn.client?.scope === "read") return new Map([...all].filter(([, t]) => t.readonly));
     return all;
   };
@@ -172,7 +180,7 @@ export function mountMcp(app: Hono<any>, o: McpOpts) {
         const call: ToolCall = { run: turn.id, repo: turn.repo, cwd: turn.cwd };
         let out: { text: string; error?: boolean };
         try {
-          out = await t.tool.run(args, o.ctxOf(t.pack), call);
+          out = await t.tool.run(args, (t.pack ? o.ctxOf(t.pack) : undefined) as PackContext, call);
         } catch (e) {
           o.log(`mcp: ${name}: ${(e as Error)?.message ?? e}`);
           out = { text: "The tool failed.", error: true };

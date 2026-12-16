@@ -19,7 +19,7 @@ const PACK = words(`
   Child Confirm ConfirmSubmit Crumb Defer Delta Dock Dot Empty ExecutionAffinity FIX_TURNS FeedItem FindItem Found Gauge Glance Grid2 Grid3 Html
   IngestInput IngestReply IngestSpec Investigate Item KeyValues Lane Link List ListItem ListShare ListState LookupField LookupKind Notice OnboardStep
   PACK_API Pack PackAgent PackAgentAsk PackAgentCan PackAgentRun PackAgentStart PackAgentWhere PackAi PackAiAsk PackCan PackCanWhat PackCompleteAsk PackContext PackDomain
-  PackCalled PackFile PackForge PackKv PackLogged PackManifest PackMcp PackMcpAsk PackMcpCall PackMcpCan PackMcpResult PackMcpSetup PackNeed PackNote PackRan PackRunOpts PackServer PackSetting PackSetup PackShares PackStat PackStore PackTheme PackTool PackWrite PacksModule PageHeader PageOpts Panel
+  PackCalled PackFile PackForge PackKv PackLogged PackManifest PackMcp PackMcpAsk PackMcpCall PackMcpCan PackMcpResult PackMcpSetup PackNeed PackNote PackOrient PackRan PackRunOpts PackServer PackSetting PackSetup PackShares PackStat PackStore PackTheme PackTool PackWrite PacksModule PageHeader PageOpts Panel
   Pick Pill Post PrSlotArg Pulse PulseFeed Read Ref RefRule RingDecl Role ScheduledEvent SetupStep SlotMap SlotName Slots Spark Stat
   StatUnit Stats Tab Tabs TodayCard Tone ToolCall ToolResult WasmFile Wrote assignAct commentAct createAct failed fieldInputs html icon
   investigateHref isExternal markdown newTab THEME_TOKENS refused safeUrl statusAct trunc writeAct

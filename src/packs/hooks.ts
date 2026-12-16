@@ -6,7 +6,7 @@
  *
  * Hidden packs (Settings → Layout) are skipped for every hook: callers pass `shown()` packs.
  */
-import { aboutFrom, actsFrom, bannersFrom, BEFORE_PAGE_MS, beforePages, binoFrom, briefingFrom, docksFrom, feedFrom, fillOf, findsFrom, framesFrom, linkedFrom, LOOKUP_MS, lookupsFrom, navFrom, needsFrom, pagesFrom, pulseFrom, refsFrom, settingsFrom, sharedFrom, statsFrom, TODAY_MS, todayCards } from "./registry.ts";
+import { aboutFrom, actsFrom, bannersFrom, BEFORE_PAGE_MS, beforePages, binoFrom, briefingFrom, docksFrom, feedFrom, fillOf, findsFrom, framesFrom, linkedFrom, LOOKUP_MS, lookupsFrom, navFrom, needsFrom, orientFrom, pagesFrom, pulseFrom, refsFrom, settingsFrom, sharedFrom, statsFrom, TODAY_MS, todayCards } from "./registry.ts";
 import type { Pack, PackContext } from "./types.ts";
 
 /**
@@ -87,6 +87,7 @@ export const HOOKS: Hook[] = [
   { name: "init", where: "Lifecycle", call: "special" },
   { name: "dispose", where: "Lifecycle", call: "special" },
   { name: "tools", where: "Outside callers", call: "special" },
+  { name: "orient", where: "Outside callers", call: "memory", from: (on, ctxOf, log) => orientFrom(on, ctxOf, log) },
 ];
 
 /** What a pack answers, in words, for the Packs page. */
