@@ -15,6 +15,7 @@ import type { Clicks, WriteKind } from "../writes.ts";
 import { lookWith, STATS_RANGES, statsRange } from "./layout.ts";
 import type { ThemeDef } from "../ui/themes.ts";
 import type { Reg, ToolsHarness } from "../agents/mcpsetup.ts";
+import type { McpScopeName, McpToken } from "../mcp-tokens.ts";
 import { Confirm, Empty, type Html, Item, List, Notice, PageHeader, Panel, Pill, Tabs } from "../ui/kit.ts";
 import { Ago, forgeName, quietFields } from "./parts.ts";
 
@@ -203,6 +204,36 @@ export function agentToolsPanel(v: AgentToolsView): Html {
         });
       }),
     )}${notes}`,
+  });
+}
+
+/** Settings → Agents → External agents (MCP tokens, dovre#595): revocable local tokens for agents Dovre didn't start. */
+export function mcpTokensPanel(rows: McpToken[], o: { made?: { name: string; scope: McpScopeName; token: string } } = {}): Html {
+  const live = rows.filter((r) => !r.revoked_at);
+  return Panel({
+    title: "External agents (MCP)",
+    id: "mcp-tokens",
+    children: html`<p class="notes">Agents Dovre didn’t start (Antigravity, Claude Code, Codex, omp, Rex) can reach Dovre’s packs locally over <code>dovre mcp</code> with <code>DOVRE_MCP_TOKEN=&lt;token&gt;</code>. Read-only grants pack lookups; Read + pack tools grants all pack tools.</p>
+${o.made ? Notice({ tone: "accent", children: html`Token for <strong>${o.made.name}</strong> (${o.made.scope === "work" ? "Read + pack tools" : "Read-only"}), shown this once: <code class="secret">${o.made.token}</code><br><span class="t2">Run <code>DOVRE_MCP_TOKEN=${o.made.token} dovre mcp</code></span>` }) : ""}
+${live.length
+  ? List(
+      live.map((r) =>
+        Item({
+          title: html`<strong>${r.name}</strong> ${Pill({ tone: r.scope === "work" ? "accent" : "neutral", children: r.scope === "work" ? "Read + pack tools" : "Read-only" })}`,
+          line: html`made ${r.created_at.slice(0, 10)} · ${r.last_used_at ? html`last used ${r.last_used_at.slice(0, 16).replace("T", " ")}` : "not used yet"}`,
+          trail: Confirm({
+            kind: "mcp.revoke",
+            action: "/settings/mcp/revoke",
+            fields: { id: String(r.id) },
+            label: "Revoke",
+            question: html`Revoke the MCP token for ${r.name}? External agents using it stop getting in.`,
+            danger: true,
+          }),
+        }),
+      ),
+    )
+  : html`<p class="notes">No external MCP tokens yet.</p>`}
+<form method="post" action="/settings/mcp/new" class="ingest-new"><label>Name <input name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9 ._\\-]{0,63}" placeholder="claude-code"></label><label>Scope <select name="scope"><option value="read" selected>Read-only</option><option value="work">Read + pack tools</option></select></label> <button type="submit" class="sm">Make a token</button></form>`,
   });
 }
 
@@ -445,6 +476,7 @@ export function settingRows(s: RowsState): SettingRow[] {
     for (const g of GENERAL) rows.push({ id: `work.${g.key}`, area: "work", label: g.label, href: "/settings/work", now: shown(g.key, v.values[g.key]), changed: set(g.key), also: [g.key, g.hint ?? ""] });
   }
   for (const r of s.agents ?? []) rows.push({ id: `agents.tools.${r.id}`, area: "agents", label: `Pack tools for ${TOOL_NAMES[r.id]}`, href: "/settings/agents", now: r.id === "claude" || r.id === "codex" || r.state === "yes" ? "Set up" : "Not set up", also: ["mcp", r.id] });
+  rows.push({ id: "agents.mcpTokens", area: "agents", label: "External agents (MCP tokens)", href: "/settings/agents#mcp-tokens", also: ["mcp", "token", "external", "claude", "codex", "antigravity", "omp", "stdio"] });
   for (const k of s.packs) {
     const n = k.settings.filter((x) => x.set).length;
     const href = `/settings/packs/${encodeURIComponent(k.id)}`;

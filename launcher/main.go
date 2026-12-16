@@ -10,6 +10,7 @@
 //	dovre agent-host     runs one agent turn apart from the server, keeping only what Dovre shows (agenthost.go)
 //	dovre pty-host       one terminal (ConPTY) for Dovre's terminal page, over stdio frames (pty.go)
 //	dovre run <pack> …   one pack in a throw-away session: src/run.ts on the pinned Node (runpack.go)
+//	dovre mcp …          Dovre's stdio MCP bridge for external local agents (mcp.go)
 //	dovre version        this build's version (set at release, scripts/release.sh)
 //	dovre bridge …       this machine's agents in hosted Dovre: login, run, install, uninstall, status, restart, logout (bridge.go)
 //
@@ -94,11 +95,13 @@ func run(p Paths, verb, arg string) error {
 		return bridge(p, os.Args[2:])
 	case "run":
 		return runPack(p, os.Args[2:])
+	case "mcp":
+		return runMcp(p, os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println("dovre", version)
 		return nil
 	default:
-		fmt.Println("dovre [open [path]|status|restart|stop|logs|bridge|run <pack> [checkout]|version]")
+		fmt.Println("dovre [open [path]|status|restart|stop|logs|bridge|run <pack> [checkout]|mcp|version]")
 		return nil
 	}
 }

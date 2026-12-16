@@ -19,6 +19,7 @@ import { createApp } from "../src/app.ts";
 import { openDb } from "../src/db.ts";
 import { activePacks } from "../src/packs/registry.ts";
 import { MAX_RESULT, mountMcp } from "../src/mcp.ts";
+import { checkMcpToken, createMcpToken, listMcpTokens, MCP_TOKEN_PREFIX, revokeMcpToken } from "../src/mcp-tokens.ts";
 import { PACK_API, type Pack, type ToolCall } from "../src/packs/types.ts";
 import type { Env } from "../src/env.ts";
 import { fakeGhe, fixedGatherer, snapshot } from "./helpers.ts";
@@ -165,4 +166,52 @@ test("in the app: the launch cookie doesn't open /mcp, a turn's token does; host
   assert.equal((await post({ authorization: `Bearer ${tokenOf(s.calls[0]!.args)}` })).status, 401);
   const hosted = createApp({ ...ENV, DB: db.DB, IS_HOSTED: "1" }, { gatherer: fixedGatherer(snapshot()), ghe, runner });
   assert.equal((await hosted.request("http://127.0.0.1:4848/mcp", { method: "POST", body: "{}" })).status, 404);
+});
+
+test("external MCP client tokens: hashed at rest, scoped (read vs work), revocable, and local-only", async () => {
+  const db = openDb();
+  const readTok = await createMcpToken(db.DB, "antigravity", "read");
+  const workTok = await createMcpToken(db.DB, "claude-code", "work");
+  assert.ok(readTok.startsWith(MCP_TOKEN_PREFIX) && workTok.startsWith(MCP_TOKEN_PREFIX));
+  const rawRows = (await db.DB.prepare("SELECT hash FROM mcp_tokens").all<{ hash: string }>()).results;
+  assert.equal(rawRows.length, 2);
+  assert.ok(!JSON.stringify(rawRows).includes(readTok) && !JSON.stringify(rawRows).includes(workTok), "only hashes are stored");
+
+  const packWithLookup: Pack = {
+    manifest: { api: PACK_API, id: "echo-pack", name: "Echo", description: "test", domain: "general" },
+    lookups: () => [{ kind: "ping", when: "Checks ping.", fields: [{ name: "q", about: "word" }], run: (a) => `pong:${a.q ?? ""}` }],
+    tools: () => [{ name: "say", description: "Writes.", input: { type: "object", properties: { text: { type: "string" } } }, run: (a) => ({ text: `wrote:${String(a.text ?? "")}` }) }],
+  };
+  const app = new Hono();
+  mountMcp(app, { shown: () => [packWithLookup], ctxOf: () => ({}) as never, turnOf: () => undefined, hosted: false, isLocal: (req) => ["localhost", "127.0.0.1"].includes(new URL(req.url).hostname), db: () => db.DB, log: () => {} });
+  const call = (tok: string, body: unknown, h: Record<string, string> = {}, host = "127.0.0.1:4848") =>
+    app.request(`http://${host}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok}`, ...h }, body: JSON.stringify(body) });
+
+  assert.equal((await call(readTok, { jsonrpc: "2.0", id: 1, method: "tools/list" }, {}, "evil.example")).status, 404);
+  assert.equal((await call(readTok, { jsonrpc: "2.0", id: 1, method: "tools/list" }, { origin: "http://127.0.0.1:4848" })).status, 403);
+
+  const readList = (await (await call(readTok, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as any;
+  assert.deepEqual(readList.result.tools.map((t: any) => t.name), ["echo_pack_ping"], "read scope sees lookups only");
+  const deniedWrite = (await (await call(readTok, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "echo_pack_say", arguments: { text: "hi" } } })).json()) as any;
+  assert.equal(deniedWrite.error.code, -32602);
+  const okLookup = (await (await call(readTok, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "echo_pack_ping", arguments: { q: "ok" } } })).json()) as any;
+  assert.deepEqual(okLookup.result, { content: [{ type: "text", text: "pong:ok" }], isError: false });
+
+  const workList = (await (await call(workTok, { jsonrpc: "2.0", id: 5, method: "tools/list" })).json()) as any;
+  assert.deepEqual(workList.result.tools.map((t: any) => t.name), ["echo_pack_say", "echo_pack_ping"]);
+  const okWrite = (await (await call(workTok, { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "echo_pack_say", arguments: { text: "secret-arg" } } })).json()) as any;
+  assert.deepEqual(okWrite.result, { content: [{ type: "text", text: "wrote:secret-arg" }], isError: false });
+
+  const listed = await listMcpTokens(db.DB);
+  assert.ok(listed[0]!.last_used_at && listed[1]!.last_used_at);
+  assert.equal(await revokeMcpToken(db.DB, listed[0]!.id), true);
+  assert.equal(await checkMcpToken(db.DB, readTok), undefined);
+  assert.equal((await call(readTok, { jsonrpc: "2.0", id: 7, method: "tools/list" })).status, 401);
+
+  const actions = (await db.DB.prepare("SELECT kind, target, detail FROM actions ORDER BY id").all<{ kind: string; target: string; detail: string }>()).results;
+  assert.deepEqual(actions.map((a) => [a.kind, a.target, a.detail]), [
+    ["mcp.call", "echo_pack_ping", "from antigravity"],
+    ["mcp.call", "echo_pack_say", "from claude-code"],
+  ]);
+  assert.ok(!JSON.stringify(actions).includes("secret-arg"));
 });

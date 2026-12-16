@@ -9,6 +9,7 @@ import { type Layout, layoutFromForm } from "../layout.ts";
 import { policyOf, RING_KINDS } from "../notify.ts";
 import { noCodeHost } from "../onboarding.ts";
 import { createToken, listTokens, revokeToken, sourceOk, tokensPanel } from "../packs/ingest.ts";
+import { createMcpToken, listMcpTokens, type McpScopeName, nameOk, revokeMcpToken, scopeOk } from "../mcp-tokens.ts";
 import { fillsOf, missingWhy, settingsFrom, settleRequires, startPack } from "../packs/registry.ts";
 import type { Pack, PackManifest } from "../packs/types.ts";
 import { callsPanels } from "../pages/calls.ts";
@@ -19,7 +20,7 @@ import { aiAskOf, grantOf } from "../packs/ai.ts";
 import { aiPanel, manifestPanel, manifestSettings, packsPage, settingState } from "../pages/packs.ts";
 import { wholeIn } from "../packs/env.ts";
 import { sentPanels, type SentView } from "../pages/sent.ts";
-import { agentToolsPanel, type AgentToolsView, appPanel, carryPanel, type AreaId, AREAS, changeLabel, codeHostPanel, changeTo, edgePath, isArea, longTurnPanel, notifyPanels, type PackSettings, packsList, sessionSettings, type SettingRow, settingRows, settingsArea, settingsHome, type SettingsNotes, setupLines, setupPanel, workPanel } from "../pages/settings.ts";
+import { agentToolsPanel, type AgentToolsView, appPanel, carryPanel, type AreaId, AREAS, changeLabel, codeHostPanel, changeTo, edgePath, isArea, longTurnPanel, mcpTokensPanel, notifyPanels, type PackSettings, packsList, sessionSettings, type SettingRow, settingRows, settingsArea, settingsHome, type SettingsNotes, setupLines, setupPanel, workPanel } from "../pages/settings.ts";
 import { speedPanels } from "../pages/speed.ts";
 import { statOffers } from "../pages/stats.ts";
 import { writesPanel } from "../pages/writes.ts";
@@ -356,7 +357,7 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
   };
   /** The areas this instance has: Agents only on a machine. Work everywhere (where code lives, #421); its config form only where Settings keeps config. */
   const settingsAreas = (): AreaId[] =>
-    AREAS.map((a) => a.id).filter((id) => (id === "work" ? true : id === "agents" ? (!hosted && !!deps.agentTools) || !!deps.notify || settingsFrom(shown().filter((p) => p.manifest.id === "agents"), ctxOf, () => {}).length > 0 : id === "packs" ? packSettings().length > 0 : true));
+    AREAS.map((a) => a.id).filter((id) => (id === "work" ? true : id === "agents" ? (!hosted && !deps.session) || !!deps.notify || settingsFrom(shown().filter((p) => p.manifest.id === "agents"), ctxOf, () => {}).length > 0 : id === "packs" ? packSettings().length > 0 : true));
   /** Every setting as it is now, to find and to mark what was changed. */
   const rowsNow = async (frame: Frame) => {
     await deps.notify?.fresh?.();
@@ -388,6 +389,13 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
     return n;
   };
   const sentNow = async (): Promise<SentView> => (await deps.sent?.().catch(() => undefined)) ?? { hosted };
+  const agentsBody = async (made?: { name: string; scope: McpScopeName; token: string }): Promise<Html> => {
+    // One area for agents (#272): their tools here, external MCP tokens (#595), the long-turn ring, and the auto runs' limits.
+    const agents = shown().find((p) => p.manifest.id === "agents");
+    const auto = agents ? await ownPanel(agents) : undefined;
+    const mcpPanel = !hosted && !deps.session ? mcpTokensPanel(await listMcpTokens(env.DB).catch(() => []), { made }) : "";
+    return html`${!hosted && deps.agentTools ? agentToolsPanel({ ...deps.agentTools.view(), said: takeToolsSaid() }) : ""}${mcpPanel}${deps.notify ? longTurnPanel(deps.notify.policy()) : ""}${auto ? Panel({ title: "Auto runs", id: "auto", children: auto }) : ""}`;
+  };
   const areaBody = async (area: AreaId, frame: Frame): Promise<Html> => {
     switch (area) {
       case "look":
@@ -403,12 +411,8 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
         return keysPanel(frame.keys ?? DEFAULT_KEYS, !!currentViewer());
       case "work":
         return html`${codeHostPanel(codeHostNow())}${deps.config ? workPanel(panesView()!, !!deps.restart) : ""}`;
-      case "agents": {
-        // One area for agents (#272): their tools here, the long-turn ring, and the auto runs' limits.
-        const agents = shown().find((p) => p.manifest.id === "agents");
-        const auto = agents ? await ownPanel(agents) : undefined;
-        return html`${!hosted && deps.agentTools ? agentToolsPanel({ ...deps.agentTools.view(), said: takeToolsSaid() }) : ""}${deps.notify ? longTurnPanel(deps.notify.policy()) : ""}${auto ? Panel({ title: "Auto runs", id: "auto", children: auto }) : ""}`;
-      }
+      case "agents":
+        return agentsBody();
       case "packs":
         return packsList(packSettings());
       case "calls": {
@@ -484,6 +488,34 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
     for (const w of writeKinds(packs.on)) if (was.get(w.kind) !== now.get(w.kind)) await logSetting(c, `writes.${w.kind}`, now.get(w.kind) === "twice" ? "One click → Asks twice" : "Asks twice → One click");
     saved = true;
     return c.redirect("/settings/writes", 303);
+  });
+  const showAgents = async (c: Context<AppEnv>, made?: { name: string; scope: McpScopeName; token: string }) => {
+    const { frame } = await page();
+    const body = await agentsBody(made);
+    if (made) c.header("Cache-Control", "no-store");
+    return c.html(settingsArea(frame, "agents", { areas: settingsAreas(), rows: await rowsNow(frame), notes: takeNotes("/settings/agents"), body }));
+  };
+  app.post("/settings/mcp/new", strictOrigin, async (c) => {
+    if (hosted || deps.session) return c.notFound();
+    const f = await c.req.parseBody();
+    const name = typeof f.name === "string" ? f.name.trim() : "";
+    const scope = typeof f.scope === "string" ? f.scope : "read";
+    if (!nameOk(name) || !scopeOk(scope)) {
+      settingsBad = [!nameOk(name) ? "the token's name" : "the token's scope"];
+      return c.redirect("/settings/agents#mcp-tokens", 303);
+    }
+    const token = await createMcpToken(env.DB, name, scope);
+    await logAction(env.DB, { kind: "mcp.token", target: `${name}:${scope}`, ok: true, detail: "made" }).catch(() => {});
+    return showAgents(c, { name, scope, token });
+  });
+  app.post("/settings/mcp/revoke", strictOrigin, async (c) => {
+    if (hosted || deps.session) return c.notFound();
+    const f = await c.req.parseBody();
+    const id = Number(f.id);
+    if (!Number.isInteger(id)) return c.notFound();
+    const done = await revokeMcpToken(env.DB, id);
+    await logAction(env.DB, { kind: "mcp.token", target: String(id), ok: done, detail: "revoked" }).catch(() => {});
+    return c.redirect("/settings/agents#mcp-tokens", 303);
   });
   const ingestPack = (id: unknown) => shown().find((p) => p.ingest && p.manifest.id === id);
   // A new token is shown on the page this answers, once; only its hash is kept.
