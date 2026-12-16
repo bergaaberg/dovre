@@ -25,7 +25,7 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  */
-export const PACK_API = "2.10";
+export const PACK_API = "2.11";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -1144,6 +1144,8 @@ export type Pack = {
    * reach, how much it answers): its arguments are the model's, so treat them as hostile.
    */
   tools?(ctx: PackContext): PackTool[];
+  /** Read-only structured context contributed to core's MCP orientation tools (dovre_map, dovre_brief, dovre_next; API 2.11). */
+  orient?(ctx: PackContext): PackOrient;
   /** Hosted cron (wrangler triggers). */
   scheduled?(event: ScheduledEvent, ctx: PackContext, defer: Defer): Promise<void>;
   /** Hosted Email Routing: a message to an address routed to this Worker. Return true when handled. */
@@ -1156,6 +1158,8 @@ export type PackTool = {
   name: string;
   /** For the model: what it does and its limits, in a few sentences. */
   description: string;
+  /** True when the tool only reads and is safe for read-only MCP tokens (API 2.11). */
+  readOnly?: boolean;
   /** A JSON Schema object for its arguments. */
   input: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
   /** `call`: the turn asking (its repo folder and run id). The text goes to the model: keep secrets out of it. */
@@ -1163,6 +1167,20 @@ export type PackTool = {
 };
 export type ToolCall = { run: string; repo: string; cwd: string };
 export type ToolResult = { text: string; error?: boolean };
+
+/**
+ * Read-only structured context a pack contributes to core's MCP orientation tools
+ * (`dovre_map`, `dovre_brief`, `dovre_next`; API 2.11, #596). Never include secrets,
+ * private items, or raw tool results.
+ */
+export type PackOrient = {
+  /** Repos or apps this pack catalogs (for `dovre_map`): short one-line entries. */
+  map?: () => Promise<string[]> | string[];
+  /** Repo- or app-specific brief (architecture, rules, ADRs, decisions, audits, health, open work). */
+  brief?: (repo: string) => Promise<string | undefined> | string | undefined;
+  /** Prioritized next items, blockers, or pending decisions for `dovre_next`. */
+  next?: (filter: { repo?: string; area?: string }) => Promise<string[]> | string[];
+};
 
 /** What an ingest request brings the pack (see Pack.ingest). */
 export type IngestInput = {
