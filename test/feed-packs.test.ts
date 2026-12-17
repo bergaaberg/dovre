@@ -63,7 +63,7 @@ test("hosted, the panel is the apps' events alone: What's happening, no org move
   const { snapshot } = await import("./helpers.ts");
   const events = packFeedOf([{ pack, item: { key: "a", at: Date.now() - 3 * 24 * 3600e3, tone: "ok", what: "signed up", title: "Kari" } }], Date.now());
   const out = String(homePage({ operator: "me", nav: [] }, snapshot(), () => undefined, { feed: { events, only: true } }));
-  const feed = out.match(/<aside class="card feed"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  const feed = out.match(/<details class="card feed"[\s\S]*?<\/details>/)?.[0] ?? "";
   assert.match(feed, /What's happening/);
   assert.match(feed, /signed up/);
   assert.doesNotMatch(feed, /\/movement/);

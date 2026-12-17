@@ -22,7 +22,7 @@ export function terminalPack(terminals: Terminals): Pack {
       answers: ["agents:many", "agents:some"],
       execution: "local-only",
     },
-    nav: () => [{ href: "/terminal", title: "Terminal", icon: "agents", group: "Agents" }],
+    nav: () => [{ href: "/terminal", title: "Terminal", icon: "agents", group: "Agents", place: "more", order: 20 }],
     pages: () => [{ title: "Terminal", href: "/terminal", icon: ">_", about: "Shells and agent CLIs in a checkout", also: ["shell", "pwsh", "console", "cmd", "open a terminal"] }],
     slots: () => ({
       "agents.panel": () => agentsPanel(terminals.list()),

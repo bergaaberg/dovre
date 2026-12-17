@@ -285,6 +285,22 @@ document.addEventListener("click", (e) => {
   }
 });
 
+function foldDetails(root) {
+  for (const el of root.querySelectorAll("details[data-fold]")) {
+    const k = "u-fold:" + el.dataset.fold;
+    try {
+      const saved = localStorage.getItem(k);
+      if (saved === "1") el.setAttribute("open", "");
+      else if (saved === "0") el.removeAttribute("open");
+    } catch {}
+    if (el.dataset.foldWired) continue;
+    el.dataset.foldWired = "1";
+    el.addEventListener("toggle", () => {
+      try { localStorage.setItem(k, el.open ? "1" : "0"); } catch {}
+    });
+  }
+}
+
 function enhance(root) {
   tick(root);
   copyButtons(root);
@@ -292,6 +308,7 @@ function enhance(root) {
   treeSeen(root);
   treeCurrent(root);
   fitFeed();
+  foldDetails(root);
 }
 
 // ── The app: offline page when the server is down, and installing it as its own app ──
@@ -829,7 +846,7 @@ for (const k of (document.querySelector('meta[name="u-go-off"]')?.content || "")
 const KEYS = [
   ["Hints", [["f", "Letters on everything clickable: type them to press it"], ["F", "The same, links open in a new window"], ["Backspace", "Take back a letter"], ["Esc", "Put the letters away"]]],
   ["Moving", [["j / k", "Scroll down / up"], ["d / u", "Half a page down / up"], ["g g", "To the top"], ["G", "To the bottom, or the latest"], ["J / K", "Next / previous item: a reply, a hunk, a comment, a row"], ["] / [", "Next / previous section: your message, a file"], ["o", "The sections, to jump to one"], ["Enter", "Open the row"]]],
-  ["Going to", [["Ctrl K", "Search everything: pages, PRs, agents, worktrees, My list and what your apps add"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g b", "Bino"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
+  ["Going to", [["Ctrl K", "Search everything: pages, PRs, agents, worktrees, My list and what your apps add"], ["g 1–4", "Jump to Today / Work / Apps / Code & Agents"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g b", "Bino"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
   ["This page", [["r", "Refresh the data"], ["B", "Bino: open its panel, told which page you are on; into it when it's open"], ["y y", "Copy the page's address"], ["a", "Add to My list, with details"], ["c", "A PR's files: comment on the line under the pointer (Ctrl Enter adds it)"], ["v", "A PR's files: mark the file you're in viewed, on to the next"], [".", "An agent session: stop its turn"], ["A", "An agent asks: allow it (the top one on Agents)"], ["g i", "The first text field"], ["/", "Search this page, or everything"], ["?", "These keys"], ["Esc", "Leave a field, close a dialog"]]],
   ["Bino", [["Enter", "Send"], ["Shift Enter", "A new line"], ["↑", "In an empty box: what you last sent"], ["Esc / s", "While Bino answers: stop it"], ["n", "On Bino's page: a new chat"], ["i", "On Bino's page: the box to write in"], ["Alt ↑ / ↓", "On Bino's page: the chat above or below"], ["/", "On Bino's page: search the chats"], ["Esc", "Out of the box; again closes the panel"], ["B", "In the panel: close it"]]],
 ];
@@ -1135,7 +1152,11 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (k === "g") pageScroller().scrollTo({ top: 0, behavior: smooth() });
     else if (k === "i") firstField();
-    else if (GO[k]) { going(); location.href = GO[k]; }
+    else if (/^[1-4]$/.test(k)) {
+      const a = document.querySelector('#nav [data-loop="' + k + '"] a[href]');
+      if (a) { going(); location.href = a.getAttribute("href"); }
+      else flash("Nothing in loop " + k);
+    } else if (GO[k]) { going(); location.href = GO[k]; }
     return;
   }
   if (was === "y" && k === "y") { if (keysOff("page")) return; e.preventDefault(); copyAddress(); return; }

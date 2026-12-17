@@ -244,7 +244,13 @@ details > summary { cursor: pointer; }
 .side-foot form { margin: 0; }
 .side-sync .lbl { font-size: var(--fs-xs); color: var(--ink-3); }
 .side-slim .side { padding: 20px 8px 14px; }
-.side-slim .side .lbl, .side-slim .side-h, .side-slim .side a b, .side-slim .side .search-btn kbd, .side-slim .side .brand span { display: none; }
+.side-slim .side .lbl, .side-slim .side-h, .side-slim .side a b, .side-slim .side .search-btn kbd, .side-slim .side .brand span, .side-slim .side-more { display: none; }
+.side-more { margin: 4px 0 10px; }
+.side-more > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; user-select: none; }
+.side-more > summary::-webkit-details-marker { display: none; }
+.side-more > summary:hover { color: var(--ink-2); }
+.side-more[open] > summary { color: var(--ink-2); }
+.side-more .side-g { margin: 2px 0 0; }
 .side-slim .side a, .side-slim .side-sync, .side-slim .side-fold, .side-slim .side .search-btn { justify-content: center; padding: 8px 0; }
 .side-slim .side-top { justify-content: center; margin-left: 0; }
 .side-slim .side-fold > svg { transform: rotate(180deg); }
@@ -334,26 +340,35 @@ main.page { padding: 26px 0 0; min-width: 0; }
 .foot p { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-3); margin: 6px 0 26px; }
 
 /* ── Briefing and horizon (home) ────────────────────────────────────────── */
-.brief { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px 44px; padding: 4px 0 0; }
+.brief { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 16px 40px; padding: 2px 0 0; }
 .brief > div { max-width: 66ch; }
 /* What a pack puts in today.hero sits right of the greeting (its own class, its own rule). */
 .brief > figure { grid-column: 2; grid-row: 1; justify-self: start; }
 .brief .glance { grid-column: 1 / -1; }
-.eyebrow { font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 14px; white-space: nowrap; }
-.brief h1 { font: 400 var(--fs-hero)/1.02 var(--serif); letter-spacing: -.012em; margin: 0 0 12px; }
-.lede { font: 400 19px/1.5 var(--serif-text); color: var(--ink-2); margin: 0; max-width: 66ch; }
+.today-capture { grid-column: 1 / -1; }
+.quick-capture { display: flex; gap: 8px; align-items: center; max-width: 540px; }
+.quick-capture input { flex: 1 1 auto; min-width: 0; }
+.today-decide { margin: 18px 0 0; border-left: 3px solid var(--accent); }
+.eyebrow { font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 10px; white-space: nowrap; }
+.brief h1 { font: 400 var(--fs-hero)/1.02 var(--serif); letter-spacing: -.012em; margin: 0 0 8px; }
+.lede { font: 400 19px/1.45 var(--serif-text); color: var(--ink-2); margin: 0; max-width: 66ch; }
 .lede a { color: var(--ink); text-decoration-thickness: 1px; }
 .lede code { font-size: .78em; vertical-align: .08em; background: transparent; }
 .lede a.bad { text-decoration-color: var(--bad); } .lede a.warn { text-decoration-color: var(--warn); }
 /* A guest of the instance's snapshot: whose work this is, and where to sign in for their own (#544). */
 .guest { margin: 10px 0 0; }
-.glance { display: flex; flex-wrap: wrap; gap: 30px; margin: 0 0 4px; padding: 0; }
-.glance div { display: flex; flex-direction: column-reverse; gap: 3px; }
+.glance { display: flex; flex-wrap: wrap; gap: 26px; margin: 0; padding: 0; }
+.glance div { display: flex; flex-direction: column-reverse; gap: 2px; }
 .glance dt { font: 600 11px/1.2 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
-.glance dd { margin: 0; font: 600 30px/1 var(--display); letter-spacing: -.01em; }
-.horizon { margin-top: 20px; }
-.hz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 2px; }
-.hz-head h2 { font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.glance dd { margin: 0; font: 600 28px/1 var(--display); letter-spacing: -.01em; }
+.horizon { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+.hz-head { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 2px; }
+summary.hz-head { cursor: pointer; list-style: none; user-select: none; }
+summary.hz-head::-webkit-details-marker { display: none; }
+summary.hz-head .chev { margin-left: auto; position: static; }
+details.horizon[open] > summary.hz-head { margin-bottom: 6px; }
+details.horizon[open] > summary.hz-head .chev { transform: rotate(90deg); }
+.hz-head h2 { font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin-right: auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: var(--fs-xs); color: var(--ink-3); margin: 0; padding: 0; list-style: none; }
 .legend svg { width: 12px; height: 12px; vertical-align: -2px; margin-right: 5px; }
 .lg-mine { stroke: var(--accent); fill: var(--accent); } .lg-team { stroke: var(--ink-2); fill: var(--ink-2); } .lg-rel { fill: var(--ink-2); }
@@ -383,17 +398,21 @@ main.page { padding: 26px 0 0; min-width: 0; }
 
 /* ── Cards and rows ─────────────────────────────────────────────────────── */
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin: 22px 0 0; align-items: start; grid-auto-flow: row dense; }
-/* Today: two columns of cards beside the live log, docked at the right. An open row opens in its own
-   column: spanning both would move the right column below the whole left one, out of sight. */
-.today-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 22px; margin: 22px 0 0; align-items: start; }
-.today-priority { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 22px; margin: 22px 0; align-items: start; }
+/* Today: two columns of Active Loop + Context Strip cards above a collapsible live activity log. */
+.today-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin: 18px 0 0; align-items: start; }
+.today-priority { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 22px; margin: 18px 0; align-items: start; }
 .today-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; min-width: 0; }
 .today-col { display: grid; gap: 22px; align-content: start; min-width: 0; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: var(--fs-xs); }
-/* What's moving: newest at the top, new ones slide in; it scrolls on its own and stays in view. */
-.feed { position: sticky; top: 14px; display: flex; flex-direction: column; max-height: calc(100vh - 28px); padding-bottom: 6px; }
-.feed .card-h { flex: none; }
-.feed-list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0 -22px; padding: 0 22px; scrollbar-width: thin; }
+/* What's moving: collapsible full-width log below the cards; when opened, new items slide in. */
+.feed { display: flex; flex-direction: column; padding-bottom: 10px; }
+summary.card-h { cursor: pointer; list-style: none; user-select: none; padding-bottom: 0; align-items: center; }
+summary.card-h::-webkit-details-marker { display: none; }
+summary.card-h .chev { position: static; margin-left: 4px; }
+.feed-cnt { margin-left: auto; font: 600 var(--fs-xs)/1 var(--mono); color: var(--ink-3); padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; }
+details.feed[open] > summary.card-h { padding-bottom: 10px; }
+details.feed[open] > summary.card-h .chev { transform: rotate(90deg); }
+.feed-list { flex: 1; min-height: 0; max-height: 460px; overflow-y: auto; list-style: none; margin: 0 -22px; padding: 0 22px; scrollbar-width: thin; }
 .fe { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: var(--fs-s); }
 .fe time { font: 12px/1.55 var(--mono); color: var(--ink-3); }
 .fe-b { min-width: 0; }

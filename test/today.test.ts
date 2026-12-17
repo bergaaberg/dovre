@@ -340,3 +340,47 @@ test("the attention-only PR card includes review work and leaves out routine or 
   assert.match(page, /PRs that need you[\s\S]*Review requested[\s\S]*Make these changes[\s\S]*Resolve this thread[\s\S]*href="\/prs">All pull requests/);
   assert.doesNotMatch(page, /Routine PR|CI-only failure|Build failing/);
 });
+
+test("Decide & Unblock collapses when clear, ranks urgent needs, respects toggles, and keeps hostile inputs inert", async () => {
+  const { packApp } = await import("../src/packs/testing.ts");
+  const NOW = Date.parse("2026-10-22T09:00:00Z");
+  const frame = { operator: "me", nav: [] };
+  const clear = String(homePage(frame, snapshot(), () => undefined, { needs: [
+    { kind: "mention", key: "m1", rank: 4, at: NOW, title: "FYI mention", href: "https://github.com/acme/repo/issues/1", tone: "neutral" },
+  ] }));
+  assert.doesNotMatch(clear, /id="decide"/);
+
+  const urgent = String(homePage(frame, snapshot(), () => undefined, {
+    showCi: false,
+    cards: { ship: { col: "off", order: 20 } },
+    on: (h) => h !== "/prs",
+    needs: [
+      { kind: "deploy", key: "d1", rank: 0, at: NOW, title: "Prod deploy waiting", href: "/deploys", tone: "bad" },
+      { kind: "ci", key: "c1", rank: 0, at: NOW, title: "Red CI branch", href: "https://ci.test/1", tone: "bad" },
+      { kind: "review", key: "r1", rank: 2, at: NOW - 1000, title: "Review #12", line: "alice asks", href: "/prs#pr-a-12", url: "https://github.com/acme/a/pull/12", tone: "accent" },
+      { kind: "pack", pack: "tasks", label: "Tasks", key: "t1", rank: 1, at: NOW, title: `ADR-2 ${H}`, href: "javascript:alert(1)", tone: "warn" },
+    ],
+  }));
+  assert.match(urgent, /id="decide"/);
+  assert.match(urgent, /Decide &amp; unblock/);
+  assert.doesNotMatch(urgent, /Prod deploy waiting|Red CI branch/);
+  assert.match(urgent, /ADR-2[\s\S]*Review #12/, "rank 1 comes before rank 2");
+  assert.match(urgent, /href="https:\/\/github\.com\/acme\/a\/pull\/12"/, "falls back to external forge URL when /prs pack is off");
+  assertInert("Decide strip hostile", urgent);
+
+  // Collapsible horizon & feed start closed and remember fold hooks.
+  assert.match(urgent, /<details class="horizon" id="horizon" data-fold="horizon">/);
+  assert.match(urgent, /<details class="card feed" id="feed" data-fold="feed"/);
+
+  // today.capture slot: local todoPack provides quick-capture on Today, hosted returns "".
+  const { testContext } = await import("../src/packs/testing.ts");
+  const { todoPack } = await import("../src/packs/core/todo/index.ts");
+  const todo = todoPack({ links: () => ({ ghe: "github.com", org: "ACME" }) });
+  const localApp = packApp([todo]);
+  const localToday = await (await localApp.get("/")).text();
+  assert.match(localToday, /class="today-capture"[\s\S]*Quick capture to My list/);
+  assert.equal(todo.slots!(testContext({ hosted: true }))["today.capture"]!({}), "");
+
+  const hostileCap = String(homePage(frame, snapshot(), () => undefined, { capture: html`<form>${H}</form>` }));
+  assertInert("Today capture hostile", hostileCap);
+});

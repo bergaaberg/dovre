@@ -34,9 +34,10 @@ export type { Html };
  */
 export type NavItem = { href: string; title: string; icon?: IconName; group?: string; /** Its place within its group (lower first; unset: 50, in the order given). */ order?: number; count?: number; hot?: boolean; minor?: boolean; place?: "main" | "more" | "action"; /** A tab in the phone's bar at the foot (after Today, three at most, in nav order). */ tab?: boolean; /** Where among the tabs, when I've ordered them (src/layout.ts). */ tabAt?: number; /** Its label in the phone's tab bar, when the title is too long there. */ short?: string };
 const placeOf = (p: NavItem) => p.place ?? (p.minor ? "more" : "main");
-/** The menu's groups, in order (Today has none); any other group a pack names comes after these. */
-const NAV_GROUPS = ["", "Code", "Agents", "Plan", "Ops"];
+/** The menu's groups in 4-loop order (Today -> Work/Plan -> Apps/Ops -> Code & Agents); any other group a pack names comes after these. */
+const NAV_GROUPS = ["", "Work", "Plan", "Apps", "Ops", "Code", "Agents"];
 const groupRank = (g: string) => (NAV_GROUPS.includes(g) ? NAV_GROUPS.indexOf(g) : NAV_GROUPS.length);
+const loopOf = (g: string): string | undefined => (g === "" ? "1" : g === "Work" || g === "Plan" ? "2" : g === "Apps" || g === "Ops" ? "3" : g === "Code" || g === "Agents" ? "4" : undefined);
 
 /** What every page knows: who's signed in, the sections (app.ts), when the data was gathered. */
 /** The browser's bar in the page's colour (--sky): the picked theme's, else both, by the system's setting. */
@@ -199,10 +200,14 @@ export function shell(opts: { title: string; frame: Frame; current?: string; bod
   const tabs = new Set(tabsOf(frame.nav));
   const link = (p: NavItem) =>
     html`<a href="${p.href}" title="${p.title}"${tabs.has(p) ? html` class="is-tab"` : ""}${p === here ? html` aria-current="page"` : ""}>${p.icon ? icon(p.icon) : ""}<span class="lbl">${p.title}</span>${p.count ? html`<b class="${p.hot ? "hot" : ""}">${p.count}</b>` : ""}</a>`;
-  // The side menu's groups, in the order they first appear; "You" goes to the foot. A group whose first item has
-  // its name (Agents) shows no heading: "Agents" over "Agents" says nothing.
+  // The side menu's groups, in 4-loop order; `place: "more"` utilities tuck under More; "You" goes to the foot.
   const groups: [string, NavItem[]][] = [];
+  const more: NavItem[] = [];
   for (const p of frame.nav.filter((x) => placeOf(x) !== "action" && x.group !== "You")) {
+    if (placeOf(p) === "more") {
+      more.push(p);
+      continue;
+    }
     const g = p.group ?? "";
     const at = groups.find(([name]) => name === g);
     if (at) at[1].push(p);
@@ -211,6 +216,8 @@ export function shell(opts: { title: string; frame: Frame; current?: string; bod
   // The core's groups in their order, a pack's own group after them; a pack's items take their place in their group (both sorts are stable).
   groups.sort((a, b) => groupRank(a[0]) - groupRank(b[0]));
   for (const [, items] of groups) items.sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+  more.sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+  const seenLoops = new Set<string>();
   const you = frame.nav.filter((p) => p.group === "You");
   return html`<!doctype html>
 <html lang="en"${frame.look?.theme ? html` data-theme="${frame.look.theme}"` : ""}${frame.look?.accent ? html` data-accent="${frame.look.accent}"` : ""}${frame.look?.font ? html` data-font="${frame.look.font}"` : ""}${frame.look?.textSize ? html` data-size="${frame.look.textSize}"` : ""}${frame.look?.lineHeight ? html` data-lh="${frame.look.lineHeight}"` : ""}${frame.look?.motion ? html` data-motion="${frame.look.motion}"` : ""}>
@@ -242,7 +249,11 @@ ${SPRITE}
 <div class="side-top">${frame.session ? html`<a class="brand" href="${frame.session.home}" aria-label="${frame.session.name}">${MARK}<span>${frame.session.name}</span></a>` : html`<a class="brand" href="/" aria-label="Dovre, Today">${MARK}<span>Dovre</span></a>`}<button type="button" class="side-menu" id="side-menu" aria-controls="side-nav" aria-expanded="false" title="Menu">${icon("menu")}</button></div>
 ${frame.session ? "" : html`<a class="search-btn" id="search-btn" href="/search" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">${SEARCH_ICON}<span class="lbl">Search</span><kbd>Ctrl K</kbd></a>`}
 <div class="side-sheet" id="side-sheet">
-<div class="side-nav" id="side-nav"><div data-live id="nav">${groups.map(([g, items]) => html`<div class="${`side-g${items.every((p) => tabs.has(p)) ? " all-tabs" : ""}`}">${g && items[0]?.title !== g ? html`<p class="side-h">${g}</p>` : ""}${items.map(link)}</div>`)}</div></div>
+<div class="side-nav" id="side-nav"><div data-live id="nav">${groups.map(([g, items]) => {
+  const loop = loopOf(g);
+  const firstLoop = loop && !seenLoops.has(loop) ? (seenLoops.add(loop), loop) : undefined;
+  return html`<div${firstLoop ? html` data-loop="${firstLoop}"` : ""} class="${`side-g${items.every((p) => tabs.has(p)) ? " all-tabs" : ""}`}">${g && items[0]?.title !== g ? html`<p class="side-h">${g}</p>` : ""}${items.map(link)}</div>`;
+})}${more.length ? html`<details class="side-more"${here && more.includes(here) ? " open" : ""}><summary class="side-h">More <span class="cnt">${more.length}</span></summary><div class="${`side-g${more.every((p) => tabs.has(p)) ? " all-tabs" : ""}`}">${more.map(link)}</div></details>` : ""}</div></div>
 <div class="side-foot">
 ${frame.session ? "" : html`<form method="post" action="/refresh" id="refresh"><button type="submit" class="side-sync" title="Refresh: gather everything now">${icon("refresh")}<span class="lbl"><span class="live-dot" id="live-dot" aria-hidden="true"></span><span id="synced">${frame.syncing ? "Syncing…" : frame.syncedAt ? `Synced ${hm(frame.syncedAt, frame.tz)}` : "Not synced yet"}</span></span></button></form>`}
 ${you.map(link)}
