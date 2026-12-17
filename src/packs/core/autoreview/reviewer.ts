@@ -11,7 +11,7 @@
  */
 import { CI_PATH } from "../../../agents/sandbox.ts";
 import { shownDiff } from "../../../reviews/check.ts";
-import { type FileText, shownContext } from "../../../reviews/context.ts";
+import { type FileText, type ReviewDoc, shownContext, shownDocs } from "../../../reviews/context.ts";
 import { cleanText, type ReviewDraft } from "../../../reviews/draft.ts";
 import { bySeverity, FINDING_TAGS, findingBody, findingPlace, type Found, foundOf, severityCounts } from "../../../reviews/finding.ts";
 import { REVIEWER, type Seat, type Specialist, SPECIALIST_TAG, type Speciality, TOPIC } from "../../../reviews/panel.ts";
@@ -142,12 +142,14 @@ export const AUTOREVIEW_SYSTEM = reviewSystem("quality");
 export type Issue = { repo: string; number: number; title: string; body: string };
 type PrText = { repo: string; number: number; title: string; body: string };
 
-export function reviewPrompt(issue: Issue, pr: PrText, files: PrFile[], context: FileText[] = []): string {
+export function reviewPrompt(issue: Issue, pr: PrText, files: PrFile[], context: FileText[] = [], rules?: { docs?: ReviewDoc[]; notes?: string[] }): string {
+  const rulesBlock = rules && (rules.docs?.length || rules.notes?.length) ? shownDocs(rules.docs ?? [], rules.notes) : "";
   return [
     `# Issue ${issue.repo}#${issue.number}: ${issue.title}`,
     issue.body.trim() ? issue.body.trim().slice(0, MAX_ISSUE) : "(no description)",
     `# PR ${pr.repo}#${pr.number}: ${pr.title}`,
     pr.body.trim() ? `## Its description\n${pr.body.trim().slice(0, MAX_PR_BODY)}` : "",
+    rulesBlock ? `## Repo rules and architecture docs\n${rulesBlock}` : "",
     `## The diff\n${shownDiff(files)}`,
     context.length ? `## The changed files, as they are after this PR\n${shownContext(context)}` : "",
   ]

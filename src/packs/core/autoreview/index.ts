@@ -70,6 +70,7 @@ export function autoreviewPack(deps: AutoreviewDeps = {}): Pack {
           ask: deps.reviewer?.(ctx),
           model: ctx.env.AUTOREVIEW_MODEL,
           clicks: () => writeClicksStore(ctx.db).get(),
+          reviewContext: (repo, files) => ctx.fill("review.context", { repo, files }),
           log: (l) => ctx.log(l),
         })) || changed;
     if (review && deps.github && login)

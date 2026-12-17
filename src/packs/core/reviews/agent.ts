@@ -83,14 +83,21 @@ const RULES: Record<ReviewKind, string> = {
 };
 
 /** The prompt: the skill by name where the harness has it installed, else told to read its SKILL.md. */
-export function reviewPrompt(kind: ReviewKind, url: string, h: HarnessId, skill: { installed: boolean; path: string }): string {
+export function reviewPrompt(kind: ReviewKind, url: string, h: HarnessId, skill: { installed: boolean; path: string }, extra?: { paths?: string[]; notes?: string[] }): string {
   const name = SKILL[kind];
   const call = skill.installed
     ? h === "omp"
       ? `/skill:${name} ${url}`
       : `/${name} ${url}`
     : `Read the skill at ${skill.path} and follow it to ${kind === "review" ? "review" : "triage the review on"} ${url}.`;
-  return `${call}\n\n${RULES[kind]}`;
+  const contextLines: string[] = [];
+  if (kind === "review" && extra) {
+    if (extra.notes?.length) contextLines.push(...extra.notes);
+    if (extra.paths?.length) {
+      contextLines.push("Read these repo rules and architecture/design docs before reviewing:", ...extra.paths.map((p) => `- ${p}`));
+    }
+  }
+  return `${call}\n\n${RULES[kind]}${contextLines.length ? `\n\n${contextLines.join("\n")}` : ""}`;
 }
 
 /** The clone command for a repo that isn't checked out here. */
