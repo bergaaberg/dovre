@@ -2,7 +2,7 @@
 
 This is the process for every agent or person who takes an issue in `bergaaberg/dovre` or `bergaaberg/dovre-packs`. Follow it step by step. If a step doesn't fit your situation, stop and ask on the issue. Don't improvise around it.
 
-**Roles.** Implementers take an issue, build it on a branch and open a pull request. The **arbiter** (the maintainer's lead agent) reviews every pull request, runs the checks again and merges. Implementers never merge, and never push to `main`.
+**Roles.** Implementers take an issue, build it on a branch and open a pull request. The **arbiter** (the maintainer's lead agent) reviews every pull request, runs the checks again and merges. Implementers never merge on their own (only when the maintainer explicitly asks), and never push to `main`.
 
 ## 1. Before you start
 
@@ -70,7 +70,7 @@ It must pass with zero failures. Note the test counts, because they go in the PR
 
 - The arbiter checks the diff against CLAUDE.md, checks your claims in the code, runs the gate again and then squash-merges, or leaves review comments.
 - Answer review comments with new commits on the same branch. Don't force-push over reviewed commits, and don't open a second PR.
-- **Never merge your own PR**, even if you have the rights to.
+- **Never merge a PR on your own** — only merge when the maintainer explicitly asks you to (or as the arbiter).
 
 ## Never
 
