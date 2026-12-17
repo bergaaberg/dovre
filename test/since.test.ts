@@ -5,9 +5,11 @@ import { openDb } from "../src/db.ts";
 import type { FeedEvent } from "../src/home/feed.ts";
 import { packFeedOf } from "../src/home/feed.ts";
 import type { Need } from "../src/home/needs.ts";
-import { openToday, sinceLabel, sinceRows, VISIT_GAP, VISIT_MAX, visitsOf, visitsStore } from "../src/home/since.ts";
+import { forgeSinceRows, mergeSinceRows, openToday, sinceLabel, sinceRows, VISIT_GAP, VISIT_MAX, visitsOf, visitsStore } from "../src/home/since.ts";
 import { homePage } from "../src/pages/home.ts";
-import { assertInert, H, snapshot } from "./helpers.ts";
+import { PACK_API, type Pack } from "../src/packs/types.ts";
+import { packApp, testDeploy, testPr } from "../src/packs/testing.ts";
+import { assertInert, H, move, snapshot } from "./helpers.ts";
 
 const MIN = 60e3;
 const DAY = 24 * 60 * MIN;
@@ -113,4 +115,71 @@ test("the card: on the left above Your apps without a code host, a line a pack, 
   assert.doesNotMatch(String(homePage(frame, snapshot(), () => undefined, { now: NOW, since: { since: NOW - DAY, rows: [] } })), /id="since"/, "with a code host and nothing new, collapses cleanly");
   const hostile = [{ id: "x", name: H, href: "javascript:alert(1)", tone: "warn" as const, bits: [{ n: 1, what: H }], more: 0, needs: 2, at: NOW }];
   assertInert("Since I last looked, hostile", String(homePage(frame, snapshot(), () => undefined, { now: NOW, noForge: true, since: { since: NOW - DAY, rows: hostile } })));
+});
+
+test("forgeSinceRows counts others' merges, releases (bots too), reviews, waiting deploys, and red builds, and respects showCi", () => {
+  const since = NOW - 4 * 60 * MIN;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const s = snapshot({
+    login: "me",
+    moves: {
+      ok: true,
+      value: [
+        move({ actor: "me", verb: "merged", at: iso(NOW - 30 * MIN) }),
+        move({ actor: "alice", verb: "merged", at: iso(NOW - 20 * MIN) }),
+        move({ actor: "release-bot", bot: true, verb: "released", at: iso(NOW - 10 * MIN) }),
+        move({ actor: "dependa-bot", bot: true, verb: "opened", at: iso(NOW - 5 * MIN) }),
+        move({ actor: "bob", verb: "reviewed_approved", at: iso(NOW - 15 * MIN) }),
+        move({ actor: "bob", verb: "merged", at: iso(since - MIN) }),
+      ],
+    },
+    deploys: { ok: true, value: [testDeploy({ createdAt: iso(NOW - 8 * MIN) })] },
+    prs: { ok: true, value: { mine: [], review: [testPr({ updatedAt: iso(NOW - 12 * MIN) })] } },
+    red: [{ repo: "ACME/api", branch: "main", workflow: "CI", failures: 1, since: iso(NOW - 4 * MIN), url: "https://ci.test/1" }],
+  });
+
+  const rows = forgeSinceRows(s, since, { name: "GitHub" });
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], {
+    id: "forge",
+    name: "GitHub",
+    href: "/deploys",
+    tone: "bad",
+    bits: [{ n: 1, what: "merged" }, { n: 1, what: "released" }, { n: 1, what: "reviewed" }],
+    more: 0,
+    needs: 3,
+    at: NOW - 4 * MIN,
+  });
+
+  const noCi = forgeSinceRows(s, since, { name: "GitHub", showCi: false, deploys: false, prs: true });
+  assert.equal(noCi[0]!.tone, undefined);
+  assert.equal(noCi[0]!.needs, 1, "only review request counted when deploys & showCi are off");
+  assert.equal(noCi[0]!.href, "/prs");
+
+  assert.deepEqual(forgeSinceRows(snapshot(), since), [], "quiet snapshot returns []");
+  const merged = mergeSinceRows(rows, [{ id: "agents", name: "Agents", href: "/agents", bits: [{ n: 2, what: "finished" }], more: 0, needs: 0, at: NOW - MIN }]);
+  assert.deepEqual(merged.map((r) => r.id), ["agents", "forge"]);
+});
+
+test("app GET / renders Since I last looked with a connected code host when forge moves and pack activity exist", async () => {
+  const recent = Date.now() - 10 * MIN;
+  const iso = new Date(recent).toISOString();
+  const s = snapshot({
+    login: "me",
+    moves: { ok: true, value: [move({ actor: "alice", verb: "merged", title: `PR ${H}`, at: iso })] },
+    deploys: { ok: true, value: [] },
+  });
+  const pack: Pack = {
+    manifest: { api: PACK_API, id: "tasks", name: `Tasks ${H}`, description: "x", domain: "work" },
+    nav: () => [{ href: "/tasks", title: "Tasks", icon: "tasks" }],
+    feed: () => [{ key: "t1", at: recent + MIN, tone: "ok", what: "completed" }],
+    needs: () => [{ key: "p1", rank: 1, at: recent + MIN, title: "Private to ann", href: "/tasks", tone: "warn", person: "ann@example.com" }],
+  };
+  const app = packApp([pack], { snapshot: s, forge: { id: "gh", name: `GitHub ${H}`, can: ["viewer"] } });
+  const body = await (await app.get("/")).text();
+  assert.match(body, /id="since"/);
+  assert.match(body, /1 completed/);
+  assert.match(body, /1 merged/);
+  assert.doesNotMatch(body, /1 new for me/, "needs with another person's email are excluded");
+  assertInert("Today Since I last looked with code host", body);
 });

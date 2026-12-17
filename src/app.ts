@@ -77,7 +77,7 @@ import { SETUP_JS, SETUP_JS_PATH } from "./ui/setup.js.ts";
 import { STYLE, STYLE_PATH } from "./ui/style.ts";
 import { createCodeRoutes } from "./pages/code.ts";
 import { currentViewer, viewingAs } from "./viewer.ts";
-import { visitsStore } from "./home/since.ts";
+import { forgeSinceRows, mergeSinceRows, visitsStore } from "./home/since.ts";
 import { keyPrefsStore } from "./keys.ts";
 import { carryApi } from "./routes/carry.ts";
 import { welcomeRoutes } from "./routes/welcome.ts";
@@ -466,11 +466,15 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     return { s: got, frame: { ...frameOf(got, o.path ?? tryGetContext()?.req.path), ...(o.cached && !kept ? { syncedAt: undefined } : {}), keys } };
   };
 
-  // "Since I last looked" (#421): when this person last had Today open, kept per person.
+  // "Since I last looked" (#421, #597): when this person last had Today open, kept per person.
   const visits = visitsStore(env.DB);
-  const sinceOf = async () => {
-    const since = await visits.open(currentViewer());
-    return { since, rows: packSince(since) };
+  const sinceOf = async (s: Snapshot) => {
+    const viewer = currentViewer();
+    const since = await visits.open(viewer);
+    const forgeRows = noForge()
+      ? []
+      : forgeSinceRows(s, since, { name: forge.name, deploys: pageOn("/deploys"), prs: pageOn("/prs"), movement: pageOn("/movement"), showCi: deps.showTodayCi !== false });
+    return { since, rows: mergeSinceRows(forgeRows, packSince(since, viewer)) };
   };
 
   app.get("/", async (c) => {
@@ -497,7 +501,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     });
     const viewerEmail = currentViewer()?.trim().toLowerCase();
     const todayNeeds = [...(noForge() ? [] : needsOf(s, { deploys: pageOn("/deploys") })), ...packNeeds()].filter((n) => !n.person || (viewerEmail && n.person === viewerEmail));
-    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups, { bino: binoOn() }), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], capture: fill("today.capture", {})[0], needs: todayNeeds, ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), yourApps: packAppRows(), since: await sinceOf(), ...(noForge() ? { noForge: true, name: signedInName() } : {}) }));
+    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups, { bino: binoOn() }), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], capture: fill("today.capture", {})[0], needs: todayNeeds, ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), yourApps: packAppRows(), since: await sinceOf(s), ...(noForge() ? { noForge: true, name: signedInName() } : {}) }));
   });
   /** Everything Dovre did for me, newest first (the card on Today shows the newest few). */
   app.get("/actions", async (c) => {
