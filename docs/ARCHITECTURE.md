@@ -16,7 +16,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
    shell + kit, hub (live.ts), gather + snapshot, agent runner, search,
    My list, Bino, notifications, actions log, Settings
    src/pack.ts            the contract, as packs import it (`dovre/pack.ts`)
-   src/packs/types.ts     its types (PACK_API = "2.10")
+   src/packs/types.ts     its types (PACK_API = "2.11")
    src/packs/registry.ts  core's side of every hook
    src/packs/hooks.ts     every hook, as one table
    src/packs/mount.ts     each pack's ctx, and where its hooks and routes are mounted
@@ -225,7 +225,7 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
 | Setup | `setup`: its page at `/setup/<id>`, a step for each in manifest `onboard` | on request |
 | Pulse | `pulse`: working/asking counts, trouble, on duty | from memory |
 | Lifecycle | `available`, `migrations` (its own tables, run once each before `init`), `init`, `refresh`, `beforePage`, `dispose` | `beforePage`: 1.5 s total |
-| Outside callers | `callback`, `ingest`, `tools`, `scheduled` and `email` (hosted) | when called |
+| Outside callers | `callback`, `ingest`, `tools`, `orient`, `scheduled` and `email` (hosted) | when called |
 | Forge | `forge` (`src/forge/types.ts`): PRs, CI, notifications, deploys when `FORGE` is its id | once, before `init` |
 
 **Pages draw from memory.** A pack reads its app in `refresh` or `scheduled`, keeps the result,
@@ -404,6 +404,7 @@ Also:
   | 2.8 | A pack declaring `manifest.rex` can use the hosted `ctx.rex` to list verified worktrees, launch a fixed agent in Rex, or focus a task pane on the viewer’s opted-in machine. The Mac validates its own checkouts and arguments. |
   | 2.9 | `manifest.pageData: "cached"` makes a pack’s own routes skip global before-page refreshes and draws the shell from the last snapshot or its empty state. The pack chooses when to load external data. |
   | 2.10 | Rex pane resume lets opted-in packs send `rex.resume` to focus a verified live coding agent pane on its paired Mac. |
+  | 2.11 | `Pack.orient` (`PackOrient`: `map`, `brief`, `next`) lets non-private packs feed core's read-only MCP orientation tools (`dovre_map`, `dovre_brief`, `dovre_next`), and `PackTool.readOnly` marks tools safe for read-only external MCP tokens (#596). |
 
 ## Open questions
 

@@ -319,11 +319,22 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
   mountCallbacks();
   // A pack's ingest (dovre#109): apps POST in with a token made on Settings, before the guard.
   mountIngest(app, { packs: deps.packs?.on ?? [], shown: () => shown(), ctxOf: (p) => ctxOf(p), db: () => env.DB, hosted, isLocal: (req) => isLocal(req, publicOrigin), log: (id, line) => packLog(id)(line) });
-  // The agent turns' MCP server (dovre#153): a running turn's own token, before the guard, local only.
-  // A pack session has no runner: only its own token (deps.mcpTurns, src/run.ts) gets in.
-  if ((deps.runner || deps.mcpTurns) && !hosted) {
+  // The agent turns' MCP server (dovre#153, dovre#595, dovre#596): local only, before the guard.
+  // A pack session (deps.session) has only its own token (deps.mcpTurns, src/run.ts) and no core orientation tools.
+  if (!hosted && (!deps.session || deps.mcpTurns)) {
     const runner = deps.runner;
-    mountMcp(app, { shown: () => shown(), ctxOf: (p) => ctxOf(p), turnOf: (t) => runner?.byMcpToken(t) ?? deps.mcpTurns?.(t), hosted, isLocal: (req) => isLocal(req), db: () => env.DB, log: (line) => console.log(line), version: deps.info?.version });
+    const orient = deps.session
+      ? undefined
+      : {
+          shown: () => shown(),
+          ctxOf: (p: Pack) => ctxOf(p),
+          snapshot: () => gatherer.peek(),
+          checkouts: () => (env.CODE_DIR ? listRepos(env.CODE_DIR) : []),
+          runs: () => (runner?.list() ?? []).map((r) => ({ id: r.id, repo: r.repo, harness: r.harness, status: r.status, prompt: r.prompt.slice(0, 120), startedAt: r.startedAt })),
+          db: () => env.DB,
+          log: (line: string) => console.log(line),
+        };
+    mountMcp(app, { shown: () => shown(), ctxOf: (p) => ctxOf(p), turnOf: (t) => runner?.byMcpToken(t) ?? deps.mcpTurns?.(t), hosted, isLocal: (req) => isLocal(req), db: () => env.DB, log: (line) => console.log(line), version: deps.info?.version, orient });
   }
   app.use(async (c, next) => {
     let viewer: string | undefined;

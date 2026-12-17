@@ -22,7 +22,7 @@ import { MAX_RESULT, mountMcp } from "../src/mcp.ts";
 import { checkMcpToken, createMcpToken, listMcpTokens, MCP_TOKEN_PREFIX, revokeMcpToken } from "../src/mcp-tokens.ts";
 import { PACK_API, type Pack, type ToolCall } from "../src/packs/types.ts";
 import type { Env } from "../src/env.ts";
-import { fakeGhe, fixedGatherer, snapshot } from "./helpers.ts";
+import { deploy, fakeGhe, fixedGatherer, pr, snapshot } from "./helpers.ts";
 
 const ENV: Omit<Env, "DB"> = { GHE_HOST: "acme.ghe.com", GHE_ORG: "ACME", LAUNCH_TOKEN: "test-token", CODE_DIR: "x", CLAUDE_DIR: "x" } as Omit<Env, "DB">;
 
@@ -161,7 +161,7 @@ test("in the app: the launch cookie doesn't open /mcp, a turn's token does; host
   const run = runner.start({ cwd: "/code/shop", prompt: "go" });
   const res = await post({ authorization: `Bearer ${tokenOf(s.calls[0]!.args)}` });
   assert.equal(res.status, 200);
-  assert.deepEqual(((await res.json()) as any).result.tools.map((t: any) => t.name), ["echo_pack_say", "echo_pack_big", "echo_pack_boom"]);
+  assert.deepEqual(((await res.json()) as any).result.tools.map((t: any) => t.name), ["echo_pack_say", "echo_pack_big", "echo_pack_boom", "dovre_map", "dovre_brief", "dovre_next"]);
   runner.stop(run.id);
   assert.equal((await post({ authorization: `Bearer ${tokenOf(s.calls[0]!.args)}` })).status, 401);
   const hosted = createApp({ ...ENV, DB: db.DB, IS_HOSTED: "1" }, { gatherer: fixedGatherer(snapshot()), ghe, runner });
@@ -214,4 +214,130 @@ test("external MCP client tokens: hashed at rest, scoped (read vs work), revocab
     ["mcp.call", "echo_pack_say", "from claude-code"],
   ]);
   assert.ok(!JSON.stringify(actions).includes("secret-arg"));
+});
+
+test("PackTool.readOnly and core orientation tools (dovre_map, dovre_brief, dovre_next, PACK_API 2.11)", async () => {
+  const db = openDb();
+  const readTok = await createMcpToken(db.DB, "agent-reader", "read");
+  const { ghe } = fakeGhe({});
+  const s = snapshot();
+  s.prs = {
+    ok: true,
+    value: {
+      mine: [pr({ number: 12, title: "Fix cache", url: "https://acme.ghe.com/ACME/shop/pull/12", repo: "ACME/shop", checks: "FAILURE", review: "REVIEW_REQUIRED", openThreads: 1 })],
+      review: [],
+    },
+  };
+  s.deploys = {
+    ok: true,
+    value: [deploy({ id: 9, name: "Deploy prod", title: "Release v2", url: "https://acme.ghe.com/ACME/shop/actions/runs/9", repo: "ACME/shop", sha: "abcdef123456", envs: [{ id: 1, name: "prod" }] })],
+  };
+  await db.DB.prepare("INSERT INTO memlet_memories (id, scope, text, kind, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind("m1", "app:shop", "Use single D1 database per tenant.", "decision", "bino", "2026-12-16T10:00:00Z", "2026-12-16T10:00:00Z")
+    .run();
+
+  const topoLike: Pack = {
+    manifest: { api: PACK_API, id: "topo-like", name: "Catalog", description: "catalog", domain: "general" },
+    tools: () => [
+      { name: "read_tree", description: "Read-only tool.", readOnly: true, input: { type: "object" }, run: () => ({ text: "tree" }) },
+      { name: "mutate", description: "Mutating tool.", input: { type: "object" }, run: () => ({ text: "mutated" }) },
+    ],
+    orient: () => ({
+      map: () => ["ACME/shop (active, commerce)"],
+      brief: (repo) => (repo.toLowerCase().includes("shop") ? "Tier: active · ADR-4: strict cache keys" : undefined),
+      next: ({ repo }) => (repo && !repo.includes("shop") ? [] : ["[high] BUG-3: Fix retry jitter (#shop)"]),
+    }),
+  };
+  const listLike: Pack = {
+    manifest: { api: PACK_API, id: "tasks-like", name: "Tasks", description: "tasks", domain: "personal" },
+    shares: () => ({
+      list: {
+        items: async () => [
+          { id: 1, parent: null, title: "Audit shop webhooks", notes: "#shop", state: "next", due: "2026-12-20", doneAt: null },
+          { id: 2, parent: null, title: "Done item", notes: "", state: "done", due: null, doneAt: 10 },
+        ],
+        get: async () => undefined,
+        add: async () => undefined,
+        href: (id) => `/tasks/${id}`,
+      },
+    }),
+  };
+  const broken: Pack = {
+    manifest: { api: PACK_API, id: "broken", name: "Broken", description: "throws", domain: "general" },
+    orient: () => ({
+      map: () => { throw new Error("boom"); },
+      brief: () => 42 as unknown as string,
+      next: () => "nope" as unknown as string[],
+    }),
+  };
+  const priv: Pack = {
+    manifest: { api: PACK_API, id: "secret-pack", name: "Private", description: "private", domain: "personal", private: true },
+    orient: () => ({ map: () => ["PRIVATE_DATA"], brief: () => "PRIVATE_BRIEF", next: () => ["PRIVATE_NEXT"] }),
+    needs: () => [{ key: "priv-1", title: "PRIVATE_NEED", rank: 1, at: Date.now(), href: "/secret-pack", tone: "bad" }],
+  };
+
+  const sp = spawner();
+  const runner = createRunner({ spawnFn: sp.spawnFn as never, mcp: { url: "http://127.0.0.1:4848/mcp" } });
+  runner.start({ cwd: "/code/shop", prompt: "Fix cache invalidation" });
+
+  // Also works when runner is omitted (external local MCP client only).
+  const noRunnerApp = createApp({ ...ENV, DB: db.DB }, {
+    gatherer: fixedGatherer(s),
+    ghe,
+    packs: { ...activePacks([topoLike, listLike, broken, priv], { env: {}, hosted: false, which: () => "/bin/x" }), env: {} },
+  });
+  const call = (appRef: ReturnType<typeof createApp>, method: string, params: Record<string, unknown> = {}) =>
+    appRef.request("http://127.0.0.1:4848/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${readTok}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+
+  const listed = (await (await call(noRunnerApp, "tools/list")).json()) as any;
+  assert.deepEqual(listed.result.tools.map((t: any) => t.name), ["topo_like_read_tree", "dovre_map", "dovre_brief", "dovre_next"]);
+
+  const mapRes = (await (await call(noRunnerApp, "tools/call", { name: "dovre_map", arguments: {} })).json()) as any;
+  const mapText = mapRes.result.content[0].text as string;
+  assert.match(mapText, /ACME\/shop \(active, commerce\)/);
+  assert.match(mapText, /Active forge repos[\s\S]*ACME\/shop/);
+  assert.ok(!mapText.includes("PRIVATE_DATA"));
+
+  const withRunnerApp = createApp({ ...ENV, DB: db.DB }, {
+    gatherer: fixedGatherer(s),
+    ghe,
+    runner,
+    packs: { ...activePacks([topoLike, listLike, broken, priv], { env: {}, hosted: false, which: () => "/bin/x" }), env: {} },
+  });
+  const briefRes = (await (await call(withRunnerApp, "tools/call", { name: "dovre_brief", arguments: { repo: "shop" } })).json()) as any;
+  const briefText = briefRes.result.content[0].text as string;
+  assert.match(briefText, /ADR-4: strict cache keys/);
+  assert.match(briefText, /#12 Fix cache/);
+  assert.match(briefText, /Deploy prod \(prod\)/);
+  assert.match(briefText, /Agent runs[\s\S]*Fix cache invalidation/);
+  assert.match(briefText, /Use single D1 database per tenant/);
+  assert.ok(!briefText.includes("PRIVATE_BRIEF") && !briefText.includes("PRIVATE_NEED"));
+
+  const badBrief = (await (await call(withRunnerApp, "tools/call", { name: "dovre_brief", arguments: { repo: "../etc/passwd" } })).json()) as any;
+  assert.equal(badBrief.result.isError, true);
+
+  const nextRes = (await (await call(withRunnerApp, "tools/call", { name: "dovre_next", arguments: { repo: "shop" } })).json()) as any;
+  const nextText = nextRes.result.content[0].text as string;
+  assert.match(nextText, /BUG-3: Fix retry jitter/);
+  assert.match(nextText, /Audit shop webhooks/);
+  assert.ok(!nextText.includes("Done item") && !nextText.includes("PRIVATE_NEXT") && !nextText.includes("PRIVATE_NEED"));
+
+  // Pack session omits core orientation tools.
+  const sessApp = createApp({ ...ENV, DB: db.DB }, {
+    gatherer: fixedGatherer(s),
+    ghe,
+    session: { pack: "topo-like" },
+    mcpTurns: (t) => (t === "session-tok-1234567890123456789012345" ? { id: "s", repo: "shop", cwd: "/code/shop" } : undefined),
+    packs: { ...activePacks([topoLike], { env: {}, hosted: false, which: () => "/bin/x" }), env: {} },
+  });
+  const sessList = (await (await sessApp.request("http://127.0.0.1:4848/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer session-tok-1234567890123456789012345" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  })).json()) as any;
+  assert.deepEqual(sessList.result.tools.map((t: any) => t.name), ["topo_like_read_tree", "topo_like_mutate"]);
 });

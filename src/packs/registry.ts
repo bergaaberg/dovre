@@ -15,7 +15,7 @@ import { appsOf, defaultBinoOf } from "./core/assistant/bino/context.ts";
 import { currentViewer, sees } from "../viewer.ts";
 import { apiGap } from "./api.ts";
 import { migratePack, migrationsGap } from "./migrations.ts";
-import { type ActDone, type ActKind, type LookupKind, type Bit, type Pack, type PackAgentRun, type PackContext, type PackManifest, type PackNote, type PackShares, type PackStat, type Pulse, type StatUnit, type Dock, type Glance, type Lane, type RingDecl, type SlotMap, type SlotName, type TodayCard } from "./types.ts";
+import { type ActDone, type ActKind, type LookupKind, type Bit, type Pack, type PackAgentRun, type PackContext, type PackManifest, type PackNote, type PackOrient, type PackShares, type PackStat, type Pulse, type StatUnit, type Dock, type Glance, type Lane, type RingDecl, type SlotMap, type SlotName, type TodayCard } from "./types.ts";
 
 /**
  * A pack that doesn't run here, and why; its manifest when it had a readable one (the Packs page
@@ -1022,6 +1022,85 @@ export function findsFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id:
 /** The packs' kinds of reference (`refs`: a ticket key…), for links in My list and deploys. */
 export function refsFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void) {
   return listsFrom(on, "refs", (c) => c.refs && (() => c.refs!(ctxOf(c))), log).map((x) => x.item);
+}
+
+/** How long core waits for one pack's `orient` call before moving on. */
+export const ORIENT_MS = 3000;
+
+export type PackOrientHandle = {
+  pack: string;
+  name: string;
+  map?: () => Promise<string[]>;
+  brief?: (repo: string) => Promise<string | undefined>;
+  next?: (filter: { repo?: string; area?: string }) => Promise<string[]>;
+};
+
+const orientLines = (v: unknown, say: (line: string) => void, what: string): string[] => {
+  if (!Array.isArray(v)) {
+    if (v !== undefined && v !== null) say(`orient.${what}: expected a list of lines`);
+    return [];
+  }
+  return v.slice(0, 50).flatMap((x) => {
+    const line = oneLine(x, 400);
+    return line ? [line] : [];
+  });
+};
+
+/**
+ * The packs' orientation context (`Pack.orient`, API 2.11): non-private packs only, isolated
+ * and time-boxed, invalid shapes logged and dropped.
+ */
+export function orientFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void, ms = ORIENT_MS): PackOrientHandle[] {
+  const out: PackOrientHandle[] = [];
+  for (const c of on) {
+    if (!c.orient || c.manifest.private) continue;
+    const id = c.manifest.id;
+    const say = (line: string) => log(id, line);
+    const o = safely((): PackOrient | undefined => c.orient!(ctxOf(c)), undefined, (e) => say(`orient: ${(e as Error)?.message ?? e}`));
+    if (!o || typeof o !== "object" || Array.isArray(o)) {
+      if (o !== undefined) say("orient: expected an object");
+      continue;
+    }
+    const call = async <T>(what: string, fn: () => Promise<T> | T): Promise<{ ok: true; value: T } | { ok: false }> => {
+      const r = await within(ms, fn);
+      if (!r.ok) {
+        say(`orient.${what}: ${r.why}`);
+        return { ok: false };
+      }
+      return { ok: true, value: r.value };
+    };
+    const handle: PackOrientHandle = { pack: id, name: c.manifest.name };
+    if (typeof o.map === "function") {
+      const fn = o.map;
+      handle.map = async () => {
+        const r = await call("map", () => fn());
+        return r.ok ? orientLines(r.value, say, "map") : [];
+      };
+    }
+    if (typeof o.brief === "function") {
+      const fn = o.brief;
+      handle.brief = async (repo: string) => {
+        const r = await call("brief", () => fn(repo));
+        if (!r.ok) return undefined;
+        if (r.value === undefined || r.value === null) return undefined;
+        if (typeof r.value !== "string") {
+          say("orient.brief: expected text");
+          return undefined;
+        }
+        const s = r.value.trim();
+        return s ? s.slice(0, 4000) : undefined;
+      };
+    }
+    if (typeof o.next === "function") {
+      const fn = o.next;
+      handle.next = async (filter: { repo?: string; area?: string }) => {
+        const r = await call("next", () => fn(filter));
+        return r.ok ? orientLines(r.value, say, "next") : [];
+      };
+    }
+    if (handle.map || handle.brief || handle.next) out.push(handle);
+  }
+  return out;
 }
 
 /**
