@@ -17,12 +17,13 @@ import { postReview } from "../../../actions/reviews.ts";
 import type { Complete } from "../../../ai/llm.ts";
 import type { D1 } from "../../../db.ts";
 import { owns } from "../../../owners.ts";
-import { loadContext } from "../../../reviews/context.ts";
+import { cleanDocPaths, loadContext, loadReviewDocs, MAX_CONTEXT, MAX_DOC_CONTEXT } from "../../../reviews/context.ts";
 import { foldFound, type Found, gates, raisedAgain } from "../../../reviews/finding.ts";
 import { panelFor, type Seat, type Specialist, TOPIC } from "../../../reviews/panel.ts";
 import type { Ghe } from "../../../sources/ghe.ts";
 import { loadPrFiles } from "../../../sources/prview.ts";
 import type { Clicks } from "../../../writes.ts";
+import type { ReviewContextRef } from "../../types.ts";
 import type { AutoShare } from "../agents/share.ts";
 import { AUTO_CONFIG, loadAutoConfig } from "./config.ts";
 import { findingsStore, newFindingId, postsOf } from "./findings.ts";
@@ -60,6 +61,8 @@ export type ReviewDeps = {
   /** The model set for Auto review (AUTOREVIEW_MODEL), if any. */
   model?: string;
   clicks: () => Promise<Map<string, Clicks>>;
+  /** Matched component rules and architecture/design doc paths from installed packs (`review.context`, API 2.13). */
+  reviewContext?: (repo: string, files: string[]) => (ReviewContextRef | undefined)[];
   log: (line: string) => void;
   now?: () => number;
 };
@@ -175,11 +178,16 @@ async function reviewOne(d: ReviewDeps, row: PrRow): Promise<"reviewed" | "moved
   const earlier = await kept.of(row.pr);
   const toConfirm = earlier.filter((f) => (f.status === "force-fix" || f.status === "open") && f.head !== head);
   const toldFix = toConfirm.filter((f) => f.status === "force-fix");
+  const ref = cleanDocPaths(d.reviewContext?.(row.repo, files.map((f) => f.path)) ?? []);
+  const docs = ref.paths.length ? await loadReviewDocs(d.ghe, row.repo, head, ref.paths, MAX_DOC_CONTEXT) : [];
+  const docsChars = docs.reduce((n, x) => n + x.text.length, 0);
+  const context = await loadContext(d.ghe, row.repo, head, files, Math.max(0, MAX_CONTEXT - docsChars));
   const user = reviewPrompt(
     { repo: issueAt?.repo ?? row.repo, number: issueAt?.number ?? 0, title: issue?.title ?? "(the issue couldn't be read)", body: issue?.body ?? "" },
     { repo: row.repo, number: row.number, title: pr.title ?? "", body: pr.body ?? "" },
     files,
-    await loadContext(d.ghe, row.repo, head, files),
+    context,
+    docs.length || ref.notes.length ? { docs, notes: ref.notes } : undefined,
   );
   // Who reviews: code quality, and the specialists this diff calls for while the PR is inside what it may cost.
   const called = panelFor(files).filter((s): s is Seat & { who: Specialist } => s.who !== "quality");

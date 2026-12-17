@@ -25,7 +25,7 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  */
-export const PACK_API = "2.12";
+export const PACK_API = "2.13";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -446,6 +446,9 @@ export type AiSummary = { state: "ready"; text: string } | { state: "pending" } 
  * (`arg`) and what goes in (`out`). A pack answers from memory, never awaited; one that throws
  * fills nothing. One pack reaching another's page goes through a slot, never an import.
  */
+/** Repo-relative rule and doc paths a pack suggests attaching to a PR review (`review.context`, API 2.13). */
+export type ReviewContextRef = { paths: string[]; notes?: string[] };
+
 export type SlotMap = {
   /** /agents/new with a checkout picked: a field under "Runs in" (a catalog pack: the component picker). */
   "agents.new": { arg: { repo: string }; out: Html | "" };
@@ -462,6 +465,8 @@ export type SlotMap = {
    * commit it read and its draft. The first pack that answers; core reads the draft again. API 1.9.
    */
   "review.draft": { arg: { repo: string; number: number }; out: { sha: string; draft: ReviewDraft } | undefined };
+  /** Repo rules and architecture/design doc paths for a PR review (API 2.13): read-only, from memory. */
+  "review.context": { arg: { repo: string; files: string[] }; out: ReviewContextRef | undefined };
   /**
    * A PR (at its head commit) or a deploy (prod..head), by the key core draws it under (gather.ts
    * prSummaryKey, deploySummaryKey): a model's summary of it. The first pack that answers; core

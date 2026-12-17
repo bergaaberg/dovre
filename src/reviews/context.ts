@@ -5,8 +5,10 @@
  * Only files the diff changes, never a path a reviewer or the PR's text names. A file the forge
  * won't give is left out; a review never fails for it.
  */
+import type { PackContext } from "../packs/types.ts";
 import type { Ghe } from "../sources/ghe.ts";
 import type { PrFile } from "../sources/prview.ts";
+import { cleanPath } from "./draft.ts";
 
 /** Files read for one review, at most. */
 export const MAX_CONTEXT_FILES = 8;
@@ -14,6 +16,12 @@ export const MAX_CONTEXT_FILES = 8;
 export const MAX_CONTEXT_FILE = 16_000;
 /** Characters of all files shown together. */
 export const MAX_CONTEXT = 60_000;
+/** Rule/architecture docs read for one review, at most (#598). */
+export const MAX_DOC_FILES = 6;
+/** Characters of one rule/architecture doc shown. */
+export const MAX_DOC_FILE = 8_000;
+/** Total characters across all attached rule/architecture docs (#598). */
+export const MAX_DOC_CONTEXT = 20_000;
 /** A bigger file isn't asked for in full: the forge would send it all. */
 const MAX_BYTES = 400_000;
 /** Lines shown either side of a hunk, in a file too long to show whole. */
@@ -68,8 +76,8 @@ export function fileText(path: string, content: string, patch: string): FileText
 
 const encoded = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
-/** The changed files at `sha`, as many as fit; empty when none can be read. */
-export async function loadContext(ghe: Pick<Ghe, "rest">, repo: string, sha: string, files: PrFile[]): Promise<FileText[]> {
+/** The changed files at `sha`, as many as fit within `maxChars`; empty when none can be read. */
+export async function loadContext(ghe: Pick<Ghe, "rest">, repo: string, sha: string, files: PrFile[], maxChars = MAX_CONTEXT): Promise<FileText[]> {
   const read = await Promise.all(
     contextWanted(files).map(async (f) => {
       try {
@@ -84,7 +92,7 @@ export async function loadContext(ghe: Pick<Ghe, "rest">, repo: string, sha: str
     }),
   );
   const out: FileText[] = [];
-  let left = MAX_CONTEXT;
+  let left = Math.max(0, Math.min(maxChars, MAX_CONTEXT));
   for (const f of read) {
     if (!f || f.text.length > left) continue;
     left -= f.text.length;
@@ -95,3 +103,96 @@ export async function loadContext(ghe: Pick<Ghe, "rest">, repo: string, sha: str
 
 /** The files as the prompt shows them, each under its path; empty for none. */
 export const shownContext = (list: FileText[]): string => list.map((f) => `--- ${f.path}${f.part ? " (the parts around its changes)" : ""}\n${f.text}`).join("\n\n");
+
+/** A rule or architecture doc as a reviewer gets it (#598). */
+export type ReviewDoc = { path: string; text: string; truncated: boolean };
+
+type Ref = ReturnType<PackContext["fill"]> extends (infer _T)[] ? { paths: string[]; notes?: string[] } : never;
+
+/** Validates, deduplicates, and bounds repo-relative rule/doc paths and notes suggested by packs (#598). */
+export function cleanDocPaths(refs: (Ref | undefined)[]): { paths: string[]; notes: string[] } {
+  const paths: string[] = [];
+  const seenPaths = new Set<string>();
+  const notes: string[] = [];
+  const seenNotes = new Set<string>();
+  for (const ref of refs) {
+    if (!ref || typeof ref !== "object") continue;
+    if (Array.isArray(ref.paths)) {
+      for (const raw of ref.paths) {
+        if (typeof raw !== "string") continue;
+        const p = cleanPath(raw.trim().replace(/^\.\//, ""));
+        if (!p || SKIP.test(p) || seenPaths.has(p)) continue;
+        seenPaths.add(p);
+        paths.push(p);
+        if (paths.length >= MAX_DOC_FILES) break;
+      }
+    }
+    if (Array.isArray(ref.notes)) {
+      for (const raw of ref.notes) {
+        if (typeof raw !== "string") continue;
+        const n = raw.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+        if (!n || seenNotes.has(n)) continue;
+        seenNotes.add(n);
+        notes.push(n);
+        if (notes.length >= 10) break;
+      }
+    }
+  }
+  return { paths: paths.slice(0, MAX_DOC_FILES), notes: notes.slice(0, 10) };
+}
+
+function capDocText(content: string, limit: number): { text: string; truncated: boolean } {
+  const norm = content.replace(/\r\n?/g, "\n").trimEnd();
+  if (norm.length <= limit) return { text: norm, truncated: false };
+  const suffix = "\n… (truncated)";
+  const cutMax = Math.max(0, limit - suffix.length);
+  const nl = norm.lastIndexOf("\n", cutMax);
+  const end = nl > cutMax / 2 ? nl : cutMax;
+  return { text: `${norm.slice(0, end)}${suffix}`, truncated: true };
+}
+
+/** Loads repo rules and architecture/design docs at `sha` within `budget` characters; missing or unreadable files are skipped. */
+export async function loadReviewDocs(ghe: Pick<Ghe, "rest">, repo: string, sha: string, paths: string[], budget = MAX_DOC_CONTEXT): Promise<ReviewDoc[]> {
+  const clean = cleanDocPaths([{ paths }]).paths;
+  if (!clean.length || budget <= 0) return [];
+  const fetched = await Promise.all(
+    clean.map(async (path): Promise<ReviewDoc | undefined> => {
+      try {
+        const r = await ghe.rest<{ content?: string; encoding?: string; size?: number; type?: string }>(`/repos/${repo}/contents/${encoded(path)}?ref=${encodeURIComponent(sha)}`);
+        if (r?.type !== undefined && r.type !== "file") return undefined;
+        if (typeof r?.content !== "string" || r.encoding !== "base64" || (r.size ?? 0) > MAX_BYTES) return undefined;
+        const bytes = Uint8Array.from(atob(r.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
+        const decoded = new TextDecoder().decode(bytes);
+        if (decoded.includes("\u0000")) return undefined;
+        const { text, truncated } = capDocText(decoded, MAX_DOC_FILE);
+        return text ? { path, text, truncated } : undefined;
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  const out: ReviewDoc[] = [];
+  let left = Math.max(0, Math.min(budget, MAX_DOC_CONTEXT));
+  for (const doc of fetched) {
+    if (!doc) continue;
+    if (doc.text.length <= left) {
+      left -= doc.text.length;
+      out.push(doc);
+      continue;
+    }
+    if (left > 200) {
+      const { text } = capDocText(doc.text, left);
+      out.push({ path: doc.path, text, truncated: true });
+    }
+    break;
+  }
+  return out;
+}
+
+/** Formats review notes and loaded docs for a reviewer prompt; empty string when nothing is present. */
+export function shownDocs(docs: ReviewDoc[], notes: string[] = []): string {
+  const parts: string[] = [];
+  if (notes.length) parts.push(notes.map((n) => `- ${n}`).join("\n"));
+  for (const d of docs) parts.push(`--- ${d.path}${d.truncated ? " (truncated)" : ""}\n${d.text}`);
+  return parts.join("\n\n");
+}

@@ -14,6 +14,7 @@ import type { AppEnv } from "../../../env.ts";
 import type { Snapshot } from "../../../gather.ts";
 import { owns } from "../../../owners.ts";
 import { later } from "../../../pages/later.ts";
+import { cleanDocPaths } from "../../../reviews/context.ts";
 import { type Draft, draftOf, editedDraft, postProblem, splitDraft, verdictOf } from "../../../reviews/draft.ts";
 import type { Ghe, Pr } from "../../../sources/ghe.ts";
 import type { Html } from "../../../ui/kit.ts";
@@ -81,11 +82,13 @@ export function reviewsPack(deps: ReviewsDeps): Pack {
     return text;
   };
 
-  const offered = (kind: ReviewKind, p: Pr) =>
-    runner.harnesses().flatMap((id) => {
+  const offered = (kind: ReviewKind, p: Pr, ctx: PackContext) => {
+    const extra = kind === "review" ? cleanDocPaths(ctx.fill("review.context", { repo: p.repo, files: p.files.map((f) => f.path) })) : undefined;
+    return runner.harnesses().flatMap((id) => {
       const skill = skillOf(kind, id, { home: deps.home, codeDir: deps.codeDir });
-      return skill ? [{ id, prompt: reviewPrompt(kind, p.url, id, skill), allowed: allowedFor(id) }] : [];
+      return skill ? [{ id, prompt: reviewPrompt(kind, p.url, id, skill, extra), allowed: allowedFor(id) }] : [];
     });
+  };
 
   return {
     manifest: {
@@ -144,7 +147,7 @@ export function reviewsPack(deps: ReviewsDeps): Pack {
       const prs = () => (ctx.pageOn("/prs") ? "/prs" : "/");
       const page = (c: Context<AppEnv>, title: string, body: Html, code = 200) => ctx.page(c, { title, body, current: "/prs" }).then((res) => status(res, code));
       const confirm = async (c: Context<AppEnv>, p: Pr, kind: ReviewKind, problem?: string, code = 200) =>
-        page(c, KIND_LABEL[kind], confirmPage({ prs: ctx.pageOn("/prs"), links: links(), pr: p, kind, dir: deps.dirOf(p.repo), clone: cloneCommand(deps.ghe.host, p.repo, deps.codeDir), harnesses: offered(kind, p), running: await runningOf(kind, p), problem, nonce: randomUUID() }), code);
+        page(c, KIND_LABEL[kind], confirmPage({ prs: ctx.pageOn("/prs"), links: links(), pr: p, kind, dir: deps.dirOf(p.repo), clone: cloneCommand(deps.ghe.host, p.repo, deps.codeDir), harnesses: offered(kind, p, ctx), running: await runningOf(kind, p), problem, nonce: randomUUID() }), code);
 
       app.get("/reviews/agent", async (c) => {
         const s = await ctx.gathered();
@@ -166,7 +169,7 @@ export function reviewsPack(deps: ReviewsDeps): Pack {
         if (was) return c.redirect(was, 303);
         const running = await runningOf(kind, p);
         if (running) return c.redirect(sessionHref(running, links()) ?? prs(), 303);
-        const h = offered(kind, p).find((x) => x.id === first(form.harness));
+        const h = offered(kind, p, ctx).find((x) => x.id === first(form.harness));
         const cwd = deps.dirOf(p.repo);
         if (!h || !cwd) return confirm(c, p, kind, !cwd ? `${p.repo} isn't checked out.` : "That agent can't do this here.", 400);
         bounded(spent, nonce, prs());

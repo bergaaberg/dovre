@@ -871,3 +871,37 @@ test("a pass: a diff that calls nobody is reviewed by code quality alone, with t
   assert.doesNotMatch(t.asked[0]!.user, /The changed files/);
   assert.equal(t.gh.posted.length, 1, "a file that can't be read doesn't stop the review");
 });
+
+test("reviewContext: matched component rules and architecture/design docs attach to reviewPrompt and reviewPass (#598)", async () => {
+  const withRules = reviewPrompt(
+    { repo: "acme/web", number: 3, title: "Fix login", body: "It breaks." },
+    { repo: "acme/web", number: 7, title: "Fix", body: "" },
+    [file()],
+    [],
+    { notes: ["Tier: active"], docs: [{ path: "ARCHITECTURE.md", text: "# System Architecture\nModular.", truncated: false }] },
+  );
+  assert.match(withRules, /## Repo rules and architecture docs\n- Tier: active\n\n--- ARCHITECTURE\.md\n# System Architecture/);
+
+  const seen: unknown[] = [];
+  const s = setup({
+    contents: {
+      "src/a.ts": "a\nb\nc\n",
+      "apps/web/RULES.md": "# Web Rules\nKeep handlers thin.\n",
+      "docs/ARCHITECTURE.md": "# Arch\nEdges only.\n",
+    },
+  });
+  await s.add();
+  await reviewPass({
+    ...s.deps,
+    reviewContext: (repo, files) => {
+      seen.push([repo, files]);
+      return [{ paths: ["apps/web/RULES.md", "docs/ARCHITECTURE.md", "docs/MISSING.md"], notes: ["Tier: active", "Matched components: web"] }];
+    },
+  });
+  assert.deepEqual(seen, [["acme/web", ["src/a.ts"]]]);
+  assert.match(s.asked[0]!.user, /## Repo rules and architecture docs/);
+  assert.match(s.asked[0]!.user, /Matched components: web/);
+  assert.match(s.asked[0]!.user, /--- apps\/web\/RULES\.md\n# Web Rules/);
+  assert.match(s.asked[0]!.user, /--- docs\/ARCHITECTURE\.md\n# Arch/);
+  assert.doesNotMatch(s.asked[0]!.user, /MISSING\.md/);
+});

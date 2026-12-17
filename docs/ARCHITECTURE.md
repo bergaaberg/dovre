@@ -16,7 +16,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
    shell + kit, hub (live.ts), gather + snapshot, agent runner, search,
    My list, Bino, notifications, actions log, Settings
    src/pack.ts            the contract, as packs import it (`dovre/pack.ts`)
-   src/packs/types.ts     its types (PACK_API = "2.12")
+   src/packs/types.ts     its types (PACK_API = "2.13")
    src/packs/registry.ts  core's side of every hook
    src/packs/hooks.ts     every hook, as one table
    src/packs/mount.ts     each pack's ctx, and where its hooks and routes are mounted
@@ -218,7 +218,7 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
 | Search | `pages`, `finds` | from memory |
 | Attention | `needs` (+ manifest `rings`), `banner`, `dock` | from memory |
 | Bino | `bino`, `about`, `lookups`, `acts` (local) | `bino` from memory; `about` may read its app (2 s at most); lookups run when Bino asks (8 s at most); acts run in the background |
-| Core pages | `slots` (19 in `SlotMap`) | from memory |
+| Core pages | `slots` (20 in `SlotMap`) | from memory |
 | Framing | `frames`: `https://` origins its pages may frame | from memory |
 | Links | `refs` (ticket keys), `linked` (PR links to look up) | from memory |
 | Settings | `settings` panel, manifest `settings` keys | from memory |
@@ -406,6 +406,7 @@ Also:
   | 2.10 | Rex pane resume lets opted-in packs send `rex.resume` to focus a verified live coding agent pane on its paired Mac. |
   | 2.11 | `Pack.orient` (`PackOrient`: `map`, `brief`, `next`) lets non-private packs feed core's read-only MCP orientation tools (`dovre_map`, `dovre_brief`, `dovre_next`), and `PackTool.readOnly` marks tools safe for read-only external MCP tokens (#596). |
   | 2.12 | `today.capture` slot in `SlotMap` places a compact quick-capture control in Today's header strip (#601). |
+  | 2.13 | `review.context` slot in `SlotMap` (`ReviewContextRef`) lets packs attach matched repo rules and architecture/design doc paths to PR reviews and auto-reviews, bounded by `MAX_CONTEXT` (#598). |
 
 ## Open questions
 

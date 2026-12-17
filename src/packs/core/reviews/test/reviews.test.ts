@@ -20,7 +20,7 @@ import { agentBlock } from "../view.ts";
 import { H, assertInert, fakeGhe, pr, snapshot } from "../../../../../test/helpers.ts";
 import { allowedFor, kindFor, REVIEW_ALLOWED, reviewPrompt, skillOf } from "../agent.ts";
 import { reviewsPack } from "../index.ts";
-import type { PackContext } from "../../../types.ts";
+import { type Pack, PACK_API, type PackContext } from "../../../types.ts";
 
 const URL_ = "https://acme.ghe.com/ACME/people/pull/7";
 
@@ -115,14 +115,14 @@ function world() {
   return { code, home };
 }
 
-function appWith(s: { snap: Snapshot }, opts: { runner?: ReturnType<typeof fakeRunner>; db?: ReturnType<typeof openDb>; harnesses?: HarnessId[]; routes?: Parameters<typeof fakeGhe>[0] } = {}) {
+function appWith(s: { snap: Snapshot }, opts: { runner?: ReturnType<typeof fakeRunner>; db?: ReturnType<typeof openDb>; harnesses?: HarnessId[]; routes?: Parameters<typeof fakeGhe>[0]; packs?: Pack[] } = {}) {
   const { code, home } = world();
   const db = opts.db ?? openDb();
   const fr = opts.runner ?? fakeRunner(opts.harnesses);
   const gatherer = { get: async () => s.snap, stale: () => {}, gathering: () => false, peek: () => s.snap };
   const { ghe, calls } = fakeGhe(opts.routes ?? {});
   const pack = reviewsPack({ runner: fr.runner, ghe, owners: () => "ACME", dirOf: (repo) => (repo === "ACME/people" ? join(code, "people") : undefined), codeDir: code, claudeDir: join(home, "nope"), home, modelOf });
-  const packs = { ...activePacks([pack, testAgentsPack(), prsPack({ ghe, owners: () => "ACME" })], { env: {}, hosted: false }), env: {}, core: [...CORE_PACKS] };
+  const packs = { ...activePacks([pack, testAgentsPack(), prsPack({ ghe, owners: () => "ACME" }), ...(opts.packs ?? [])], { env: {}, hosted: false }), env: {}, core: [...CORE_PACKS] };
   const app = createApp({ GHE_HOST: "acme.ghe.com", GHE_ORG: "ACME", LAUNCH_TOKEN: "test-token", CODE_DIR: code, CLAUDE_DIR: join(home, "nope"), DB: db.DB }, { gatherer, ghe, runner: fr.runner, skillsHome: home, packs });
   const get = async (path: string) => {
     const res = await app.request(`http://localhost${path}`, { headers: { cookie: "u_tk=test-token" } });
@@ -462,4 +462,29 @@ test("the card links to the agent's session only while the agents pack is on (#3
   const off = String(agentBlock(p, "review", r, undefined, "GitHub"));
   assert.match(off, /Agent review<\/span> running/);
   assert.doesNotMatch(off, /\/agents\/|Open the session/);
+});
+
+test("review.context attaches repo rules and architecture/design doc paths to agent review prompts (#598)", async () => {
+  const plain = reviewPrompt("review", URL_, "claude", { installed: true, path: "x" }, { paths: ["AGENTS.md", "docs/ARCHITECTURE.md"], notes: ["Tier: active"] });
+  assert.match(plain, /Tier: active\nRead these repo rules and architecture\/design docs before reviewing:\n- AGENTS\.md\n- docs\/ARCHITECTURE\.md$/);
+
+  const catalog: Pack = {
+    manifest: { api: PACK_API, id: "catalog", name: "Catalog", description: "Peak rules", domain: "general" },
+    slots: () => ({
+      "review.context": ({ repo, files }) =>
+        repo === "ACME/people" && files.includes("src/db.ts")
+          ? { paths: ["src/db/RULES.md", "ARCHITECTURE.md", "../escape.md"], notes: ["Matched components: db"] }
+          : undefined,
+    }),
+  };
+  const s = { snap: snapshot({ prs: { ok: true, value: { mine: [], review: [theirs({ files: [{ path: "src/db.ts", additions: 5, deletions: 1 }] })] } } }) };
+  const w = appWith(s, { packs: [catalog] });
+  const confirm = await w.get("/reviews/agent?pr=ACME%2Fpeople%237&kind=review");
+  assert.match(confirm.text, /src\/db\/RULES\.md/);
+  assert.match(confirm.text, /ARCHITECTURE\.md/);
+  assert.doesNotMatch(confirm.text, /\.\.\/escape\.md/);
+  const go = await w.post("/reviews/agent", { pr: "ACME/people#7", kind: "review", nonce: nonceOf(confirm.text), harness: "claude", model: "" });
+  assert.equal(go.status, 303);
+  assert.match(w.started[0]!.prompt, /Matched components: db/);
+  assert.match(w.started[0]!.prompt, /- src\/db\/RULES\.md\n- ARCHITECTURE\.md$/);
 });
