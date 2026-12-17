@@ -12,6 +12,7 @@
  *
  * Run as `node --experimental-strip-types --no-warnings src/mcp-stdio.ts`.
  */
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -23,10 +24,42 @@ export type Target = { url: string; token: string };
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}\/mcp$/;
 const TOKEN = /^[A-Za-z0-9_-]{32,200}$/;
 
-/** Where to forward, from the environment; undefined when it isn't a Dovre turn's (or not a loopback address). */
-export function targetOf(env: Record<string, string | undefined>): Target | undefined {
-  const url = env.DOVRE_MCP_URL ?? "", token = env.DOVRE_MCP_TOKEN ?? "";
-  return LOOPBACK.test(url) && TOKEN.test(token) ? { url, token } : undefined;
+function defaultMcpUrl(rawPort: string | undefined): string {
+  const n = Number(rawPort);
+  const port = Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 4848;
+  return `http://127.0.0.1:${port}/mcp`;
+}
+
+function readTokenFile(path: string | undefined): string {
+  if (!path) return "";
+  try {
+    const first = readFileSync(path, "utf8").split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+    return first ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Where to forward, from the environment (or --token-file); undefined when missing or not a loopback address. */
+export function targetOf(env: Record<string, string | undefined>, opts: { tokenFile?: string } = {}): Target | undefined {
+  const hasUrl = env.DOVRE_MCP_URL !== undefined;
+  const rawUrl = env.DOVRE_MCP_URL ?? "";
+  const rawToken = env.DOVRE_MCP_TOKEN ?? "";
+  if (hasUrl && rawToken) return LOOPBACK.test(rawUrl) && TOKEN.test(rawToken) ? { url: rawUrl, token: rawToken } : undefined;
+  const token = rawToken || readTokenFile(opts.tokenFile ?? env.DOVRE_MCP_TOKEN_FILE);
+  if (!TOKEN.test(token)) return undefined;
+  const url = hasUrl ? rawUrl : defaultMcpUrl(env.DOVRE_PORT);
+  return LOOPBACK.test(url) ? { url, token } : undefined;
+}
+
+/** Parses optional `--token-file <path>` (or `--token-file=<path>`) from CLI arguments. */
+export function tokenFileArg(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--token-file") return args[i + 1];
+    if (a.startsWith("--token-file=")) return a.slice("--token-file=".length);
+  }
+  return undefined;
 }
 
 const reply = (id: unknown, result: unknown) => JSON.stringify({ jsonrpc: "2.0", id, result });
@@ -70,7 +103,7 @@ export async function forward(line: string, t: Target | undefined, fetchFn: Fetc
         return JSON.stringify(JSON.parse(text));
       } catch {}
     }
-    return fail(id, -32000, res.status === 401 ? "This Dovre turn has ended." : `Dovre answered ${res.status}.`);
+    return fail(id, -32000, res.status === 401 ? (t.token.startsWith("dvm_") ? "This Dovre MCP token was revoked or isn't valid." : "This Dovre turn has ended.") : `Dovre answered ${res.status}.`);
   } catch {
     return id === undefined || id === null ? undefined : fail(id, -32000, "Dovre isn't answering.");
   }
@@ -85,5 +118,5 @@ export function serve(input: NodeJS.ReadableStream, write: (line: string) => voi
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  serve(process.stdin, (line) => process.stdout.write(`${line}\n`), targetOf(process.env));
+  serve(process.stdin, (line) => process.stdout.write(`${line}\n`), targetOf(process.env, { tokenFile: tokenFileArg(process.argv.slice(2)) }));
 }

@@ -24,7 +24,7 @@ import { ompHarness } from "../src/agents/harnesses/omp/harness.ts";
 import { createRunner, type Run } from "../src/agents/runner.ts";
 import { claudeHarness } from "../src/agents/harnesses/claude/harness.ts";
 import { mountMcp } from "../src/mcp.ts";
-import { alone, forward, targetOf } from "../src/mcp-stdio.ts";
+import { alone, forward, targetOf, tokenFileArg } from "../src/mcp-stdio.ts";
 import { createTerminals, withMcp } from "../src/packs/core/terminal/terms.ts";
 import { PACK_API, type Pack } from "../src/packs/types.ts";
 import { agentToolsPanel } from "../src/pages/settings.ts";
@@ -235,4 +235,62 @@ test("POST /settings/agent-tools/:h: Dovre's own origin, omp or agy only, logged
   assert.deepEqual(logged.map((r) => [r.target, r.ok]), [["agy", 0], ["omp", 1]]);
   const hosted = createApp({ ...ENV, DB: db.DB, IS_HOSTED: "1" } as never, { gatherer: fixedGatherer(snapshot()), ghe, agentTools });
   assert.notEqual((await hosted.request("http://127.0.0.1:4848/settings/agent-tools/omp", { method: "POST", headers: { origin: "http://127.0.0.1:4848" } })).status, 303);
+});
+
+test("stdio bridge: DOVRE_MCP_TOKEN alone and --token-file default to 127.0.0.1:DOVRE_PORT/mcp", () => {
+  const tok = `dvm_${"a".repeat(43)}`;
+  assert.deepEqual(targetOf({ DOVRE_MCP_TOKEN: tok }), { url: "http://127.0.0.1:4848/mcp", token: tok });
+  assert.deepEqual(targetOf({ DOVRE_MCP_TOKEN: tok, DOVRE_PORT: "4999" }), { url: "http://127.0.0.1:4999/mcp", token: tok });
+  const dir = mkdtempSync(join(tmpdir(), "dovre-tok-"));
+  const file = join(dir, "token");
+  writeFileSync(file, `\n  ${tok}  \n`);
+  assert.equal(tokenFileArg(["--token-file", file]), file);
+  assert.equal(tokenFileArg([`--token-file=${file}`]), file);
+  assert.deepEqual(targetOf({ DOVRE_PORT: "5050" }, { tokenFile: file }), { url: "http://127.0.0.1:5050/mcp", token: tok });
+  assert.deepEqual(targetOf({ DOVRE_MCP_TOKEN_FILE: file }), { url: "http://127.0.0.1:4848/mcp", token: tok });
+  assert.equal(targetOf({ DOVRE_MCP_TOKEN_FILE: join(dir, "missing") }), undefined);
+});
+
+test("Settings → Agents external MCP tokens: create once, escape hostile names, revoke, and absent hosted", async () => {
+  const { createApp } = await import("../src/app.ts");
+  const { openDb } = await import("../src/db.ts");
+  const { fakeGhe, fixedGatherer, snapshot } = await import("./helpers.ts");
+  const db = openDb();
+  const { ghe } = fakeGhe({});
+  const ENV = { GHE_HOST: "acme.ghe.com", GHE_ORG: "ACME", LAUNCH_TOKEN: "test-token", CODE_DIR: "x", CLAUDE_DIR: "x" };
+  const app = createApp({ ...ENV, DB: db.DB } as never, { gatherer: fixedGatherer(snapshot()), ghe });
+  const get = (path: string) => app.request(`http://127.0.0.1:4848${path}`, { headers: { cookie: "u_tk=test-token" } });
+  const post = (path: string, body: Record<string, string>) =>
+    app.request(`http://127.0.0.1:4848${path}`, {
+      method: "POST",
+      headers: { cookie: "u_tk=test-token", origin: "http://127.0.0.1:4848", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(body).toString(),
+    });
+
+  const before = await (await get("/settings/agents")).text();
+  assert.match(before, /id="mcp-tokens"/);
+  assert.match(before, /No external MCP tokens yet/);
+
+  const bad = await post("/settings/mcp/new", { name: "<script>alert(1)</script>", scope: "read" });
+  assert.equal(bad.status, 303);
+  const badPage = await (await get("/settings/agents")).text();
+  assert.match(badPage, /Not saved: the token&#39;s name|Not saved:/);
+  assert.ok(!badPage.includes("<script>alert(1)</script>"));
+
+  const created = await post("/settings/mcp/new", { name: "claude-code", scope: "work" });
+  assert.equal(created.status, 200);
+  assert.equal(created.headers.get("cache-control"), "no-store");
+  const createdHtml = await created.text();
+  assert.match(createdHtml, /claude-code/);
+  assert.match(createdHtml, /Read \+ pack tools/);
+  assert.match(createdHtml, /dvm_[A-Za-z0-9_-]{32,}/);
+
+  const row = await db.DB.prepare("SELECT id FROM mcp_tokens WHERE name = 'claude-code'").first<{ id: number }>();
+  assert.ok(row?.id);
+  const revoked = await post("/settings/mcp/revoke", { id: String(row.id) });
+  assert.equal(revoked.status, 303);
+  assert.match(await (await get("/settings/agents")).text(), /No external MCP tokens yet/);
+
+  const hosted = createApp({ ...ENV, DB: db.DB, IS_HOSTED: "1" } as never, { gatherer: fixedGatherer(snapshot()), ghe });
+  assert.equal((await hosted.request("http://127.0.0.1:4848/settings/mcp/new", { method: "POST", headers: { origin: "http://127.0.0.1:4848" }, body: "name=x&scope=read" })).status, 404);
 });
