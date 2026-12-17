@@ -790,7 +790,7 @@ test("a pack's feed joins What's moving on Today; hostile text is inert and a ja
   const broken = pack({ id: "broken" }, { feed: () => { throw new Error("no memory"); } });
   const { get } = signedIn(snapshot(), {}, { packs: [shop, broken] });
   const today = await (await get("/")).text();
-  const feed = today.match(/<aside class="card feed"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  const feed = today.match(/<details class="card feed"[\s\S]*?<\/details>/)?.[0] ?? "";
   assert.match(feed, /What's moving/);
   assert.match(feed, /data-key="c:shop:s1"/);
   assert.match(feed, /<strong>web<\/strong> deployed/);

@@ -20,7 +20,7 @@ import { type AccessVerifier, COOKIE, allowed, isLocal, isOwnOrigin, publicOrigi
 import { recentActions, recentFailedActions } from "./actions/deploys.ts";
 import type { App, AppEnv, Env } from "./env.ts";
 import { emptySnapshot, type Gatherer, type Snapshot } from "./gather.ts";
-import { type Need } from "./home/needs.ts";
+import { type Need, needsOf } from "./home/needs.ts";
 import { type Frame, html, type NavItem, SIDE_JS, SIDE_PATH, shell } from "./html.ts";
 import { homePage } from "./pages/home.ts";
 import { browserZone, currentTz, greetingLang, setWhen, validZone } from "./when.ts";
@@ -106,10 +106,10 @@ function pendingPage(path: string, frame: Frame): string {
 const EMPTY = { deploys: { ok: false }, prs: { ok: false } } as unknown as Snapshot;
 
 function navOf(s: Snapshot, opts: { hosted?: boolean; bino?: boolean; /** Some pack here draws on /stats. */ stats?: boolean; /** This instance lists packs (on or off). */ packs?: boolean } = {}): NavItem[] {
-  // The rail (src/html.ts): groups in order; "You" sits at the foot.
+  // The rail (src/html.ts): groups in order; "You" sits at the foot; secondary tools tuck under More.
   const items: (NavItem | false)[] = [
     { href: "/", title: "Today", icon: "home" },
-    !!opts.stats && { href: "/stats", title: "Stats", icon: "chart" },
+    !!opts.stats && { href: "/stats", title: "Stats", icon: "chart", place: "more", order: 10 },
     !opts.hosted && { href: "/code", title: "Code", icon: "code", group: "Code", order: 40 },
     !!opts.bino && { href: "/bino", title: "Bino", icon: "chat", group: "Agents", order: 20 },
     !!opts.packs && { href: "/packs", title: "Packs", icon: "layers", group: "You" },
@@ -495,7 +495,9 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
       const left = setupLeft(x);
       return ob && left.length ? [{ id: x.manifest.id, name: x.manifest.name, what: left[0]!.title, left: left.length, steps: ob.steps.length, required: ob.required }] : [];
     });
-    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups, { bino: binoOn() }), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), ...(noForge() ? { noForge: true, name: signedInName(), yourApps: packAppRows(), since: await sinceOf() } : {}) }));
+    const viewerEmail = currentViewer()?.trim().toLowerCase();
+    const todayNeeds = [...(noForge() ? [] : needsOf(s, { deploys: pageOn("/deploys") })), ...packNeeds()].filter((n) => !n.person || (viewerEmail && n.person === viewerEmail));
+    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups, { bino: binoOn() }), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], capture: fill("today.capture", {})[0], needs: todayNeeds, ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), yourApps: packAppRows(), since: await sinceOf(), ...(noForge() ? { noForge: true, name: signedInName() } : {}) }));
   });
   /** Everything Dovre did for me, newest first (the card on Today shows the newest few). */
   app.get("/actions", async (c) => {

@@ -71,3 +71,33 @@ test("on the phone the bar never takes a short page's spare height, and a bare r
   assert.match(STYLE, /\.item\.bare \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/, "no empty lead column squeezing the end");
   assert.doesNotMatch(STYLE, /\.item\.bare > \.end \{[^}]*overflow-wrap: anywhere/, "an end wrapped letter by letter");
 });
+
+test("4-loop nav order, data-loop landmarks, More disclosure, and g 1-4 loop shortcuts", async () => {
+  const { SCRIPT } = await import("../src/ui/app.js.ts");
+  const loopNav: NavItem[] = [
+    { href: "/", title: "Today", icon: "home" },
+    { href: "/prs", title: "Pull requests", icon: "pr", group: "Code" },
+    { href: "/agents", title: "Agents", icon: "spark", group: "Agents" },
+    { href: "/tasks", title: "Tasks", icon: "tasks", group: "Plan" },
+    { href: "/apps", title: "Apps", icon: "layers", group: "Ops" },
+    { href: "/stats", title: "Stats", icon: "chart", place: "more", order: 10 },
+    { href: "/terminal", title: "Terminal", icon: "agents", group: "Agents", place: "more", order: 20 },
+    { href: "/settings", title: "Settings", icon: "gear", group: "You" },
+  ];
+  const home = page("/", loopNav);
+  const pos = (needle: string) => home.indexOf(needle);
+  assert.ok(pos('data-loop="1"') > 0);
+  assert.ok(pos('data-loop="1"') < pos('data-loop="2"'), "Loop 1 (Today) precedes Loop 2 (Work/Plan)");
+  assert.ok(pos('data-loop="2"') < pos('data-loop="3"'), "Loop 2 precedes Loop 3 (Apps/Ops)");
+  assert.ok(pos('data-loop="3"') < pos('data-loop="4"'), "Loop 3 precedes Loop 4 (Code & Agents)");
+  assert.ok(pos('title="Tasks"') < pos('title="Apps"') && pos('title="Apps"') < pos('title="Pull requests"') && pos('title="Pull requests"') < pos('title="Agents"'));
+
+  assert.match(home, /<details class="side-more"><summary class="side-h">More <span class="cnt">2<\/span><\/summary>/);
+  assert.match(home, /<details class="side-more"[\s\S]*href="\/stats"[\s\S]*href="\/terminal"/);
+  const onStats = page("/stats", loopNav);
+  assert.match(onStats, /<details class="side-more" open>/);
+
+  assert.ok(SCRIPT.includes(`["g 1–4", `), "help lists g 1-4 loop shortcuts");
+  assert.match(SCRIPT, /\^\[1-4\]\$\/\.test\(k\)/);
+  assert.match(SCRIPT, /u-fold:/);
+});

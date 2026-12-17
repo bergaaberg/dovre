@@ -205,7 +205,7 @@ test("Your apps lists the shown packs but Dovre's own, checked: their page, two 
   assert.match(out, /broken app.*1 working/s);
   const left = out.split('<div class="today-col">')[1] ?? "";
   assert.ok(left.includes('id="apps"'), "on the left, where What ships was");
-  assert.doesNotMatch(String(homePage(frame, snapshot(), () => undefined, { yourApps: rows })), /id="apps"/, "with a code host, What ships is there instead");
+  assert.match(String(homePage(frame, snapshot(), () => undefined, { yourApps: rows })), /id="apps"/, "with a code host, Your apps renders when non-empty");
   assert.doesNotMatch(String(homePage(frame, snapshot(), () => undefined, { noForge: true, yourApps: [] })), /id="apps"/, "no apps, no card");
   assertInert("Your apps, hostile", String(homePage(frame, snapshot(), () => undefined, { noForge: true, yourApps: [{ id: "x", name: H, href: "javascript:alert(1)", glance: [{ label: H, value: H }], working: 0, asking: 0, trouble: { level: "storm", why: H } }] })));
 });

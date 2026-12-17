@@ -109,7 +109,8 @@ test("the card: on the left above Your apps without a code host, a line a pack, 
   assert.match(out, /Linear.*1 moved to review.*5 h/s);
   assert.doesNotMatch(out, /href="[^"]*linear/i, "no page, no link");
   assert.match(String(homePage(frame, snapshot(), () => undefined, { now: NOW, noForge: true, since: { since: NOW - 60 * MIN, rows: [] } })), /<p class="empty">Nothing new since 09:30\.<\/p>/);
-  assert.doesNotMatch(String(homePage(frame, snapshot(), () => undefined, { now: NOW, since: { since: NOW - DAY, rows } })), /id="since"/, "with a code host: not yet (#421: decided after using it)");
+  assert.match(String(homePage(frame, snapshot(), () => undefined, { now: NOW, since: { since: NOW - DAY, rows } })), /id="since"/, "with a code host, Since I last looked renders when non-empty");
+  assert.doesNotMatch(String(homePage(frame, snapshot(), () => undefined, { now: NOW, since: { since: NOW - DAY, rows: [] } })), /id="since"/, "with a code host and nothing new, collapses cleanly");
   const hostile = [{ id: "x", name: H, href: "javascript:alert(1)", tone: "warn" as const, bits: [{ n: 1, what: H }], more: 0, needs: 2, at: NOW }];
   assertInert("Since I last looked, hostile", String(homePage(frame, snapshot(), () => undefined, { now: NOW, noForge: true, since: { since: NOW - DAY, rows: hostile } })));
 });

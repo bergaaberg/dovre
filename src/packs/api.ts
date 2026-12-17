@@ -136,4 +136,5 @@ export const API_ADDED: Record<string, ApiUse[]> = {
   "2.9": [has("manifest.pageData", (p) => p.manifest.pageData)],
   "2.10": [text("Rex pane resume", /\bop\s*:\s*["']rex\.resume["']/)],
   "2.11": [has("Pack.orient", (p) => p.orient), text("a tool's readOnly", /\breadOnly\s*:/), ...door("PackOrient")],
+  "2.12": [text("today.capture", /["']today\.capture["']\s*:/)],
 };

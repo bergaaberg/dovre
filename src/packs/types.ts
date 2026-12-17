@@ -25,7 +25,7 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  */
-export const PACK_API = "2.11";
+export const PACK_API = "2.12";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -489,6 +489,8 @@ export type SlotMap = {
   "actions.what": { arg: { kind: string }; out: string | undefined };
   /** Today's header, before the glance (a picture of how things are). The first pack that answers fills it. */
   "today.hero": { arg: Record<string, never>; out: Html | "" };
+  /** Today's header quick-capture control, below the lede (API 2.12). The first pack that answers fills it. */
+  "today.capture": { arg: Record<string, never>; out: Html | "" };
   /**
    * The Bino button at the bottom right (`dock`) and beside Bino's header (`mini`): what it looks
    * like instead of the word (a face, at work while Bino answers). The first pack that answers.

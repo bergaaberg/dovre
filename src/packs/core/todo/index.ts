@@ -4,6 +4,7 @@
  * with what reads or adds to it: Bino's context and its plans, search, New work's "Also put it on
  * My list". Hosted it runs too, off the menu.
  */
+import { html } from "hono/html";
 import { type ListShare, type Pack, type PackContext, PACK_API } from "../../types.ts";
 import { addTodo, getTodo, listTodos } from "./store.ts";
 import { linkCtxOf, mountTodo, todoCard } from "./view.ts";
@@ -42,6 +43,9 @@ export function todoPack(o: TodoDeps): Pack {
     ],
     finds: () => [{ title: "Add to My list", icon: "☐", href: `${HREF}?add`, also: ["todo", "remember", "husk"], kind: "actions" }],
     today: async (ctx) => [{ id: "list", column: "left", order: 30, render: todoCard(await listTodos(ctx.db), linkCtxOf(o.links(), ctx.snapshot(), ctx.refs(), ctx.required("agents", "agent")), now()) }],
+    slots: (ctx) => ({
+      "today.capture": () => (ctx.hosted ? "" : html`<form method="post" action="/todo/add" class="quick-capture"><input type="hidden" name="back" value="/"><input type="text" name="q" placeholder="Quick capture to My list…" aria-label="Quick capture" maxlength="200" required><button type="submit" class="sm">Add</button></form>`),
+    }),
     shares: (ctx): { list: ListShare } => ({
       list: {
         items: () => listTodos(ctx.db),
