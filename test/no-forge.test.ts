@@ -156,7 +156,7 @@ test("Today without a code host: no PR, ship or Merged parts, the packs' feed, n
   assert.equal((await post("/settings/work/code-host", { host: "forge" })).status, 303);
   const back = await (await get("/")).text();
   assert.match(back, /id="prs"/, "back on GitHub: the cards are back");
-  assert.doesNotMatch(back, /id="since"/);
+  assert.match(back, /id="since"/, "back on GitHub: Since I last looked summarizes forge moves too");
   assert.doesNotMatch(await (await get("/settings/layout")).text(), /Since I last looked/, "nor in Layout");
   assert.equal((await get("/prs")).status, 200);
 });

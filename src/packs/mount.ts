@@ -379,8 +379,12 @@ export function mountPacks(app: App, o: MountOpts) {
   /** The packs' kinds that are off until I switch them on. */
   const startsOff = new Set(packRings.filter((r) => r.off).map((r) => r.kind));
   const packNeeds = () => needsFrom(shown(), ctxOf, packRings, log);
-  /** Today's "Since I last looked" (#421): the feed and the needs since then, a row a shown pack, each with its page. */
-  const packSince = (since: number) => sinceRows(packFeed(), packNeeds(), shown().map((c) => ({ id: c.manifest.id, name: c.manifest.name, href: navFrom([c], ctxOf, log)[0]?.href })), since);
+  /** Today's "Since I last looked" (#421, #597): the feed and visible needs since then, a row a shown pack, each with its page. */
+  const packSince = (since: number, viewer?: string) => {
+    const email = viewer?.trim().toLowerCase();
+    const visibleNeeds = packNeeds().filter((n) => !n.person || (!!email && n.person === email));
+    return sinceRows(packFeed(), visibleNeeds, shown().map((c) => ({ id: c.manifest.id, name: c.manifest.name, href: navFrom([c], ctxOf, log)[0]?.href })), since);
+  };
   const refreshes = refreshLog(() => deps.hub?.publish(["packs"]));
   // Hosted (#362): newer releases of the packs bundled here, from dovre-packs' tags on GitHub.
   // github.com goes through the forge's token; a forge on another host reads anonymously (dovre-packs is public).

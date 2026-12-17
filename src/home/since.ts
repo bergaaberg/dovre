@@ -8,6 +8,7 @@
  * table (`today-seen:<email>` hosted, `today-seen` locally).
  */
 import type { D1 } from "../db.ts";
+import type { Snapshot } from "../gather.ts";
 import { dtf } from "../when.ts";
 import { hourOf } from "../format.ts";
 import type { FeedEvent } from "./feed.ts";
@@ -112,6 +113,89 @@ export function sinceRows(events: FeedEvent[], needs: Need[], packs: { id: strin
       const all = [...counts].map(([what, n]) => ({ n, what })).sort((a, b) => b.n - a.n);
       return { ...r, bits: all.slice(0, max), more: all.slice(max).reduce((s, b) => s + b.n, 0) };
     });
+}
+
+/**
+ * What happened on the connected code host since `since`: merged PRs (others'), releases
+ * (including bot releases), reviews, new review requests, waiting deploys, and red builds.
+ */
+export function forgeSinceRows(
+  s: Pick<Snapshot, "moves" | "deploys" | "prs" | "red" | "login">,
+  since: number,
+  o: { name?: string; deploys?: boolean; prs?: boolean; movement?: boolean; showCi?: boolean } = {},
+): SinceRow[] {
+  const counts = new Map<string, number>();
+  const bump = (what: string) => counts.set(what, (counts.get(what) ?? 0) + 1);
+  let at = 0;
+  let needs = 0;
+  let tone: "bad" | "warn" | undefined;
+  const noteAt = (ts: number) => {
+    if (Number.isFinite(ts) && ts > at) at = ts;
+  };
+
+  if (s.moves.ok) {
+    for (const m of s.moves.value) {
+      if (m.bot && m.verb !== "released") continue;
+      if (m.actor === s.login && m.verb !== "released") continue;
+      const t = Date.parse(m.at);
+      if (!(t > since)) continue;
+      if (m.verb === "merged") bump("merged");
+      else if (m.verb === "released") bump("released");
+      else if (m.verb.startsWith("reviewed")) bump("reviewed");
+      else continue;
+      noteAt(t);
+    }
+  }
+
+  let hasDeployWait = false;
+  if (o.deploys !== false && s.deploys.ok) {
+    for (const d of s.deploys.value) {
+      const t = Date.parse(d.createdAt);
+      if (!(t > since)) continue;
+      needs++;
+      hasDeployWait = true;
+      tone = tone ?? "warn";
+      noteAt(t);
+    }
+  }
+
+  if (o.prs !== false && s.prs.ok) {
+    for (const p of s.prs.value.review) {
+      const t = Date.parse(p.updatedAt);
+      if (!(t > since)) continue;
+      needs++;
+      noteAt(t);
+    }
+  }
+
+  if (o.showCi !== false) {
+    for (const r of s.red) {
+      const t = Date.parse(r.since);
+      if (!(t > since)) continue;
+      needs++;
+      tone = "bad";
+      noteAt(t);
+    }
+  }
+
+  const bits = [...counts].map(([what, n]) => ({ n, what })).sort((a, b) => b.n - a.n);
+  if (!bits.length && !needs) return [];
+  const href = hasDeployWait && o.deploys !== false ? "/deploys" : o.prs !== false ? "/prs" : o.movement ? "/movement" : undefined;
+  return [{
+    id: "forge",
+    name: o.name?.trim() || "Code",
+    ...(href ? { href } : {}),
+    ...(tone ? { tone } : {}),
+    bits,
+    more: 0,
+    needs,
+    at,
+  }];
+}
+
+/** Combine forge and pack rows, newest activity first. */
+export function mergeSinceRows(a: SinceRow[], b: SinceRow[]): SinceRow[] {
+  return [...a, ...b].sort((x, y) => y.at - x.at);
 }
 
 const dayOf = (at: number, zone: string) => dtf("en-CA", { timeZone: zone }).format(at);
