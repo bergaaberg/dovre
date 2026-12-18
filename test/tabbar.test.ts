@@ -104,7 +104,7 @@ test("4-loop nav order, data-loop landmarks, More disclosure, and g 1-4 loop sho
   assert.match(SCRIPT, /u-fold:/);
 });
 
-test("the rail holds four places, each the first of its pages, and the top bar the place's pages as tabs (dovre#609)", async () => {
+test("the rail holds four places, each the first of its pages, and the top bar the place's pages as tabs", async () => {
   const { placesOf } = await import("../src/html.ts");
   const nav: NavItem[] = [
     { href: "/", title: "Today", icon: "home" },

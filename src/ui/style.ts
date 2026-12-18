@@ -213,7 +213,7 @@ details > summary { cursor: pointer; }
 .t2 { color: var(--ink-2); } .t3 { color: var(--ink-3); } .sm { font-size: var(--fs-s); } .nowrap { white-space: nowrap; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
 
-/* ── Shell: the rail, the top bar, the page (the workbench, dovre#609) ─────
+/* ── Shell: the rail, the top bar, the page (the workbench) ─────
    Wide: a rail of four places (Now, Flow, Apps, Code) with search, sync and You's pages at its foot; the place's
    pages are tabs in the top bar. Narrow (900px and under): the bar with the menu button, the full menu as a sheet. */
 .shell { display: grid; grid-template-columns: 76px minmax(0, 1fr); min-height: 100vh; }

@@ -165,7 +165,7 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
 }
 
 /**
- * The four places the rail holds (the workbench, dovre#609): Now (Today and what's beside it), Flow (work from
+ * The four places the rail holds (the workbench): Now (Today and what's beside it), Flow (work from
  * idea to merged: tasks, issues, agents), Apps (each app's ops) and Code (PRs, deploys, checkouts). A page joins
  * the place of its group; a group the core doesn't know (a pack's own) joins Apps. "You" is the rail's foot.
  */
@@ -196,7 +196,7 @@ export function placesOf(nav: NavItem[]): Place[] {
 }
 
 /**
- * The bar over every page (dovre#609): the place I'm in and its pages as tabs, live like the menu, so the rail stays
+ * The bar over every page: the place I'm in and its pages as tabs, live like the menu, so the rail stays
  * four buttons wide. On You's pages (Settings, Packs) it's those. A page with one tab shows just its place.
  */
 function topBar(place: Place | undefined, you: NavItem[], here: NavItem | undefined): Html {
