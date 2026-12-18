@@ -1364,7 +1364,7 @@ async function peekOpen(a) {
   peekCtl?.abort();
   const ctl = (peekCtl = new AbortController());
   for (const el of document.querySelectorAll(".peeked")) el.classList.remove("peeked");
-  (a.closest("li") || a).classList.add("peeked");
+  (a.closest("li, tr") || a).classList.add("peeked");
   $("peek-full").href = a.href;
   peek.hidden = false;
   peek.setAttribute("aria-busy", "true");
