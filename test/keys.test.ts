@@ -36,14 +36,10 @@ test("the hint overlay has its own colours in light and dark, and doesn't take t
   assert.doesNotMatch(STYLE, /^\.hint \{/m, "the form kit's .hint stays a quiet help line");
 });
 
-test("Bino's keys (#85): Enter sends a chat box, ↑ brings back the last message, g b goes to Bino, and the help says so", () => {
-  for (const key of ["Enter", "Shift Enter", "↑", "g b"]) assert.ok(SCRIPT.includes(`["${key}", `), `the help lists ${key}`);
-  assert.ok(SCRIPT.includes(`["Bino", [`), "a Bino group");
-  assert.match(SCRIPT, /"b":"\/bino"[,}]/, "g b");
+test("no Bino keys: g b and the Bino help group are gone, g r still reports a bug (#384)", () => {
+  assert.ok(!SCRIPT.includes(`["Bino", [`), "no Bino group");
+  assert.doesNotMatch(SCRIPT, /"b":"\/bino"/, "no g b");
   assert.match(SCRIPT, /"r":"\/bug"\}/, "g r (#384)");
-  assert.match(SCRIPT, /form\[data-chat\]/);
-  assert.match(SCRIPT, /!e\.isComposing/, "an IME's Enter picks a word, it doesn't send");
-  assert.match(SCRIPT, /u-chat-last/);
   assert.match(SCRIPT, /DOCK_KEYS\[e\.data\.key\] === from\.id \? dockOpen\(from, false, true\)/, "a dock's own key from inside it closes it");
 });
 

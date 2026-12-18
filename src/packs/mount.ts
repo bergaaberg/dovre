@@ -35,7 +35,7 @@ import type { ThemeDef } from "../ui/themes.ts";
 import { loggedFor } from "./logged.ts";
 import { packDirOf, programsFor } from "./programs.ts";
 import { boundServer, localServer, serverBinding, serverWhy, type ServerCall } from "./server.ts";
-import { aboutFrom, actsFrom, appsFrom, binoFrom, feedFrom, fillOf, fillOwnOf, findsFrom, framesFrom, heldOff, linkedFrom, lookupsFrom, navFrom, needsFrom, noteFrom, pagesFrom, pulseFrom, refresher, refreshLog, refsFrom, replacesOf, requiresOf, ringsOf, safely, settleRequires, sharedFrom, shareOf, statsFrom, TODAY_MS, todayCards, usesOf, whatFrom, whereFrom, type Off } from "./registry.ts";
+import { appsFrom, feedFrom, fillOf, fillOwnOf, findsFrom, framesFrom, heldOff, linkedFrom, lookupsFrom, navFrom, needsFrom, noteFrom, pagesFrom, pulseFrom, refresher, refreshLog, refsFrom, replacesOf, requiresOf, ringsOf, safely, settleRequires, sharedFrom, shareOf, statsFrom, TODAY_MS, todayCards, usesOf, whatFrom, whereFrom, type Off } from "./registry.ts";
 import { createReleases, type GetJson } from "./releases.ts";
 import { kvFor, kvInMemory } from "./store.ts";
 import { onboardOf } from "./suggest.ts";
@@ -58,8 +58,6 @@ function hashBytes(b: Uint8Array): string {
 
 /** What createApp hands over: its state (src/routes/scope.ts), and what it makes after the packs, asked for when used. */
 export type MountOpts = Pick<AppScope, "env" | "deps" | "hosted" | "ghe" | "forge" | "asks" | "layout" | "onboarding" | "noForge" | "page" | "publicOrigin"> & {
-  /** Bino is answering somewhere (the pulse's `busy`). */
-  thinking(): boolean;
   /** A pack's settings read again, and it on or off by them (src/routes/settings.ts). */
   settle(id: string): Promise<unknown>;
   /** A page thrown for nothing gathered yet: createApp answers it, not the pack's broken page. */
@@ -298,7 +296,7 @@ export function mountPacks(app: App, o: MountOpts) {
   };
   /** What the first shown pack sharing it shares under a name: core reads packs' contracts by name, never their ids. */
   const shared = <K extends keyof PackShares>(name: K): PackShares[K] | undefined => sharedFrom(shown(), ctxOf, name, log);
-  /** My list (`list`, #393): Bino and search read it, never its store. */
+  /** My list (`list`, #393): search reads it, never its store. */
   const sharedList = (): ListShare | undefined => shared("list");
   // Each pack's styles keep only the rules for its own markup (src/packs/guard.ts): none restyles core.
   const coreClasses = classesOf(STYLE);
@@ -335,10 +333,6 @@ export function mountPacks(app: App, o: MountOpts) {
   const packScripts = PACK_JS.length ? PACK_JS.map((j) => j.path) : undefined;
   const packNav = () => navFrom(shown(), ctxOf, log);
   const packFeed = (attentionOnly = false) => packFeedOf(feedFrom(shown().filter((c) => !layout.get().feedOff?.includes(c.manifest.id)), ctxOf, log), Date.now(), { attentionOnly });
-  /** What each pack says Bino may know (binoFrom). */
-  const packBino = () => binoFrom(shown(), ctxOf, log, own);
-  /** The packs as Bino's pages know them, and what each says a page of its is (`about`). */
-  const packApps = () => aboutFrom(packs.on, ctxOf, log, own);
   /** Today's "Your apps" (#421): the shown packs but Dovre's own, each with its page, numbers and pulse. */
   const packAppRows = () => appsFrom(shown(), ctxOf, log, packs.core);
   /** The origins a pack's own page may frame (`frames`), for that page's policy. */
@@ -355,9 +349,7 @@ export function mountPacks(app: App, o: MountOpts) {
   /** What the packs call an actions-log entry of theirs (a name for an id). */
   const packWhere = (a: { kind: string; target: string }) => whereFrom(fill, a);
   const packWhat = (kind: string) => whatFrom(fill, kind);
-  /** What Bino may propose that the packs carry out (`acts`): local only, as Bino's own are. */
-  const packActs = () => (hosted ? [] : actsFrom(shown(), ctxOf, log));
-  /** What Bino may look up in the packs' apps (`lookups`), here and hosted. */
+  /** What agents may look up in the packs' apps (`lookups`), here and hosted. */
   const packLookups = () => lookupsFrom(shown(), ctxOf, log);
   /** One lookup, logged as `<pack>.lookup`: its kind and the fields' names, never what came back. */
   const runLookup = async (l: { kind: string; args: Record<string, string> }): Promise<{ text: string; error?: boolean }> => {
@@ -473,7 +465,7 @@ export function mountPacks(app: App, o: MountOpts) {
     pulsing = true;
     try {
       const a = pulseFrom(shown(), ctxOf, log);
-      return { ...a, busy: a.working > 0 || !!o.thinking() };
+      return { ...a, busy: a.working > 0 };
     } finally {
       pulsing = false;
     }
@@ -629,7 +621,7 @@ export function mountPacks(app: App, o: MountOpts) {
   return {
     packs, ctxOf, packLog, shown, hidden, held, pageOn, shared, sharedList, shipsWasm,
     styles: PACK_CSS ? [PACK_CSS.path] : undefined, scripts: packScripts, packThemes,
-    packNav, packFeed, packBino, packApps, packFrames, packIsolated, fill, packWhere, packWhat, packActs, packLookups, runLookup, packPages, packFinds, packRefs,
+    packNav, packFeed, packFrames, packIsolated, fill, packWhere, packWhat, packLookups, runLookup, packPages, packFinds, packRefs,
     packCards, packAppRows, packSince, packRings, startsOff, packNeeds, packStats, packLinked: () => linkedFrom(shown(), ctxOf, log),
     refreshes, runPackRefresh, agentChanged, keysRead, keysAgain, packIds, packsGet, instanceRepo, opening, releases,
     setupOf, setupLeft, aiStore, aiAsk, envSeen, bindingsSeen,

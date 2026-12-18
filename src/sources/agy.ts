@@ -76,7 +76,7 @@ export function loadAgySessions(root = defaultAgyDir(), opts: AgyOpts = {}): { l
 
   for (const [id, info] of byId.entries()) {
     const cwd = info.workspace;
-    // Dovre's own summary and Bino calls through agy (src/ai/llm.ts) aren't sessions.
+    // Dovre's own summary and review calls through agy (src/ai/llm.ts) aren't sessions.
     if (cwd && /[\\/]dovre-llm-agy$/.test(cwd)) continue;
     const title = info.first ? info.first.text.slice(0, 200).replace(/\r?\n/g, " ") : undefined;
 

@@ -68,7 +68,7 @@ type IssuesDeps = {
   /**
    * Hosted (#544): the email of the person whose token reads the instance's copy (the operator).
    * Its needs name them (`PackNeed.person`), so they ring and show only for them, and its brief and
-   * Bino's "new for me" are theirs alone. Unknown or local: everyone's, as before.
+   * dovre_map's "new for me" are theirs alone. Unknown or local: everyone's, as before.
    */
   person?: () => string | undefined;
   /** Where "New issue" goes; none on hosted. */

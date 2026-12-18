@@ -8,7 +8,7 @@ import { codexApply, codexArgs, codexCost, codexHarness } from "../src/agents/ha
 import { modelOf } from "../src/agents/desk.ts";
 import type { Run } from "../src/agents/runner.ts";
 import { codexCli } from "../src/ai/llm.ts";
-import { routeOf, viaOf } from "../src/packs/core/assistant/bino/route.ts";
+import { routeOf, viaOf } from "../src/ai/route.ts";
 import { configFromForm, panesOf } from "../src/config.ts";
 import { resumeCommand } from "../src/pages/parts.ts";
 import { loadCodexSessions, rolloutMeta } from "../src/sources/codex.ts";
@@ -109,7 +109,7 @@ test("Bino and summaries go through Codex only when it's chosen, read-only in an
   const route = routeOf({ via: "codex", codex: { bin: "codex", pre: [], path: "/bin/codex" }, run });
   assert.equal(route.ready, true);
   assert.equal((await route.ask!({ system: "s", user: "u" })).text, "Short.");
-  assert.equal(panesOf({ BINO_VIA: "codex" }, { claude: true, omp: false, pwsh: false, db: false, terminals: false }).bino.why, "Needs Codex (`codex` on the PATH, or CODEX_BIN).");
+  assert.equal(panesOf({ BINO_VIA: "codex" }, { claude: true, omp: false, pwsh: false, db: false, terminals: false }).model.why, "Needs Codex (`codex` on the PATH, or CODEX_BIN).");
 });
 
 test("each agent CLI switches off on its own (AGENT_HARNESSES); unset, all of them", () => {

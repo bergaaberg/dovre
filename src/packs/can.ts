@@ -15,7 +15,7 @@ export function packCan(what: PackCanWhat, here: CanHere): PackCan {
     case "ring":
       return here.rings ? { ok: true } : no("Nothing rings here");
     case "acts":
-      return local("Bino proposes cards");
+      return local("retired: acts are no longer proposed");
     case "tools":
       return local("Agent turns run");
     case "checkouts":

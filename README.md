@@ -8,7 +8,7 @@
 
 - **One morning view.** Pull requests, red builds, deploys waiting for approval and what changed in your apps, across every repo on `github.com` or GitHub Enterprise.
 - **Your coding agents in one place.** `claude`, `codex`, `omp`, `copilot` and `agy` sessions: who is working, who needs you, what they cost.
-- **Packs for the rest.** Linear, Slack, OpenTelemetry, Kafka, DuckDB and more each add a card, a page and answers to Bino, the built-in assistant.
+- **Packs for the rest.** Linear, Slack, OpenTelemetry, Kafka, DuckDB and more each add a card, a page and what agents can read of them.
 
 ## Run it locally
 
@@ -48,7 +48,6 @@ Each app Dovre works with is a pack. Twelve ship with core, each switched off wi
 | Pack | What it does |
 |---|---|
 | `agents` | Agent sessions, live turns, worktrees, tool approvals |
-| `assistant` | Bino and its [memlet](https://github.com/bergaaberg/memlet) memory |
 | `autoreview` | Review rounds on auto runs' PRs, fix sessions from the comments, a merge when it's good |
 | `dependabot` | Dependabot's open bumps, combined into one PR per repo and merged when green |
 | `deploys` | Runs waiting for your approval, approved or rejected from here |
@@ -89,7 +88,7 @@ The session has its own launch token and an in-memory database, and serves nothi
 
 ## Topo
 
-Put a [`peak.yaml`](https://github.com/bergaaberg/peak) at the root of a checkout to say what the repo is, how much care it gets, who owns which files and what to read first. The `topo` pack (local) shows it on `/topo`, gives it to Bino and agents, and shows the tier on pull requests. Add it with `pnpm packs add topo`.
+Put a [`peak.yaml`](https://github.com/bergaaberg/peak) at the root of a checkout to say what the repo is, how much care it gets, who owns which files and what to read first. The `topo` pack (local) shows it on `/topo`, gives it to agents, and shows the tier on pull requests. Add it with `pnpm packs add topo`.
 
 ## Code and diffs (local)
 
@@ -97,7 +96,7 @@ Put a [`peak.yaml`](https://github.com/bergaaberg/peak) at the root of a checkou
 
 ## Report a bug
 
-**Report a bug** in the menu (`g r`, or search "bug") opens `/bug` with the page you came from. Error pages and Bino link there too, with what went wrong filled in. The report goes to the repo behind the page: Dovre's own, dovre-packs, or `INSTANCE_REPO` for an instance's own pack. **Open on GitHub** prefills a new issue under your login. **File it** has the token create it, labelled `bug`, but only in the owners' repos.
+**Report a bug** in the menu (`g r`, or search "bug") opens `/bug` with the page you came from. Error pages link there too, with what went wrong filled in. The report goes to the repo behind the page: Dovre's own, dovre-packs, or `INSTANCE_REPO` for an instance's own pack. **Open on GitHub** prefills a new issue under your login. **File it** has the token create it, labelled `bug`, but only in the owners' repos.
 
 ## More
 

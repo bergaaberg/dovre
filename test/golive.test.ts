@@ -9,12 +9,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { routeOf } from "../src/packs/core/assistant/bino/route.ts";
+import { routeOf } from "../src/ai/route.ts";
 import { panesOf } from "../src/config.ts";
 import { loadPacks } from "../src/packs/load.ts";
 import { activePacks } from "../src/packs/registry.ts";
 import { loadEnv } from "../src/env.ts";
-import { hostedBinoRoute } from "../src/hosted/hub.ts";
+import { hostedModelRoute } from "../src/hosted/hub.ts";
 import { instanceFiles, writeInstance } from "../src/instance-new.ts";
 import { addPack, listAvailablePacks, wirePackIntoFile } from "../src/packs/cli.ts";
 import { PACK_API, type Pack } from "../src/packs/types.ts";
@@ -109,8 +109,8 @@ test("WP-M4: Assistant Direct API Key (cheap model recommended) and OpenRouter r
   assert.equal(r2.text, "OpenAI / OpenRouter reply.");
   assert.match(calls.at(-1)!.url, /api\.openai\.com\/v1\/chat\/completions/);
 
-  // 3. OpenRouter route (hostedBinoRoute + ASSISTANT_VIA alias)
-  const hostedOr = hostedBinoRoute(
+  // 3. OpenRouter route (hostedModelRoute + ASSISTANT_VIA alias)
+  const hostedOr = hostedModelRoute(
     {
       DB: {} as never,
       ASSISTANT_VIA: "openrouter",
@@ -129,8 +129,8 @@ test("WP-M4: Assistant Direct API Key (cheap model recommended) and OpenRouter r
   assert.equal(env.BINO_VIA, "api-key");
   assert.equal(env.PACKS, "~/src/my-packs");
   const panes = panesOf(env, { claude: false, omp: false, pwsh: false, db: false, terminals: false });
-  assert.equal(panes.bino.on, true);
-  assert.equal(panes.bino.via, "api-key");
+  assert.equal(panes.model.on, true);
+  assert.equal(panes.model.via, "api-key");
 });
 
 test("WP-M5: interactive /setup routes save owners, tokens, and start gh web login while blocking foreign origins", async () => {

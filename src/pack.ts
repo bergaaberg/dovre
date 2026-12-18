@@ -19,7 +19,7 @@ export * from "./packs/types.ts";
 export { type AutoFixAsk, type AutoFixLanded, FIX_TURNS } from "./actions/autofix.types.ts";
 /** The kit: every page and card is built from these, and `html` escapes what goes in. */
 export * from "./ui/kit.ts";
-/** Acts for Bino that check, confirm and log before they write. */
+/** Act builders (retired with Bino, API 2.14): kept so packs that still import them build. */
 export * from "./packs/acts.ts";
 /** Links and small parts: every `href` built from data goes through `safeUrl`. */
 export { Ago, failed, Link, safeUrl, trunc } from "./pages/parts.ts";

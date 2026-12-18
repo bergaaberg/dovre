@@ -88,7 +88,7 @@ export function loadCodexSessions(root = defaultCodexDir(), opts: { maxRecent?: 
       continue;
     }
     if (!meta) continue;
-    // Dovre's own summary and Bino calls through Codex (src/ai/llm.ts) aren't sessions.
+    // Dovre's own summary and review calls through Codex (src/ai/llm.ts) aren't sessions.
     if (meta.cwd && /[\\/]dovre-llm-codex$/.test(meta.cwd)) continue;
     const p = prompts.get(meta.id);
     recent.push({

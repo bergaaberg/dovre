@@ -79,7 +79,7 @@ type ReviewPageView = {
   agent?: number;
   preview?: { draft: ReviewDraft; notes: string[]; nonce: string; print: string } | { problem: string };
   flash?: Flash;
-  /** An agent can review the PR first, or check my review before I post it (Bino's route is ready). */
+  /** An agent can review the PR first, or check my review before I post it (the review model is ready). */
   checker?: boolean;
   /** Its last check: running, failed, or its cards still to keep or dismiss. */
   check?: Check;

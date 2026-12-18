@@ -1,5 +1,5 @@
 /**
- * What Bino may know from the agents pack, under Bino's rule (src/packs/core/assistant/bino/context.ts): names and
+ * What agents may know of the agents pack through `dovre_map` (the pack's `bino` lines, src/packs/context.ts): names and
  * states only, never a prompt, a recap or a tool result. Pure: sessions in, text out.
  */
 import type { Session } from "../../../sources/claude.ts";
@@ -12,7 +12,7 @@ export function agentsForBino(live: Session[]): string {
   return live.length ? `Agents running:\n${live.slice(0, 12).map((a) => `- ${a.repo ?? "?"}: ${titleOf(a)} [${a.status ?? "?"}]`).join("\n")}` : "";
 }
 
-/** One of the pack's pages as Bino hears it (src/packs/core/assistant/bino/view.ts). */
+/** One of the pack's pages, named in words (names and states only). */
 export function aboutAgentPage(path: string, sessions: { live: Session[]; recent: Session[] }): string | undefined {
   const sess = /^\/agents\/s\/([\w-]{1,80})$/.exec(path);
   if (sess) {

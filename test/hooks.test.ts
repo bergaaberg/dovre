@@ -57,7 +57,7 @@ test("hooksOf: a pack's labels in the table's order, one for hooks that share a 
   assert.deepEqual(hooksOf({ manifest, stats: () => [], lookups: () => [], tools: () => [], frames: () => [] }), [], "hooks the Packs page doesn't list");
   assert.deepEqual(hooksOf({ manifest, lane: () => undefined, glance: () => [], email: async () => false, routes: () => {}, beforePage: async () => {}, refresh: async () => {} }), ["pages", "Today's briefing", "refresh", "mail"]);
   const every = Object.fromEntries(HOOKS.filter((h) => h.name !== "manifest").map((h) => [h.name, () => []]));
-  assert.deepEqual(hooksOf({ ...every, manifest } as Pack), ["pages", "menu", "Today cards", "Today's briefing", "feed", "search", "links", "Bino", "core pages", "Bino's proposals", "Settings", "needs", "bar", "dock", "sign-in return", "ingest", "pulse", "refresh", "cron", "mail", "forge"]);
+  assert.deepEqual(hooksOf({ ...every, manifest } as Pack), ["pages", "menu", "Today cards", "Today's briefing", "feed", "search", "links", "agents' map", "core pages", "Settings", "needs", "bar", "dock", "sign-in return", "ingest", "pulse", "refresh", "cron", "mail", "forge"]);
 });
 
 /** What a hook might hand back in place of its shape. */

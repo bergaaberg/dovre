@@ -4,6 +4,7 @@
 
 Breaking:
 
+- **Bino is gone** (pack API 2.14). The chat, its dock, its memory, the climb's "carry on with Bino" and its act, setting and layout cards are removed, with the `assistant` pack, `/bino`, `g b` and the hosted `BinoLookups` entrypoint (drop the `BINO_LOOKUPS` service binding and the `BinoLookups` export from an instance's worker). Packs still build: `about` and `acts` are retired (never called) and `bino.face` is ignored; a pack's `bino` lines and `lookups` now feed agents' map (`dovre_map`). The model reviews and review checks ask stays, as "Model for reviews" on Settings → Work (`ASSISTANT_VIA`, older `BINO_VIA`; `off` now means off).
 - **Pack API 2.0** (#484). A pack written for 1.x shows as off ("written for pack contract 1, this Dovre speaks 2: update the pack") until it declares `api: "2.0"`. Moving a pack: `ctx.db` works only with `migrations` (its own tables) or the manifest line `db: "raw"`; `ctx.bindings` holds only `requiredBindings` and the new manifest `bindings` (ones it can do without); `ctx.checkouts()`, `ctx.checkout()` and `forge().owns` are always there; `ctx.can(what)` answers what's local only or needs your OK; `span.actions` is otel-sink's own place, not a core slot. A pack imports core only as `dovre/pack.ts` (`dovre/pack-testing.ts` in tests): core's `package.json` exports those and what an instance's worker wires up, not every file. In tests, `testContext` logs as `test.<kind>` unless you pass `{ id }`. The checklist is the 2.0 row in docs/ARCHITECTURE.md; what each 1.x minor added is in docs/PACK-API-1.md.
 
 Added:

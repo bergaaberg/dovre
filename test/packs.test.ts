@@ -13,11 +13,9 @@ import { html } from "hono/html";
 import { loadPacks } from "../src/packs/load.ts";
 import { buildAssets, uploadBig } from "../src/packs/assets.ts";
 import { sha16 } from "../src/packs/wasm.ts";
-import { aboutFrom, activePacks, binoFrom, binoOf, fillOwnOf, fillsOf, hostsOf, heldOff, initAll, pulseFrom, actsFrom, briefingFrom, docksFrom, fillOf, linkedFrom, needsFrom, refreshLog, refresher, ringsOf, settleRequires, SOON_CHAIN_MS, SOON_MIN_MS, SOON_MS, TAKEN_KEYS, whatFrom, within } from "../src/packs/registry.ts";
+import { activePacks, agentsSeeOf, contextFrom, fillOwnOf, fillsOf, hostsOf, heldOff, initAll, pulseFrom, briefingFrom, docksFrom, fillOf, linkedFrom, needsFrom, refreshLog, refresher, ringsOf, settleRequires, SOON_CHAIN_MS, SOON_MIN_MS, SOON_MS, TAKEN_KEYS, whatFrom, within } from "../src/packs/registry.ts";
 import { createApp, packsOf } from "../src/app.ts";
-import { noMemory } from "../src/packs/core/assistant/bino/memory.ts";
-import type { Route } from "../src/packs/core/assistant/bino/route.ts";
-import { withAssistant } from "../src/packs/core/assistant/test/withAssistant.ts";
+import type { Route } from "../src/ai/route.ts";
 import { packApp, testAgentLinks, testContext } from "../src/packs/testing.ts";
 import { apiCompare, apiGap, parseApi } from "../src/packs/api.ts";
 import { type Pack, PACK_API, type PackManifest } from "../src/packs/types.ts";
@@ -832,7 +830,7 @@ test("the Packs page: each pack on or off and why, what it answers, its refreshe
   assertInert("packs page", page);
   assert.match(page, /href="\/packs" title="Packs"/, "in the menu");
   assert.match(page, /<meta name="u-topics" content="packs">/);
-  assert.match(page, /9 on, 1 off · this machine/, "these two, and Dovre's own agents, terminal, assistant, My list, Pull requests, Deploys, Dependabot and Stacks");
+  assert.match(page, /8 on, 1 off · this machine/, "these two, and Dovre's own agents, terminal, My list, Pull requests, Deploys, Dependabot and Stacks");
   assert.doesNotMatch(page, /sekrit-token-value/, "a secret's value is never shown");
   assert.match(page, /Cloudflare token <span class="pill ok">set<\/span>/);
   assert.match(page, /Key <span class="pill bad">missing, needed<\/span>/);
@@ -878,9 +876,6 @@ test("Dovre's own packs (src/packs/core/) are reached only through the registry:
   const root = fileURLToPath(new URL("../src/", import.meta.url));
   const core = join(root, "packs", "core") + sep;
   const entry = new Set(["index.ts", "worker.ts", join("demo", "worker.ts"), join("demo", "fixtures.ts")]);
-  // Bino's engine sits in the assistant pack's folder (WP-M4) but is still wired by core (the dock,
-  // the hub, Settings) until it goes through the Pack API: that one folder, and nothing else in it.
-  const bino = join(core, "assistant", "bino") + sep;
   const bad: string[] = [];
   const walk = (dir: string) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -889,7 +884,7 @@ test("Dovre's own packs (src/packs/core/) are reached only through the registry:
         if (rel !== join("packs", "core")) walk(join(dir, e.name));
       } else if (e.name.endsWith(".ts") && !entry.has(rel)) {
         const text = readFileSync(join(dir, e.name), "utf8");
-        for (const m of text.matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]+)"/g)) if (resolve(dir, m[1]!).startsWith(core) && !resolve(dir, m[1]!).startsWith(bino)) bad.push(`${rel}: ${m[1]}`);
+        for (const m of text.matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]+)"/g)) if (resolve(dir, m[1]!).startsWith(core)) bad.push(`${rel}: ${m[1]}`);
       }
     }
   };
@@ -950,7 +945,7 @@ test("needs: each pack's, keyed under its id, cut to size, an unsafe link made h
   assert.deepEqual(logged, ["boom: needs: no needs"]);
 });
 
-test("a need that names a person is only theirs: its row, its ring and what Bino hears (API 2.7, #542)", async () => {
+test("a need that names a person is only theirs: its row, its ring and what agents hear (API 2.7, #542)", async () => {
   const rings = ringsOf([pack({ id: "desk", rings: [{ kind: "desk-given", label: "Given" }] })], [], () => {});
   const desk = pack(
     { id: "desk", paths: ["desk"] },
@@ -971,17 +966,14 @@ test("a need that names a person is only theirs: its row, its ring and what Bino
   assert.deepEqual(viewingAs("OLA@example.dev", read), [["desk:all", undefined, undefined], ["desk:ola", "ola@example.dev", undefined]]);
   assert.deepEqual(viewingAs("eva@example.dev", read), [["desk:all", undefined, undefined]], "a person that isn't an address is no one's, never everyone's");
 
-  // What Bino hears of a pack with no `bino`, and of a page of it, goes by the same person.
-  const heard = () => JSON.stringify(binoFrom([desk], () => ({}) as never, () => {}));
+  // What agents hear of a pack with no `bino` goes by the same person.
+  const heard = () => JSON.stringify(contextFrom([desk], () => ({}) as never, () => {}));
   assert.match(viewingAs("kari@example.dev", heard), /T-4 is yours/);
   assert.doesNotMatch(viewingAs("kari@example.dev", heard), /T-5 is yours|Nobody's by mistake|Not an address|No one/);
   assert.doesNotMatch(viewingAs("ola@example.dev", heard), /T-4 is yours/);
   assert.match(viewingAs("ola@example.dev", heard), /T-5 is yours/);
   assert.match(heard(), /The desk is on fire/);
   assert.doesNotMatch(heard(), /is yours|Nobody's by mistake/);
-  const here = () => aboutFrom([desk], () => ({}) as never, () => {})[0]!.needs!().map((n) => n.key);
-  assert.deepEqual(viewingAs("ola@example.dev", here), ["all", "ola"]);
-  assert.deepEqual(here(), ["all"]);
 });
 
 test("a pack's ring that starts off shows unchecked on Settings → Notifications; the others checked", async () => {
@@ -1112,7 +1104,6 @@ test("script and pulse: each pack's script in a file of its own after the core's
   assert.match(await (await get(other)).text(), /^\/\/ busy\ntry \{\nconst dovreFiles = Object\.freeze\(\{\}\);\nlet n = 1;\n\}/, "a syntax error in one stops only its own file");
   assert.doesNotMatch(page, /assets\/pack\.loud\./);
   assert.match(await (await get("/glow/dock")).text(), new RegExp(`<script type="module" src="${src.replace(/\./g, "\\.")}">`), "dock pages too");
-  assert.match(await (await get("/bino/dock")).text(), new RegExp(`<script type="module" src="${src.replace(/\./g, "\\.")}">`), "and Bino's pane, so a pack draws in its answers");
   assert.deepEqual(await (await get("/glow/pulse")).json(), { working: 1, asking: 2, trouble: [{ level: "storm", why: "1 red signal" }], busy: true });
   assert.deepEqual(seen.at(-1), { working: 0, asking: 0, trouble: [], busy: false }, "a pack reading the pulse from its own pulse gets nothing back");
   assert.doesNotMatch(await (await signedIn(snapshot(), {}, { packs: [pack({ id: "plain" })] }).get("/prs")).text(), /assets\/pack\.[^"]+\.js/, "no pack script: none linked");
@@ -1194,7 +1185,7 @@ test("cached pack pages skip global before-page refreshes", async () => {
   assert.equal(refreshes, 1, "other pages still refresh normally");
 });
 
-test("dock: a pack's button beside Bino's on every page but its own, cut to size, hostile text inert; its dock pages may be framed, others not; one that throws adds none", async () => {
+test("dock: a pack's button on every page but its own, cut to size, hostile text inert; its dock pages may be framed, others not; one that throws adds none", async () => {
   const chat = pack(
     { id: "chat" },
     {
@@ -1258,14 +1249,13 @@ test("isolated (API 2.2): an isolated pack's own pages get COEP beside the COOP 
   assert.equal(file.status, 200);
   assert.equal(coep(file), "require-corp", "a worker started from a pack file is isolated too");
   assert.equal(file.headers.get("cross-origin-resource-policy"), "same-origin");
-  assert.equal(coep(await get("/bino/dock")), "require-corp", "a dock opened on an isolated page may be framed by it");
   for (const path of ["/plain", "/prs", "/isolated", "/iso-x"]) assert.equal(coep(await get(path)), null, path);
 });
 
 test("dock keys: a pack's dock may ask for a capital letter; the page's own keys, a second dock's ask and anything else are ignored", async () => {
   const ask = (id: string, key: unknown) => pack({ id }, { dock: () => ({ label: id, key: key as string }) });
-  const docks = docksFrom([ask("one", "T"), ask("two", "T"), ask("three", "B")], (c) => testContext({ log: () => {} }), () => {});
-  assert.deepEqual(docks.map((d) => [d.id, d.key]), [["one", "T"], ["two", undefined], ["three", undefined]], "first come; B is Bino's");
+  const docks = docksFrom([ask("one", "T"), ask("two", "T"), ask("three", "F")], (c) => testContext({ log: () => {} }), () => {});
+  assert.deepEqual(docks.map((d) => [d.id, d.key]), [["one", "T"], ["two", undefined], ["three", undefined]], "first come; F is the page's own");
   for (const bad of [...TAKEN_KEYS, "t", "TT", "1", "", " ", 7, null, `${H}`]) assert.equal(docksFrom([ask("x", bad)], () => testContext(), () => {})[0]!.key, undefined, String(bad));
   const { get } = signedIn(snapshot(), {}, { packs: [ask("chat", "T"), ask("plain", undefined)] });
   const page = await (await get("/prs")).text();
@@ -1371,106 +1361,7 @@ test("callback: a pack's sign-in return answers before the sign-in check, on thi
   assert.equal(called, 0);
 });
 
-test("acts: each pack's kinds checked and cut to size, five a pack; a bad kind or one that throws is left out and logged", async () => {
-  const logged: string[] = [];
-  const log = (id: string, line: string) => logged.push(`${id}: ${line}`);
-  const ok = { title: "A ticket", when: "When asked to file a ticket", button: "File", inputs: () => html`<input name="title">`, run: async () => ({ ok: true as const, done: "Filed" }) };
-  const track = pack({ id: "track", name: "Track" }, {
-    acts: () => [
-      { ...ok, kind: "ticket", title: `T${"x".repeat(200)}`, fields: [{ name: "title", about: `what\u0000 it's about ${"y".repeat(300)}`, required: true, max: 99999 }, { name: "kind", about: "clashes" }, { name: "Bad Name", about: "dropped" }, { name: "body", about: "plain", text: true }] },
-      { ...ok, kind: "ticket", fields: [{ name: "a", about: "a twice" }] },
-      { ...ok, kind: "No Word", fields: [{ name: "a", about: "a" }] },
-      { ...ok, kind: "nofields", fields: [] },
-      { ...ok, kind: "norun", run: undefined as never, fields: [{ name: "a", about: "a" }] },
-      { ...ok, kind: "sixth", fields: [{ name: "a", about: "a" }] },
-    ],
-  });
-  const boom = pack({ id: "boom" }, { acts: () => { throw new Error("no acts"); } });
-  const got = actsFrom([track, boom], () => testContext(), log);
-  assert.deepEqual(got.map((k) => k.kind), ["track.ticket"], "only the good one; a sixth is past five");
-  const k = got[0]!;
-  assert.equal(k.title.length, 80);
-  assert.equal(k.app, "Track");
-  assert.deepEqual(k.fields.map((f) => f.name), ["title", "body"], "a field named kind or not a word is dropped");
-  assert.equal(k.fields[0]!.max, 4000);
-  assert.equal(k.fields[0]!.about.length, 160);
-  assert.doesNotMatch(k.fields[0]!.about, /\u0000/);
-  assert.equal(k.oneClick, false, "two clicks unless it says one");
-  assert.match(k.question, /^Tx+\?$/);
-  assert.ok(logged.some((l) => l.startsWith("boom: acts: no acts")));
-  assert.equal(logged.filter((l) => l.includes("left out")).length, 4);
-});
 
-test("acts with Bino: a pack's block becomes its card, two clicks; run on my press only, in the background, how it went shown; hostile text inert", async () => {
-  const fence = (o: unknown) => `\`\`\`bino-act\n${JSON.stringify(o)}\n\`\`\``;
-  const runs: { form: Record<string, string>; act: Record<string, string> }[] = [];
-  let fail: "throw" | "refuse" | undefined = "refuse";
-  const track = pack({ id: "track", name: `Track ${H}` }, {
-    acts: () => [{
-      kind: "ticket",
-      title: `A ticket ${H}`,
-      when: "When the user asks to file a ticket",
-      fields: [{ name: "title", about: "one line", required: true }, { name: "body", about: "plain text", text: true, max: 50 }],
-      button: "File it",
-      hint: `Goes to Track ${H}`,
-      inputs: (act, kept) => html`<label class="field"><span class="label">Title</span><input type="text" name="title" value="${kept?.title ?? act.title ?? ""}"></label><p>${H}</p>`,
-      run: async (form, act) => {
-        runs.push({ form, act });
-        if (fail === "throw") throw new Error("track is down: secret-detail");
-        if (fail === "refuse") return { ok: false, error: `Track said no ${H}` };
-        return { ok: true, done: `Filed ${H}`, href: "javascript:alert(1)" };
-      },
-    }],
-  });
-  const reply = `Here.\n${fence({ kind: "track.ticket", title: `Fix it ${H}`, body: "b".repeat(100), extra: "dropped" })}\n${fence({ kind: "track.ticket", body: "no title" })}\n${fence({ kind: "other.thing", a: "1" })}`;
-  const asked: { system: string; user: string }[] = [];
-  const route: Route = { via: "claude", ready: true, model: "sonnet", reflectModel: "haiku", ask: async (p) => (asked.push(p), { text: reply, cost: 0 }) };
-  const env = { GHE_HOST: "acme.ghe.com", GHE_ORG: "ACME", LAUNCH_TOKEN: "test-token", CODE_DIR: "x", CLAUDE_DIR: "x" };
-  const app = createApp({ ...env, DB: openDb().DB }, { gatherer: fixedGatherer(snapshot()), ghe: fakeGhe({}).ghe, bino: { route, memory: noMemory("no") }, packs: withAssistant([track]) });
-  const req = (path: string, body?: Record<string, string>) =>
-    app.request(`http://localhost${path}`, body === undefined ? { headers: { cookie: "u_tk=test-token" } } : { method: "POST", headers: { cookie: "u_tk=test-token", "content-type": "application/x-www-form-urlencoded", origin: "http://localhost" }, body: new URLSearchParams(body).toString() });
-  const until = async (at: string, re: RegExp) => {
-    for (let i = 0; i < 100; i++) {
-      const page = await (await req(at)).text();
-      if (re.test(page)) return page;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    throw new Error(`timed out waiting for ${re}`);
-  };
-  const at = (await req("/bino/new", { text: "File a ticket" })).headers.get("location")!;
-  const page = await until(at, /File it…/);
-  assertInert("a pack's act card", page);
-  assert.match(asked[0]!.system, /From Track [^\n]*: When the user asks to file a ticket \(needs title\)/, "Bino is told the kind");
-  assert.match(asked[0]!.system, /\{"kind":"track\.ticket","title":"one line","body":"plain text"\}/);
-  assert.equal((page.match(/<form method="post" action="\/bino\/c\/[^"]+\/act\//g) ?? []).length, 1, "the block without its title and the unknown kind give no card");
-  assert.match(page, /<details class="confirm"><summary>File it…<\/summary><div class="confirm-body"><p>A ticket /, "two clicks");
-  assert.equal(runs.length, 0, "nothing runs before the press");
-
-  await req(`${at}/act/1/0`, { title: "Typed by me", junk_: "x", "Bad Name": "y" });
-  await until(at, /Not done\.<\/strong> Track said no/);
-  assert.deepEqual(runs[0]!.form, { title: "Typed by me", junk_: "x" }, "the form's fields, names that are words");
-  assert.deepEqual(runs[0]!.act, { title: `Fix it ${H}`, body: "b".repeat(50) }, "Bino's, checked: cut to max, extras dropped");
-  assert.match(await (await req(at)).text(), /value="Typed by me"/, "a refusal keeps what I typed");
-
-  fail = "throw";
-  await req(`${at}/act/1/0`, { title: "again" });
-  const thrown = await until(at, /didn&#39;t go through|didn't go through/);
-  assert.doesNotMatch(thrown, /secret-detail/, "what it threw stays in the log");
-
-  fail = undefined;
-  await req(`${at}/act/1/0`, { title: "last" });
-  const done = await until(at, /Filed /);
-  assertInert("a done act", done);
-  assert.doesNotMatch(done, /javascript:/, "its link made harmless");
-  await req(`${at}/act/1/0`, { title: "once more" });
-  assert.equal(runs.length, 3, "a done act doesn't run again");
-
-  await req(`${at}/say`, { text: "Thanks" });
-  await until(at, /Thanks/);
-  const last = asked.at(-1)!;
-  assert.match(last.user, /"kind":"track\.ticket","title":"Fix it[^\n]*\n```\s*\(done\)/, "Bino hears its own proposal, and that it was done");
-  assert.doesNotMatch(last.user, /Typed by me|once more/, "not what I typed");
-});
 
 test("a pack's own place (hosts, ctx.fillOwn): packs that use it fill it under \"<host id>/<name>\"; hostile text inert, and nothing from one that throws, doesn't list the host, or is hidden", async () => {
   const span = { service: "api", method: "GET", route: `/users/:id ${H}`, attrs: { "server.address": "api.local" } };
@@ -1703,12 +1594,12 @@ test("one switch per pack (#271): Turn off on Packs takes it off everywhere, Lay
   assert.equal((await post("/packs/nope/switch", { on: "" })).status, 404, "only a pack that can run here");
 });
 
-test("binoOf: what a pack gives Bino and agents, as /packs says it (#262)", () => {
+test("agentsSeeOf: what a pack gives agents, as /packs says it (#262)", () => {
   const m = { api: PACK_API, id: "x", name: "X", description: "", domain: "personal" as const };
-  assert.equal(binoOf({ manifest: m }), "context: nothing");
-  assert.equal(binoOf({ manifest: m, bino: () => "", about: () => undefined, routes: () => {}, acts: () => [], tools: () => [] }), "context: its own lines · what its pages are · proposes acts · tools for agents");
-  assert.equal(binoOf({ manifest: m, glance: () => [], routes: () => {} }), "context: what it shows on Today · its pages by name only");
-  assert.equal(binoOf({ manifest: { ...m, private: true }, bino: () => "x", acts: () => [] }), "only its name: private · proposes acts");
+  assert.equal(agentsSeeOf({ manifest: m }), "context: nothing");
+  assert.equal(agentsSeeOf({ manifest: m, bino: () => "", lookups: () => [], tools: () => [] }), "context: its own lines · lookups · tools");
+  assert.equal(agentsSeeOf({ manifest: m, glance: () => [], routes: () => {} }), "context: what it shows on Today");
+  assert.equal(agentsSeeOf({ manifest: { ...m, private: true }, bino: () => "x", tools: () => [] }), "only its name: private · tools");
 });
 
 test("themes (API 2.4): a pack's theme is checked, written by core and picked on Look; a bad one is left out with why; hidden, the page wears the system's", async () => {

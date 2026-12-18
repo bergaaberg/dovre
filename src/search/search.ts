@@ -52,14 +52,13 @@ export function score(r: Pick<Row, "title" | "also">, q: string): number | null 
 /** A page Dovre has, and the other names it answers to. */
 export type Page = { title: string; href: string; icon: string; about: string; also: string[] };
 
-/** Every page, in menu order. `on` leaves out the ones this machine hasn't got (Bino, Stats). */
-export function pagesOf(on: { bino?: boolean; /** Some pack draws on /stats. */ stats?: boolean } = {}): Page[] {
+/** Every page, in menu order. `on` leaves out the ones this machine hasn't got (Stats). */
+export function pagesOf(on: { /** Some pack draws on /stats. */ stats?: boolean } = {}): Page[] {
   const all: (Page & { need?: keyof typeof on; unless?: keyof typeof on })[] = [
     { title: "Today", href: "/", icon: "◐", about: "What needs you, the last 24 hours", also: ["home", "morning", "i dag", "oversikt", "feed"] },
     { title: "Stats", href: "/stats", icon: "▥", about: "The packs' numbers and charts, by week or day", also: ["statistics", "statistikk", "charts", "metrics", "numbers", "spend", "cost"], need: "stats" },
     { title: "Actions", href: "/actions", icon: "✓", about: "What Dovre did for you: deploys, messages, issues, production", also: ["log", "history", "decided", "logg", "historikk"] },
     { title: "Code", href: "/code", icon: "{}", about: "Your checkouts at any commit", also: ["browse", "explorer", "files", "source", "kode"] },
-    { title: "Bino", href: "/bino", icon: "◍", about: "Talk a piece of work through", also: ["assistant", "chat", "ask"], need: "bino" },
     { title: "Report a bug", href: "/bug", icon: "!", about: "A bug in Dovre or a pack, to its repo", also: ["bug", "report", "issue", "broken", "feil", "meld feil"] },
     { title: "Settings", href: "/settings", icon: "⚙", about: "Setup, notifications, restart", also: ["setup", "notifications", "config", "innstillinger"] },
   ];

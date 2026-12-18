@@ -27,7 +27,7 @@ function hintLabels(n, chars) {
 `;
 
 /** g <letter>: the section it goes to. The server leaves out letters whose page isn't on here (u-go-off). */
-export const GO_KEYS: Record<string, string> = { h: "/", d: "/deploys", a: "/agents", p: "/prs", m: "/movement", w: "/worktrees", n: "/agents/new", c: "/issues/new", t: "/todo", b: "/bino", r: "/bug" };
+export const GO_KEYS: Record<string, string> = { h: "/", d: "/deploys", a: "/agents", p: "/prs", m: "/movement", w: "/worktrees", n: "/agents/new", c: "/issues/new", t: "/todo", r: "/bug" };
 
 export const SCRIPT = HINT_LABELS_JS + ON_JS + String.raw`
 const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -77,7 +77,7 @@ function linkOut(e) {
 document.addEventListener("click", linkOut, true);
 document.addEventListener("auxclick", linkOut, true);
 // A dock's page has no frame of its own to say light or dark: it takes its page's (Settings → Layout).
-// One drawn with Look as it is now (Bino's, whose card may just have changed it) hands that to its page first.
+// One drawn with Look as it is now hands that to its page first.
 if (framed) try {
   const top = window.parent.document.documentElement;
   const now = document.documentElement.dataset.look;
@@ -392,21 +392,7 @@ function sideFold() {
   $("side-fold")?.setAttribute("aria-pressed", String(slim));
 }
 $("side-fold")?.setAttribute("aria-pressed", String(document.documentElement.classList.contains("side-slim")));
-// ── /bino on a narrow screen: Chats and Details open the conversations and the side as drawers; a tap
-// outside, Esc, or the button again closes them. ──
-function binoPane(which) {
-  const ws = document.querySelector(".bino-ws");
-  if (!ws) return false;
-  if (which) ws.dataset.open = which;
-  else delete ws.dataset.open;
-  for (const b of document.querySelectorAll("[data-bino-pane]")) b.setAttribute("aria-expanded", String(b.dataset.binoPane === which));
-  return true;
-}
-const binoPaneOpen = () => document.querySelector(".bino-ws[data-open]")?.dataset.open || "";
 document.addEventListener("click", (e) => {
-  const pb = e.target.closest?.("[data-bino-pane]");
-  if (pb) return binoPane(binoPaneOpen() === pb.dataset.binoPane ? "" : pb.dataset.binoPane);
-  if (e.target.matches?.(".bino-ws[data-open]")) return binoPane("");
   if (e.target.closest?.("#side-fold")) return sideFold();
   const menu = e.target.closest?.("#side-menu, #tab-more");
   const side = $("side");
@@ -451,7 +437,6 @@ document.addEventListener("submit", (e) => {
   if (e.defaultPrevented || form.target) return;
   if (form.id === "refresh") return refresh(e);
   if (form.matches("form[data-send]")) return sendQuiet(e, form);
-  if (form.matches("form[data-chat], form[data-inplace]")) return postInPlace(e, form);
   going();
   const b = e.submitter;
   if (!b || b.tagName !== "BUTTON") return;
@@ -551,7 +536,7 @@ const keyOf = (el) => (el.dataset.key ? "k:" + el.dataset.key : el.id ? "#" + el
 const keyed = (root) => new Map([...root.querySelectorAll("[data-key],[id]")].map((el) => [keyOf(el), el]));
 const outermost = (els) => els.filter((el) => !els.some((o) => o !== el && o.contains(el)));
 /** What a message says: its text, not the "working…" line around it, so a finished turn matches what streamed. */
-const said = (el) => (el.querySelector(".bubble > .md, .bino-text") ?? el).textContent.replace(/\s+/g, " ").trim().slice(0, 600);
+const said = (el) => (el.querySelector(".bubble > .md") ?? el).textContent.replace(/\s+/g, " ").trim().slice(0, 600);
 /** Lists that grow at the end without names: a conversation, the calls an agent is making, the paragraphs it's writing. */
 const GROWS = ["[data-follow]", "[data-grow]", ".turn-row.live .bubble > .md"];
 /** A count in a badge (the menu, the tab bar, a dock button): numbers only, keyed by where it sits. */
@@ -600,8 +585,7 @@ function motion(region, copy) {
   }
   const counts = badges(region);
   for (const [k, b] of badges(copy)) if (counts.get(k)?.textContent !== b.textContent) b.classList.add("bump");
-  // Bino's answer so far (#bino-draft) doesn't leave: the finished answer takes its place.
-  const going = outermost([...before].filter(([k]) => k && !after.has(k)).map(([, el]) => el)).filter((el) => !el.closest(".live") && el.id !== "bino-draft");
+  const going = outermost([...before].filter(([k]) => k && !after.has(k)).map(([, el]) => el)).filter((el) => !el.closest(".live"));
   return going.length <= 8 ? going : [];
 }
 
@@ -718,8 +702,7 @@ function onChange(c) {
   dockChange(topics);
   // For the packs' scripts (Pack.script), which hear it through dovreOn (src/ui/on.js.ts).
   document.dispatchEvent(new CustomEvent("dovre:change", { detail: c }));
-  draftNote(topics);
-  if (topics.some((t) => wanted.includes(t)) || document.querySelector("[data-pending]")) later(topics.some((t) => t.startsWith("run:") || t.startsWith("bino:")) ? 120 : 300);
+  if (topics.some((t) => wanted.includes(t)) || document.querySelector("[data-pending]")) later(topics.some((t) => t.startsWith("run:")) ? 120 : 300);
 }
 // Hosted (H5): the hub's socket, which lets the hub sleep while the tab is idle. Its keep-alive
 // "ping" is answered "pong" without waking it. A socket that never opens three times running: /events.
@@ -846,9 +829,8 @@ for (const k of (document.querySelector('meta[name="u-go-off"]')?.content || "")
 const KEYS = [
   ["Hints", [["f", "Letters on everything clickable: type them to press it"], ["F", "The same, links open in a new window"], ["Backspace", "Take back a letter"], ["Esc", "Put the letters away"]]],
   ["Moving", [["j / k", "Scroll down / up"], ["d / u", "Half a page down / up"], ["g g", "To the top"], ["G", "To the bottom, or the latest"], ["J / K", "Next / previous item: a reply, a hunk, a comment, a row"], ["] / [", "Next / previous section: your message, a file"], ["o", "The sections, to jump to one"], ["Enter", "Open the row"]]],
-  ["Going to", [["Ctrl K", "Search everything: pages, PRs, agents, worktrees, My list and what your apps add"], ["g 1–4", "Jump to Today / Work / Apps / Code & Agents"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g b", "Bino"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
-  ["This page", [["r", "Refresh the data"], ["B", "Bino: open its panel, told which page you are on; into it when it's open"], ["y y", "Copy the page's address"], ["a", "Add to My list, with details"], ["c", "A PR's files: comment on the line under the pointer (Ctrl Enter adds it)"], ["v", "A PR's files: mark the file you're in viewed, on to the next"], [".", "An agent session: stop its turn"], ["A", "An agent asks: allow it (the top one on Agents)"], ["g i", "The first text field"], ["/", "Search this page, or everything"], ["?", "These keys"], ["Esc", "Leave a field, close a dialog"]]],
-  ["Bino", [["Enter", "Send"], ["Shift Enter", "A new line"], ["↑", "In an empty box: what you last sent"], ["Esc / s", "While Bino answers: stop it"], ["n", "On Bino's page: a new chat"], ["i", "On Bino's page: the box to write in"], ["Alt ↑ / ↓", "On Bino's page: the chat above or below"], ["/", "On Bino's page: search the chats"], ["Esc", "Out of the box; again closes the panel"], ["B", "In the panel: close it"]]],
+  ["Going to", [["Ctrl K", "Search everything: pages, PRs, agents, worktrees, My list and what your apps add"], ["g 1–4", "Jump to Today / Work / Apps / Code & Agents"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
+  ["This page", [["r", "Refresh the data"], ["y y", "Copy the page's address"], ["a", "Add to My list, with details"], ["c", "A PR's files: comment on the line under the pointer (Ctrl Enter adds it)"], ["v", "A PR's files: mark the file you're in viewed, on to the next"], [".", "An agent session: stop its turn"], ["A", "An agent asks: allow it (the top one on Agents)"], ["g i", "The first text field"], ["/", "Search this page, or everything"], ["?", "These keys"], ["Esc", "Leave a field, close a dialog"]]],
 ];
 let help = null;
 function showHelp() {
@@ -859,13 +841,13 @@ function showHelp() {
     title.textContent = "Keys";
     const groups = document.createElement("div");
     groups.className = "key-groups";
-    // The packs' docks with a key of their own (Teams: T), beside Bino's.
+    // The packs' docks with a key of their own (Teams: T).
     const docked = DOCKS.filter((d) => d.letter).map((d) => [d.letter, d.title + ": open or close its panel"]);
     for (const [name, listed] of KEYS) {
       const keys = name === "This page" ? [...listed.slice(0, 1), ...docked, ...listed.slice(1)] : listed;
       const group = document.createElement("section");
       const h = document.createElement("h3");
-      h.textContent = name + (keysOff({ Hints: "hints", Moving: "moving", "Going to": "going", "This page": "page", Bino: "docks" }[name]) ? " (off in Settings)" : "");
+      h.textContent = name + (keysOff({ Hints: "hints", Moving: "moving", "Going to": "going", "This page": "page" }[name]) ? " (off in Settings)" : "");
       const list = document.createElement("dl");
       for (const [key, what] of keys) {
         const dt = document.createElement("dt");
@@ -1007,7 +989,7 @@ function hintKey(e) {
 
 // ── The rest of the keys ──
 const smooth = () => (lessMotion() ? "auto" : "smooth");
-/** What scrolls on this page: a page that fills the screen (/bino) marks its one scroller data-scroller; else the window. */
+/** What scrolls on this page: a page that fills the screen marks its one scroller data-scroller; else the window. */
 const pageScroller = () => document.querySelector("[data-scroller]") || window;
 const scrollBy_ = (dy) => pageScroller().scrollBy({ top: dy, behavior: smooth() });
 // Settings → Keys (dovre#87, src/keys.ts): how far j/k scroll, and the groups switched off.
@@ -1044,54 +1026,6 @@ function firstField() {
   f.scrollIntoView({ block: "nearest" });
 }
 
-// What I send from a chat box, for ↑ to bring back (this tab only).
-document.addEventListener("submit", (e) => {
-  const box = e.target.matches?.("form[data-chat]") && e.target.querySelector("textarea");
-  if (box && box.value.trim()) try { sessionStorage.setItem("u-chat-last", box.value.slice(0, 4000)); } catch {}
-}, true);
-
-// ── The /bino workspace (.bino-ws): typing in its search narrows the chats by title at once (Enter
-// searches what was said too, on the server); n is a new chat, i the box to write in, Alt ↑ / ↓ the
-// chat above or below. ──
-document.addEventListener("input", (e) => {
-  const box = e.target.closest?.("input[data-conv-filter]");
-  if (!box) return;
-  const v = box.value.trim().toLowerCase();
-  for (const li of document.querySelectorAll("#bino-nav li[data-title]")) li.hidden = !!v && !li.dataset.title.includes(v);
-  for (const g of document.querySelectorAll("#bino-nav .bino-group")) g.hidden = !g.querySelector("li[data-title]:not([hidden])");
-});
-const binoBox = () => document.querySelector(".bino-ws .bino-main form[data-chat] textarea");
-try {
-  if (sessionStorage.getItem("u-bino-focus")) { sessionStorage.removeItem("u-bino-focus"); binoBox()?.focus(); }
-} catch {}
-document.addEventListener("keydown", (e) => {
-  if (hints || e.defaultPrevented || !document.querySelector(".bino-ws") || e.target.closest?.("dialog")) return;
-  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-    // In a box with text in it, Alt ↑ / ↓ is the box's own.
-    if (typing(e.target) && e.target.value) return;
-    const links = [...document.querySelectorAll("#bino-nav li[data-conv]:not([hidden]) > a")];
-    if (!links.length) return;
-    const at = links.findIndex((a) => a.closest("li").classList.contains("on"));
-    const next = links[at < 0 ? (e.key === "ArrowDown" ? 0 : links.length - 1) : at + (e.key === "ArrowDown" ? 1 : -1)];
-    if (!next) return;
-    e.preventDefault();
-    going();
-    location.href = next.href;
-    return;
-  }
-  if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || keysOff("page")) return;
-  if (e.key === "n") {
-    e.preventDefault();
-    if (location.pathname === "/bino" && !location.search) { binoBox()?.focus(); return; }
-    try { sessionStorage.setItem("u-bino-focus", "1"); } catch {}
-    going();
-    location.href = "/bino";
-  } else if (e.key === "i" && binoBox()) {
-    e.preventDefault();
-    binoBox().focus();
-  }
-});
-
 let prefix = "";
 let prefixTimer = 0;
 document.addEventListener("keydown", (e) => {
@@ -1102,27 +1036,13 @@ document.addEventListener("keydown", (e) => {
     openPalette();
     return;
   }
-  // Ctrl+Enter sends a message box that says it may (Bino's); never a form behind a Confirm.
-  // A chat box (data-chat) sends on Enter too, Shift+Enter is a new line, and not mid-composition (an IME's Enter picks a word).
+  // Ctrl+Enter sends a message box that says it may (form[data-ctrl-enter]); never a form behind a Confirm. Not mid-composition (an IME's Enter picks a word).
   const box = e.target.matches?.("textarea") ? e.target : null;
-  const chat = box && box.closest?.("form[data-chat]");
   const enter = box && e.key === "Enter" && !e.isComposing && !e.altKey;
-  const sendable = !enter ? null : e.ctrlKey || e.metaKey ? box.closest?.("form[data-ctrl-enter]") : e.shiftKey ? null : chat;
+  const sendable = enter && (e.ctrlKey || e.metaKey) ? box.closest?.("form[data-ctrl-enter]") : null;
   if (sendable) {
     e.preventDefault();
     if (box.value.trim()) sendable.requestSubmit();
-    return;
-  }
-  // ↑ in an empty chat box: what I last sent, to send again or change.
-  if (chat && e.key === "ArrowUp" && !box.value && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    let last = "";
-    try { last = sessionStorage.getItem("u-chat-last") || ""; } catch {}
-    if (last) {
-      e.preventDefault();
-      box.value = last;
-      box.setSelectionRange(last.length, last.length);
-      grow(box);
-    }
     return;
   }
   // AltGr (how a Norwegian keyboard types [ ] and others) arrives as Ctrl+Alt: that's typing, not a shortcut.
@@ -1134,10 +1054,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.target.closest?.("dialog")) return;
   const k = e.key;
-  if (k === "Escape" && binoPaneOpen()) { e.preventDefault(); binoPane(""); return; }
-  // Bino answering: Esc or s stops it, before Esc closes the panel.
-  const stop = (k === "Escape" || k === "s") && document.querySelector("[data-bino-stop]");
-  if (stop) { e.preventDefault(); stop.click(); return; }
   if (k === "Escape" && (framed || openDock())) { dockOpen(openDock(), false, true); return; }
   if (DOCK_KEYS[k] || (framed && /^[A-Z]$/.test(k) && !"FGHJKL".includes(k))) {
     if (keysOff("docks")) return;
@@ -1594,7 +1510,7 @@ let railEnd = null;
 function railBuild() {
   rail?.remove();
   rail = null;
-  // A page that fills the screen (/bino) has no rail: it would sit over the chat. Its keys still work.
+  // A page that fills the screen (data-scroller) has no rail: it would sit over its content. Its keys still work.
   if (framed || document.querySelector("[data-scroller]") || !document.querySelector("[data-stop]")) return;
   rail = document.createElement("nav");
   rail.className = "rail";
@@ -1680,205 +1596,6 @@ function showOutline() {
   current?.scrollIntoView({ block: "nearest" });
 }
 
-// ── A chat (Bino's, form[data-chat]) and its small buttons (form[data-inplace]: Stop, Retry) post without
-// leaving the page: what I wrote shows at once, dimmed, with Bino's dots, and the page the server answers
-// with takes the place of this one (a new conversation's address too). The answer then fills in over
-// the hub. If the post can't be made, the text comes back to the box. ──
-async function postInPlace(e, form) {
-  e.preventDefault();
-  if (form.dataset.posting) return;
-  const box = form.matches("[data-chat]") ? form.querySelector("textarea") : null;
-  const text = box ? box.value : "";
-  // A starter (a button with a name and value: a question, an item to break down) sends without the box.
-  const by = e.submitter?.name ? e.submitter : null;
-  if (box && !text.trim() && !by) return;
-  const body = new URLSearchParams(new FormData(form));
-  if (by) body.append(by.name, by.value);
-  form.dataset.posting = "1";
-  const b = e.submitter;
-  if (b) { b.disabled = true; b.classList.add("busy"); }
-  let shown = [];
-  if (box) {
-    box.value = "";
-    grow(box);
-    draftDrop();
-    shown = chatPending(form, text.trim() ? text : by.textContent.replace(/\s+/g, " ").trim());
-  }
-  try {
-    const res = await fetch(form.action, { method: "POST", body, credentials: "same-origin" });
-    if (!(res.headers.get("content-type") || "").startsWith("text/html")) throw new Error(String(res.status));
-    // Refused (the demo's read-only page, a conversation that's gone): what the server says, here.
-    takePage(new DOMParser().parseFromString(await res.text(), "text/html"), res);
-    // Still on screen (the same page took only its regions): ready for the next one.
-    if (form.isConnected) {
-      delete form.dataset.posting;
-      if (b) { b.disabled = false; b.classList.remove("busy"); }
-    }
-    const f = followEl();
-    if (f) toLatest(f, {});
-    if (box && !matchMedia("(pointer: coarse)").matches) document.querySelector("form[data-chat] textarea")?.focus({ preventScroll: true });
-  } catch {
-    for (const el of shown) el.remove();
-    if (box && !box.value) { box.value = text; grow(box); }
-    delete form.dataset.posting;
-    if (b) { b.disabled = false; b.classList.remove("busy"); }
-    flash(box ? "Couldn't send: your message is back in the box" : "That didn't go through: try again");
-  }
-}
-/** The page the server answered with, in place of this one: as a moved page swaps (above). The same
- * page again (a message in this conversation) swaps only its live regions, so the box, the header and
- * the scroll stay as they are. */
-function takePage(next, res) {
-  const to = new URL(res.url);
-  if (to.origin === location.origin && to.pathname === location.pathname && sameRegions(next)) {
-    for (const region of document.querySelectorAll("[data-live][id]")) {
-      const copy = document.importNode(next.getElementById(region.id), true);
-      region.replaceWith(copy);
-      enhance(copy);
-    }
-    wanted = topicsOf(next);
-    return;
-  }
-  if (res.redirected && to.origin === location.origin && to.pathname !== location.pathname) {
-    history.replaceState(null, "", to.pathname + to.search);
-    const d = framed && DOCKS.find((x) => location.pathname.startsWith(x.home));
-    if (d && d.ok.test(location.pathname)) dockSave(d, { src: location.pathname });
-  }
-  const live = $("live-dot")?.classList.contains("on");
-  document.body.replaceWith(document.importNode(next.body, true));
-  if (live) $("live-dot")?.classList.add("on");
-  enhance(document);
-  bellState(false);
-  dockRestore();
-  railBuild();
-  draftRestore();
-  wanted = topicsOf(next);
-  const t = next.querySelector("title");
-  if (t) document.title = t.textContent;
-}
-/** Whether the answer has every live region this page has (else the page changed shape: swap it whole). */
-const sameRegions = (next) => {
-  const ids = [...document.querySelectorAll("[data-live][id]")].map((r) => r.id);
-  return ids.length > 0 && ids.every((id) => next.getElementById(id));
-};
-
-// ── While Bino writes (topic bino-draft:<id>): only its answer so far and the Stop line are fetched
-// (GET /bino/c/<id>/draft) and swapped, not the whole page. One fetch at a time, the newest wins. ──
-let draftBusy = false, draftAgain = false;
-function draftNote(topics) {
-  const t = topics.find((x) => x.startsWith("bino-draft:") && wanted.includes("bino:" + x.slice(11)));
-  if (t) draftSwap(t.slice(11));
-}
-async function draftSwap(id) {
-  if (draftBusy) { draftAgain = true; return; }
-  draftBusy = true;
-  try {
-    const res = await fetch("/bino/c/" + encodeURIComponent(id) + "/draft" + (framed ? "?dock=1" : ""), { credentials: "same-origin", cache: "no-store" });
-    const text = res.ok ? await res.text() : "";
-    const doc = new DOMParser().parseFromString("<ol>" + text + "</ol>", "text/html");
-    const item = doc.getElementById("bino-draft");
-    const status = doc.getElementById("bino-status");
-    const list = followEl();
-    // Done already, or not this page's shape: the whole page catches up.
-    if (!status || !list) { later(0); return; }
-    const followed = followState();
-    const had = $("bino-draft");
-    if (item) {
-      const el = document.importNode(item, true);
-      if (had) had.replaceWith(el);
-      else {
-        for (const p of list.querySelectorAll(".bino-msg.pending")) p.classList.remove("pending");
-        list.append(el);
-      }
-      enhance(el);
-    }
-    const line = document.querySelector("#bino-status, .bino-thinking");
-    const st = document.importNode(status, true);
-    if (line) line.replaceWith(st);
-    else list.after(st);
-    followAfter(followed);
-  } catch {
-  } finally {
-    draftBusy = false;
-    if (draftAgain) { draftAgain = false; draftSwap(id); }
-  }
-}
-
-/** What I just sent, dimmed at the end of the conversation (a new one: where it will be), and Bino's dots under it. */
-function chatPending(form, text) {
-  let list = followEl();
-  if (!list) {
-    list = document.createElement("ol");
-    list.className = "bino-msgs";
-    const area = document.querySelector(".dock-b");
-    if (area) area.replaceChildren(list);
-    else form.before(list);
-  }
-  for (const el of document.querySelectorAll(".bino-after, .bino-thinking")) el.remove();
-  const li = document.createElement("li");
-  li.className = "bino-msg you pending";
-  const said = document.createElement("div");
-  said.className = "bino-text";
-  said.textContent = text;
-  li.append(said);
-  list.append(li);
-  const dots = document.createElement("div");
-  dots.className = "bino-thinking";
-  const typingDots = document.createElement("span");
-  typingDots.className = "typing";
-  typingDots.setAttribute("aria-hidden", "true");
-  typingDots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-  const label = document.createElement("span");
-  label.textContent = "Bino is thinking…";
-  dots.append(typingDots, label);
-  list.after(dots);
-  dots.scrollIntoView({ block: "end" });
-  return [li, dots];
-}
-
-// Copy on one of Bino's answers: its text as it reads.
-document.addEventListener("click", async (e) => {
-  const b = e.target.closest?.("[data-copy-msg]");
-  if (!b) return;
-  const text = (b.closest(".bino-msg")?.querySelector(".bino-text")?.innerText || "").trim();
-  try {
-    await navigator.clipboard.writeText(text);
-    b.textContent = "Copied";
-  } catch {
-    b.textContent = "Couldn't copy";
-  }
-  setTimeout(() => (b.textContent = "Copy"), 1500);
-});
-// The other recent chats (the pane's header) and a chat's menu on /bino: a click elsewhere closes them.
-document.addEventListener("click", (e) => {
-  for (const d of document.querySelectorAll("details.dock-recent[open], details.bino-ci-m[open]")) if (!d.contains(e.target)) d.open = false;
-});
-
-// A chat's box grows with what's in it (CSS field-sizing where the browser has it), and keeps what I
-// was writing, by conversation, for as long as this window (closing the pane, moving between pages).
-const growByHand = !(window.CSS && CSS.supports && CSS.supports("field-sizing", "content"));
-function grow(box) {
-  if (!growByHand || !box) return;
-  box.style.height = "auto";
-  box.style.height = Math.min(box.scrollHeight + 2, Math.round(innerHeight * 0.5)) + "px";
-}
-const draftKey = () => "u-draft:" + location.pathname;
-const draftDrop = () => { try { sessionStorage.removeItem(draftKey()); } catch {} };
-function draftRestore() {
-  const box = document.querySelector("form[data-chat] textarea");
-  if (!box || box.value) return;
-  try {
-    const kept = sessionStorage.getItem(draftKey());
-    if (kept) { box.value = kept; grow(box); }
-  } catch {}
-}
-document.addEventListener("input", (e) => {
-  const box = e.target.closest?.("form[data-chat] textarea");
-  if (!box) return;
-  grow(box);
-  try { box.value ? sessionStorage.setItem(draftKey(), box.value.slice(0, 8000)) : sessionStorage.removeItem(draftKey()); } catch {}
-});
-
 // Something new below while I'm reading further up, where there's no rail (the pane): a pill to the latest.
 let pill = null;
 function pillShow(f, on) {
@@ -1894,32 +1611,22 @@ function pillShow(f, on) {
   if (on) (scrollerOf(f) || f.parentElement).append(pill);
   pill.hidden = !on;
 }
-// The pane's place in a conversation, for when it opens again on it.
-const scrollKey = () => "u-scroll:" + location.pathname;
 let keptFrame = 0;
-document.addEventListener("scroll", (e) => {
+document.addEventListener("scroll", () => {
   if (keptFrame) return;
   keptFrame = requestAnimationFrame(() => {
     keptFrame = 0;
     const f = followEl();
     const end = f ? atLatest(f) : true;
     if (end && pill && !pill.hidden) pill.hidden = true;
-    const sc = $("dock-scroll");
-    if (framed && sc && e.target === sc) try { sessionStorage.setItem(scrollKey(), JSON.stringify({ top: Math.round(sc.scrollTop), end })); } catch {}
   });
 }, { capture: true, passive: true });
 
-// Opening: a conversation at its latest (unless the address points somewhere, or the pane was left
-// further up it), then the rail, and what I was writing.
+// Opening: a conversation at its latest (unless the address points somewhere), then the rail.
 {
   const f = followEl();
-  let kept = null;
-  try { kept = framed ? JSON.parse(sessionStorage.getItem(scrollKey()) || "null") : null; } catch {}
-  const sc = $("dock-scroll");
-  if (kept && !kept.end && sc && Number.isFinite(kept.top)) sc.scrollTop = kept.top;
-  else if (f && !location.hash) toLatest(f, { opening: true });
+  if (f && !location.hash) toLatest(f, { opening: true });
   railBuild();
-  draftRestore();
 }
 
 // ── SQL completion in a query box (textarea[data-schema], a pack's: Data): tables and columns from the
@@ -2064,7 +1771,7 @@ document.addEventListener("focusin", (e) => {
   if (e.target.matches?.("textarea[data-schema]")) sqlComplete(e.target);
 });
 
-// ── The docks (src/html.ts): Bino's and the packs', each a panel at the bottom right holding its /…/dock pages
+// ── The docks (src/html.ts): the packs', each a panel at the bottom right holding its /…/dock pages
 // in a frame. Whether one is open, and on which page, lasts as long as this window (sessionStorage),
 // so it stays put while I move between pages. One is open at a time. ──
 /** A pack's dock (data-dock on the page, src/html.ts): its pages are /<id>/dock…, a plain path. */
@@ -2072,12 +1779,9 @@ const packDock = (pack, title, letter) => {
   const home = "/" + pack + "/dock";
   return { id: "dock-" + pack, key: "u-dock-" + pack, title: title || pack, home, topic: pack, letter: /^[A-Z]$/.test(letter || "") ? letter : undefined, ok: { test: (src) => (src === home || src.startsWith(home + "/") || src.startsWith(home + "#")) && /^\/[\w\-./:@%]*(#[\w-]+)?$/.test(src) && !src.includes("..") && !src.includes("//") } };
 };
-const DOCKS = [
-  { id: "bdock", key: "u-bdock", title: "Bino", home: "/bino/dock", ok: /^\/bino\/dock(\/c\/[0-9a-f-]{36})?$/ },
-  ...[...document.querySelectorAll("[data-dock]")].map((el) => packDock(el.id.replace(/^dock-/, ""), el.dataset.dockTitle, el.dataset.dockKey)),
-];
-/** B for Bino's; a pack's dock its own letter (the server keeps it to one dock, and off the page's own keys). */
-const DOCK_KEYS = { B: "bdock", ...Object.fromEntries(DOCKS.filter((d) => d.letter && d.letter !== "B").map((d) => [d.letter, d.id])) };
+const DOCKS = [...document.querySelectorAll("[data-dock]")].map((el) => packDock(el.id.replace(/^dock-/, ""), el.dataset.dockTitle, el.dataset.dockKey));
+/** A pack's dock its own letter (the server keeps it to one dock, and off the page's own keys). */
+const DOCK_KEYS = Object.fromEntries(DOCKS.filter((d) => d.letter).map((d) => [d.letter, d.id]));
 const dockOf = (id) => DOCKS.find((d) => d.id === id);
 function dockState(d) {
   try { return JSON.parse(sessionStorage.getItem(d.key) || "{}"); } catch { return {}; }
@@ -2165,7 +1869,7 @@ function dockOpen(d, open, focus) {
     panel.append(dockGrip(d, panel), frame);
   } else if (open && panel.hidden && frame) {
     // It missed what changed while it was closed.
-    try { frame.contentWindow.dispatchEvent(new CustomEvent("u-change", { detail: ["snapshot", "bino", ...(d.topic ? [d.topic] : [])] })); } catch {}
+    try { frame.contentWindow.dispatchEvent(new CustomEvent("u-change", { detail: ["snapshot", ...(d.topic ? [d.topic] : [])] })); } catch {}
   }
   panel.hidden = !open;
   button.setAttribute("aria-expanded", String(open));
@@ -2184,7 +1888,7 @@ function dockChange(topics) {
     try { frame.contentWindow.dispatchEvent(new CustomEvent("u-change", { detail: topics })); } catch {}
   }
 }
-/** B, or a pack dock's letter: that dock opened, or focused when it's open; from inside a dock, its page asks the one around it to close it. */
+/** A pack dock's letter: that dock opened, or focused when it's open; from inside a dock, its page asks the one around it to close it. */
 function dockKey(k) {
   if (framed) return parent.postMessage({ dock: "key", key: k }, location.origin);
   const d = dockOf(DOCK_KEYS[k]);
@@ -2195,12 +1899,11 @@ function dockKey(k) {
 }
 if (framed) {
   const own = /^\/([a-z][a-z0-9-]*)\/dock(\/|$)/.exec(location.pathname);
-  const mine = DOCKS.find((d) => location.pathname.startsWith(d.home)) || (own && own[1] !== "bino" ? packDock(own[1]) : undefined);
+  const mine = DOCKS.find((d) => location.pathname.startsWith(d.home)) || (own ? packDock(own[1]) : undefined);
   if (mine) dockSave(mine, { src: location.pathname + (mine.topic ? location.hash : "") });
   addEventListener("u-change", (e) => {
     lastEvent = Date.now();
     const topics = Array.isArray(e.detail) ? e.detail : [];
-    draftNote(topics);
     if (topics.some((t) => wanted.includes(t))) later(150);
   });
   document.addEventListener("click", (e) => {
@@ -2209,12 +1912,6 @@ if (framed) {
     // Out to a full page: the dock closes behind it.
     if (mine && e.target.closest?.('a[target="_top"]')) dockSave(mine, { open: false });
   });
-  // What I ask Bino from its pane goes with the page I'm on; the server turns it into names and
-  // states (src/packs/core/assistant/bino/view.ts), a private page only by its name.
-  document.addEventListener("submit", (e) => {
-    const v = e.target.querySelector?.("input[data-view]");
-    if (v) try { v.value = parent.location.pathname + parent.location.search; } catch {}
-  }, true);
 } else {
   // Before the "going somewhere" bar sees the click: the button opens the panel, it goes nowhere.
   document.addEventListener("click", (e) => {
@@ -2234,19 +1931,6 @@ if (framed) {
     // Its own key from inside a dock closes it; another dock's opens that one.
     else if (e.data?.dock === "key" && DOCK_KEYS[e.data.key]) DOCK_KEYS[e.data.key] === from.id ? dockOpen(from, false, true) : dockKey(e.data.key);
   });
-  // "With Bino" (#420): a form that starts a conversation goes into Bino's pane, which opens for it; without the pane, the full page.
-  document.addEventListener("submit", (e) => {
-    const f = e.target;
-    if (!f.matches?.("form[data-in-dock]")) return;
-    const d = dockOf("bdock");
-    if (!d || !$(d.id + "-panel") || !$(d.id + "-btn")) return;
-    dockOpen(d, true, false);
-    const frame = dockFrame(d);
-    if (!frame) return;
-    frame.name = "bdock-frame";
-    f.target = frame.name;
-    if (!f.querySelector('input[name="dock"]')) f.insertAdjacentHTML("beforeend", '<input type="hidden" name="dock" value="1">');
-  }, true);
   dockSizeShow();
   dockRestore();
 }

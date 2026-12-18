@@ -1,7 +1,7 @@
 /**
  * My list, a core pack (#393): small things and small initiatives that live nowhere else, kept in
  * this machine's database (store.ts), at /todo with a card on Today. It shares the list (`list`)
- * with what reads or adds to it: Bino's context and its plans, search, New work's "Also put it on
+ * with what reads or adds to it: search, New work's "Also put it on
  * My list". Hosted it runs too, off the menu.
  */
 import { html } from "hono/html";
@@ -15,8 +15,6 @@ const HREF = "/todo";
 type TodoDeps = {
   /** Where a PR or issue reference links to: the forge's host and the owner a bare `repo#12` is in. */
   links: () => { ghe: string; org: string };
-  /** Bino can answer now: the list offers talking a task through. */
-  bino?: () => boolean;
   now?: () => number;
 };
 
@@ -36,7 +34,7 @@ export function todoPack(o: TodoDeps): Pack {
       uses: ["agents"],
     },
     writes: [{ kind: "delete", label: "Delete from My list" }],
-    routes: (app, ctx) => mountTodo(app, { ctx, links: o.links, bino: o.bino, now, changed: () => changed(ctx) }),
+    routes: (app, ctx) => mountTodo(app, { ctx, links: o.links, now, changed: () => changed(ctx) }),
     nav: (ctx) => (ctx.hosted ? [] : [{ href: HREF, title: "My list", icon: "list", group: "Plan" }]),
     pages: () => [
       { title: "My list", href: HREF, icon: "☐", about: "Your own list, with dates", also: ["todo", "tasks", "liste", "huskeliste"] },

@@ -32,15 +32,13 @@ import { noCodeHost, onboardingStore } from "./onboarding.ts";
 import { githubForge } from "./forge/github.ts";
 import { forgeIdOf, pickForge } from "./forge/pick.ts";
 import { type Forge, forgeCan } from "./forge/types.ts";
-import { loadMemory, memoryLater } from "./packs/core/assistant/bino/memory.ts";
-import { type HubClient, hubClient, type HubNamespace, remoteBino } from "./hosted/client.ts";
+import { type HubClient, hubClient, type HubNamespace } from "./hosted/client.ts";
 import { remoteDesk } from "./bridge/remote.ts";
 import { useFoundModels } from "./agents/harnesses/index.ts";
 import { agentsPack } from "./packs/core/agents/index.ts";
 import { historyPack } from "./packs/core/history/index.ts";
 import { createHistory, d1HistoryKept, historyPerPerson, type HistoryStore } from "./packs/core/history/store.ts";
 import { autoreviewPack } from "./packs/core/autoreview/index.ts";
-import { assistantPack } from "./packs/core/assistant/index.ts";
 import { todoPack } from "./packs/core/todo/index.ts";
 import { deploysPack } from "./packs/core/deploys/index.ts";
 import { dependabotPack } from "./packs/core/dependabot/index.ts";
@@ -50,10 +48,8 @@ import { issuesPack } from "./packs/core/issues/index.ts";
 import { createDismissed } from "./agents/dismissed.ts";
 import { localDesk } from "./agents/desk.ts";
 import { createQueue } from "./agents/queue.ts";
-import { type HubEnv, hostedBinoRoute, MACHINE_HEADER, OWNER_HEADER, type PagesView } from "./hosted/hub.ts";
+import { type HubEnv, hostedModelRoute, MACHINE_HEADER, OWNER_HEADER, type PagesView } from "./hosted/hub.ts";
 import { hostedSetup, setupPage, tablesOk } from "./hosted/setup.ts";
-import { serveLookups } from "./hosted/lookups.ts";
-import type { Lookup } from "./packs/core/assistant/bino/lookups.ts";
 import { createLogin, type Login, loginOn } from "./hosted/login/login.ts";
 import { githubAppOf } from "./hosted/login/github.ts";
 import { appTokens, sealOf } from "./hosted/login/tokens.ts";
@@ -99,9 +95,9 @@ interface WorkerBindings {
   /** Seals Sign in with GitHub's user tokens in D1 (32+ characters), so GitHub is called as you instead of with GITHUB_TOKEN (src/hosted/login/tokens.ts). */
   GITHUB_TOKEN_SEAL?: string;
   IS_HOSTED?: string;
-  /** The Durable Object (src/hosted/hub.ts, exported by the instance as DovreHub): pages' live updates and Bino. */
+  /** The Durable Object (src/hosted/hub.ts, exported by the instance as DovreHub): pages' live updates and the review check. */
   HUB?: HubNamespace;
-  /** Bino through AI Gateway: the gateway's token, and its name (default "dovre"). */
+  /** The review model through AI Gateway: the gateway's token, and its name (default "dovre"). */
   CF_AIG_TOKEN?: string;
   AI_GATEWAY?: string;
   /** The name of the Anthropic key stored in the gateway, when it isn't `default`. */
@@ -213,7 +209,7 @@ function createHostedGhe(bindings: WorkerBindings, provider?: GithubTokenProvide
 const STUCK_MS = 25_000;
 /** How long the cron waits on the packs' refreshes: nobody waits on it, and History's gather can take ~20 s (#294). */
 const CRON_REFRESH_MS = 60_000;
-/** The longest a request waits on the app's start (packs' init, Bino's memory, the kept snapshot). */
+/** The longest a request waits on the app's start (packs' init, the kept snapshot). */
 const READY_MS = 3_000;
 /** The keys a store holds (#428), read at the start: one slower than this stays unread (Read again reads it). */
 const KEYS_MS = 15_000;
@@ -226,9 +222,9 @@ const capped = (p: Promise<unknown>, ms = STUCK_MS) => {
   return Promise.race([p.catch(() => undefined), new Promise<void>((res) => (t = setTimeout(res, ms)))]).finally(() => clearTimeout(t));
 };
 
-/** Auto review's model (#326): the assistant's route, called from this Worker's cron, when it can answer. */
+/** Auto review's model (#326): ASSISTANT_VIA's route, called from this Worker's cron, when it can answer. */
 function reviewRoute(bindings: WorkerBindings) {
-  const r = hostedBinoRoute(bindings as HubEnv);
+  const r = hostedModelRoute(bindings as HubEnv);
   return r.ready && r.ask ? { ask: r.ask, model: r.model } : undefined;
 }
 
@@ -506,11 +502,10 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Hide 
     // The built-in login when it's on (AUTH_MODE=passkey), else Cloudflare Access or another issuer.
     const builtIn = loginOn(bindings) ? createLogin({ db: bindings.DB, allowedEmails: (bindings.ALLOWED_EMAILS ?? "").split(","), github: githubAppOf(bindings), seal: sealOf(bindings), signedIn: (email) => (provider?.signedIn?.(email), people?.forget(email)) }) : undefined;
     const verify = builtIn?.verify ?? (access ? createAccessVerifier(access) : undefined);
-    // The hub, when the instance binds it: live pages, and Bino answering in the object.
+    // The hub, when the instance binds it: live pages, and review checks in the object.
     const hub = bindings.HUB ? hubClient(bindings.HUB) : undefined;
     // Needs ring through the hub, under the cockpit's policy (#551).
     const ringer = hub && bindings.DB ? hostedRings({ db: bindings.DB, hub, team: teamOf(bindings.ALLOWED_EMAILS), tz: () => (bindings.TZ_NAME ? validZone(bindings.TZ_NAME) : currentTz()) }) : undefined;
-    const memory = memoryLater(loadMemory(bindings.DB));
     // The agents desk is the machines', over the bridge (PLAN D24, H7), when it's set up (a BRIDGE_KEY).
     // Without the bridge, a desk with nothing to run: the pages say so.
     const remote = hub && keyOk(bindings.BRIDGE_KEY) ? remoteDesk(hub) : undefined;
@@ -553,8 +548,8 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Hide 
       // Its needs are the operator's: they show and ring only for them, not as "Assigned to you" on a member's Today (#544).
       person: people ? () => provider?.operator?.() : undefined,
     });
-    // Dovre's own packs first (agents, autoreview, assistant: Bino's switch, issues), then the instance's.
-    const { on, off } = activePacks([agentsPack({ desk, dismissed, hideNav: opts.hideAgentsNav, ...(forgeId === "github" ? { github: { ghe, owners: () => ownersIn(env) } } : {}) }), autoreviewPack({ ...(forgeId === "github" ? { github: { ghe, owners: () => ownersIn(env) } } : {}), reviewer: () => reviewRoute(bindings) }), ...(forgeId === "github" ? [historyPack({ history: (changed) => historyOf(changed) })] : []), assistantPack(), todoPack({ links: () => ({ ghe: env.GHE_HOST, org: env.GHE_ORG }) }), prsPack({ ghe, owners: () => ownersIn(env), forge, stale: () => gatherer.stale(), checker: () => { const r = hub ? hostedBinoRoute(bindings as HubEnv) : undefined; return hub && r?.ready && r.ask ? { model: r.model, start: (job, topic) => hub.reviewCheck(job, topic) } : undefined; } }), deploysPack({ ghe, owners: () => ownersIn(env), approve: forgeCan(forge, "deployApproval"), stale: () => gatherer.stale() }), ...(forgeCan(forge, "stacks") ? [stacksPack({ ghe, owners: () => ownersIn(env) })] : []), ...(forgeCan(forge, "dependabot") ? [dependabotPack({ ghe, owners: () => ownersIn(env), stale: () => gatherer.stale() })] : []), issues, ...instancePacks], { env: strings, unread: keys.unread(), bindings, hosted: true });
+    // Dovre's own packs first (agents, autoreview, issues), then the instance's.
+    const { on, off } = activePacks([agentsPack({ desk, dismissed, hideNav: opts.hideAgentsNav, ...(forgeId === "github" ? { github: { ghe, owners: () => ownersIn(env) } } : {}) }), autoreviewPack({ ...(forgeId === "github" ? { github: { ghe, owners: () => ownersIn(env) } } : {}), reviewer: () => reviewRoute(bindings) }), ...(forgeId === "github" ? [historyPack({ history: (changed) => historyOf(changed) })] : []), todoPack({ links: () => ({ ghe: env.GHE_HOST, org: env.GHE_ORG }) }), prsPack({ ghe, owners: () => ownersIn(env), forge, stale: () => gatherer.stale(), checker: () => { const r = hub ? hostedModelRoute(bindings as HubEnv) : undefined; return hub && r?.ready && r.ask ? { model: r.model, start: (job, topic) => hub.reviewCheck(job, topic) } : undefined; } }), deploysPack({ ghe, owners: () => ownersIn(env), approve: forgeCan(forge, "deployApproval"), stale: () => gatherer.stale() }), ...(forgeCan(forge, "stacks") ? [stacksPack({ ghe, owners: () => ownersIn(env) })] : []), ...(forgeCan(forge, "dependabot") ? [dependabotPack({ ghe, owners: () => ownersIn(env), stale: () => gatherer.stale() })] : []), issues, ...instancePacks], { env: strings, unread: keys.unread(), bindings, hosted: true });
     for (const o of off) console.log(`pack ${o.id}: off, ${o.why}`);
     const app = createApp(env, {
       showTodayCi: opts.showTodayCi,
@@ -572,7 +567,6 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Hide 
         const who = currentViewer();
         return who && own(gatherer.peek()?.login) ? createCalls(Date.now, personScope(who)) : undefined;
       },
-      bino: hub ? { remote: remoteBino(hub, { route: hostedBinoRoute(bindings as HubEnv), memory, sees: "My list and what your apps share" }) } : undefined,
       gatherer,
       ghe,
       forge,
@@ -594,22 +588,13 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Hide 
       gatherer.seed?.(s);
       sync.seed(shownOf(s));
     });
-    const ready = Promise.all([initAll(mounted, mounted.ctxOf, (l) => console.log(l)), memory.ready, seeded, capped(keys.read(), KEYS_MS), ringer ? capped(ringer.load()) : undefined]).then(() => mounted.keysRead());
+    const ready = Promise.all([initAll(mounted, mounted.ctxOf, (l) => console.log(l)), seeded, capped(keys.read(), KEYS_MS), ringer ? capped(ringer.load()) : undefined]).then(() => mounted.keysRead());
     const built: Hosted = { builtAt: Date.now(), started: false, app, ghe, gatherer, instance, people, kept, packs: mounted.on, ready, hub, verify, login: builtIn, refresh: mounted.refresh, byPerson: !!provider, own };
     void ready.then(() => (built.started = true));
     ctx?.waitUntil(capped(ready));
     hosted = built;
     return hosted;
   };
-
-  // Bino's lookups, for the instance's BinoLookups entrypoint (src/hosted/lookups.ts).
-  serveLookups(async (env) => {
-    const h = build(env as WorkerBindings);
-    await capped(h.ready);
-    const lookups = packsOf(h.app)!.lookups;
-    // Each lookup as whom the answer is for (#544): their snapshot, not the instance's. The object says who; only this account's Workers reach it.
-    return { specs: () => lookups.specs(), run: (l: Lookup) => viewingAs(typeof l.who === "string" ? l.who : undefined, () => lookups.run({ kind: l.kind, args: l.args })) };
-  });
 
   /** The logs' keep-for (src/prune.ts): the cron asks each tick, and it prunes once a day. */
   const pruner = createPruner();

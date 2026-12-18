@@ -5,7 +5,7 @@
  * are live, and whether one waits), the agents that need me (`needs`, ringing "agent-ask"), and
  * the bar on every page when an agent started here stopped on a tool it needs my OK for (`banner`),
  * on Today its card, numbers, sentence, horizon row and feed events (today.ts), and in search its
- * pages, sessions and worktrees (finds.ts); for Bino, the agents running and what its pages are (bino.ts).
+ * pages, sessions and worktrees (finds.ts); for agents' map, the agents running and what its pages are (bino.ts).
  * Its pages: /agents (the list, a session, a new one) and /worktrees (routes.ts), on whose places
  * other packs put theirs through slots (terminal: its panel, a worktree's button, resume here).
  * It keeps this machine's sessions and worktrees itself (here.ts: read every 15 s and when Claude

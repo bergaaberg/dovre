@@ -25,7 +25,7 @@ function catalogPanel(hosted: boolean): Html {
     id: "catalog",
     meta: `${CATALOG.length} kinds`,
     flush: true,
-    foot: html`<p class="t2">Nothing else goes to Dovre: no usage stats, no update checks, no error reports. Bino, GitHub and your packs talk to your own services with your own keys.${hosted ? "" : " This machine's server makes none of these calls; only its bridge does, when it's paired."}</p>`,
+    foot: html`<p class="t2">Nothing else goes to Dovre: no usage stats, no update checks, no error reports. GitHub and your packs talk to your own services with your own keys.${hosted ? "" : " This machine's server makes none of these calls; only its bridge does, when it's paired."}</p>`,
     children: List(
       CATALOG.map((c) =>
         Item({

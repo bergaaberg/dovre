@@ -1,7 +1,7 @@
 /**
  * One question to a Copilot model through omp, with nothing else: its own omp profile with no MCP
  * servers, no tools, no extensions, skills or rules, and no session saved. A run whose stream shows
- * a tool call, or an answer from anything but Copilot, is thrown away. Bino and summaries use it for
+ * a tool call, or an answer from anything but Copilot, is thrown away. Reviews and summaries use it for
  * people without Claude Code; packs that must keep what they read away from Claude use it too.
  */
 import { existsSync } from "node:fs";

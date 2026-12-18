@@ -45,7 +45,7 @@ type WriteSpec<T, C> = {
   write(value: T, checked: C, ctx: PackContext): Promise<Wrote | Refusal>;
 };
 
-/** A labelled box per field, filled from what I typed when it was refused (`kept`), else from Bino (`act`). */
+/** A labelled box per field, filled from what I typed when it was refused (`kept`), else from the proposal (`act`). */
 export function fieldInputs(fields: ActField[], act: Record<string, string>, kept?: Record<string, string>): Html {
   return html`${fields.map((f) => {
     const v = kept?.[f.name] ?? act[f.name] ?? "";

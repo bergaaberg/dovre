@@ -50,21 +50,10 @@ function themeColor(theme?: string, bar?: string) {
 <meta name="theme-color" content="${SKY.dark}" media="(prefers-color-scheme: dark)">`;
 }
 
-export type Frame = { operator: string; nav: NavItem[]; /** A pack session (#353): the pack's name and first page; no search, sync or cockpit links. */ session?: { name: string; home: string }; syncedAt?: number; host?: string; /** What's shown is old and a gather is under way (a restart, a long sleep). */ syncing?: boolean; /** Questions waiting for my answer (src/relay/asks.ts). */ asks?: AskView[]; /** Bino can answer: its pane at the bottom right. */ bino?: boolean; /** The packs' docks after Bino's (src/packs/registry.ts docksFrom). */ docks?: DockView[]; /** What the Bino button looks like instead of the assistant icon (the packs' `bino.face` slot). */ face?: (o: { place: "dock" | "mini"; thinking?: boolean }) => Html | ""; /** The packs' bars for the top of the page (`banner`: an agent waiting for my OK on a tool). */ banners?: Html[]; /** Stylesheets beside the core's: the packs' (src/packs/). */ styles?: string[]; /** Scripts after the core's: the packs'. */ scripts?: string[]; /** The theme when picked, and the accent (Settings → Look); unset: the system's, fjord. */ look?: { theme?: string; /** A pack's theme's --sky, for the browser's bar (core's own are known here). */ bar?: string; accent?: string; /** Reading settings (#183): data-font, data-size, data-lh on <html>. */ font?: string; textSize?: string; lineHeight?: string; /** Bino's button: the assistant icon even when a pack draws a face (Settings → Look). */ binoIcon?: boolean; /** "always": animate even when the system asks for less motion (data-motion on <html>). */ motion?: "always"; /** The installed app sends links to other sites to the default browser (Settings → Layout, src/open-link.ts). */ links?: "default" }; tz?: string; /** Hosted without TZ_NAME: the browser tells its zone (the u-tz cookie). */ tzAuto?: boolean; greeting?: "en" | "no"; /** Pages listen on the hub's /live socket (hosted, H5) instead of /events, and say whose snapshot they drew (`operator`, as u-as: #539). */ live?: "ws"; /** Settings → Keys (src/keys.ts); unset: the defaults. */ keys?: KeyPrefs; /** The g <letter> keys whose page isn't on here (its pack is off). */ goOff?: string[] };
+export type Frame = { operator: string; nav: NavItem[]; /** A pack session (#353): the pack's name and first page; no search, sync or cockpit links. */ session?: { name: string; home: string }; syncedAt?: number; host?: string; /** What's shown is old and a gather is under way (a restart, a long sleep). */ syncing?: boolean; /** Questions waiting for my answer (src/relay/asks.ts). */ asks?: AskView[]; /** The packs' docks (src/packs/registry.ts docksFrom). */ docks?: DockView[]; /** The packs' bars for the top of the page (`banner`: an agent waiting for my OK on a tool). */ banners?: Html[]; /** Stylesheets beside the core's: the packs' (src/packs/). */ styles?: string[]; /** Scripts after the core's: the packs'. */ scripts?: string[]; /** The theme when picked, and the accent (Settings → Look); unset: the system's, fjord. */ look?: { theme?: string; /** A pack's theme's --sky, for the browser's bar (core's own are known here). */ bar?: string; accent?: string; /** Reading settings (#183): data-font, data-size, data-lh on <html>. */ font?: string; textSize?: string; lineHeight?: string; /** "always": animate even when the system asks for less motion (data-motion on <html>). */ motion?: "always"; /** The installed app sends links to other sites to the default browser (Settings → Layout, src/open-link.ts). */ links?: "default" }; tz?: string; /** Hosted without TZ_NAME: the browser tells its zone (the u-tz cookie). */ tzAuto?: boolean; greeting?: "en" | "no"; /** Pages listen on the hub's /live socket (hosted, H5) instead of /events, and say whose snapshot they drew (`operator`, as u-as: #539). */ live?: "ws"; /** Settings → Keys (src/keys.ts); unset: the defaults. */ keys?: KeyPrefs; /** The g <letter> keys whose page isn't on here (its pack is off). */ goOff?: string[] };
 
 /**
- * Bino's pane, docked at the bottom right of every page but Bino's own. Without script it's a link
- * to /bino; with it, it opens a panel holding /bino/dock in a frame (src/ui/app.js.ts), which keeps
- * its place while I move between pages.
- */
-function binoDock(face: Html | ""): Html {
-  // With a face (a pack's `bino.face`), the button is it; the pack's script may bring it to life.
-  if (face) return html`<div class="tdock" id="bdock"><div class="tdock-panel" id="bdock-panel" hidden></div><a class="tdock-btn face-btn" id="bdock-btn" href="/bino" aria-controls="bdock-panel" aria-expanded="false" title="Bino (B)" aria-label="Bino">${face}</a></div>`;
-  return html`<div class="tdock" id="bdock"><div class="tdock-panel" id="bdock-panel" hidden></div><a class="tdock-btn bino-btn" id="bdock-btn" href="/bino" aria-controls="bdock-panel" aria-expanded="false" title="Bino, your assistant (B)" aria-label="Bino">${icon("bino")}<span>Ask Bino</span></a></div>`;
-}
-
-/**
- * A pack's dock, the same way: a link to /<id>, a panel holding /<id>/dock with script. The page
+ * A pack's dock: a link to /<id>, a panel holding /<id>/dock with script. The page
  * script finds it by `data-dock` (src/ui/app.js.ts); its count is a live region of its own. With a
  * key (`data-dock-key`), that letter opens and closes it from any page.
  */
@@ -73,12 +62,12 @@ function packDock(d: DockView): Html {
   return html`<div class="tdock" id="${id}" data-dock="/${d.id}/dock" data-dock-title="${d.label}"${d.key ? html` data-dock-key="${d.key}"` : ""}><div class="tdock-panel" id="${id}-panel" hidden></div><a class="tdock-btn" id="${id}-btn" href="/${d.id}" aria-controls="${id}-panel" aria-expanded="false"${d.key ? html` title="${d.label} (${d.key})"` : ""}><span data-live id="${id}-n">${d.label}${d.count ? html`<b class="${d.hot ? "hot" : ""}"${d.title ? html` title="${d.title}"` : ""}>${d.hot ? "@ " : ""}${d.count}</b>` : ""}</span></a></div>`;
 }
 
-/** A pack's dock page's header, drawn by core: its title, bigger, its full page, and minimise. Bino draws its own. */
+/** A pack's dock page's header, drawn by core: its title, bigger, its full page, and minimise. */
 const dockBar = (title: string, full: string) =>
   html`<header class="dock-h"><h1 title="${title}">${title}</h1><button type="button" class="dock-i ghost" data-dock-wide title="Bigger or smaller" aria-label="Bigger or smaller">⤢</button><a class="dock-i" href="${full}" target="_top" title="Open as a page" aria-label="Open as a page">↗</a><button type="button" class="dock-i ghost" data-dock-close title="Minimise (Esc)" aria-label="Minimise">–</button></header>`;
 
-/** A page shown inside a dock (Bino's, a pack's): no top bar or footer, the same style and script. With `full`, core's header over a scrolling body. */
-export function dockShell(opts: { title: string; body: Html | string; head?: Html | string; /** Stylesheets beside the core's (the packs'). */ styles?: string[]; /** Scripts after the core's (the packs'). */ scripts?: string[]; /** A pack's: its full page, for the header core draws (Bino draws its own). */ full?: string; /** Look as it is now, where the pane may just have changed it (Bino's setting card, #185): its page takes it on (src/ui/app.js.ts). */ look?: Frame["look"] }): Html {
+/** A page shown inside a pack's dock: no top bar or footer, the same style and script. With `full`, core's header over a scrolling body. */
+export function dockShell(opts: { title: string; body: Html | string; head?: Html | string; /** Stylesheets beside the core's (the packs'). */ styles?: string[]; /** Scripts after the core's (the packs'). */ scripts?: string[]; /** A pack's: its full page, for the header core draws. */ full?: string; /** Look as it is now: its page takes it on (src/ui/app.js.ts). */ look?: Frame["look"] }): Html {
   const l = opts.look;
   const look = l ? JSON.stringify({ theme: l.theme ?? "", accent: l.accent ?? "", font: l.font ?? "", size: l.textSize ?? "", lh: l.lineHeight ?? "", motion: l.motion ?? "" }) : undefined;
   return html`<!doctype html>
@@ -102,11 +91,10 @@ ${opts.full ? html`${dockBar(opts.title, opts.full)}<div class="dock-b">${opts.b
 
 const within = (href: string, path: string) => path === href || (href !== "/" && path.startsWith(`${href.replace(/\/new$/, "")}/`)) || (href !== "/" && path === href.replace(/\/new$/, ""));
 
-/** The docks at the bottom right: Bino, then the packs'; none on its own pages. */
+/** The docks at the bottom right: the packs'; none on its own pages. */
 function docksOf(frame: Frame, current: string): Html | "" {
-  const bino = frame.bino && !within("/bino", current);
   const packs = (frame.docks ?? []).filter((d) => !within(`/${d.id}`, current));
-  return bino || packs.length ? html`<div class="docks">${bino ? binoDock(frame.look?.binoIcon ? "" : (frame.face?.({ place: "dock" }) ?? "")) : ""}${packs.map(packDock)}</div>` : "";
+  return packs.length ? html`<div class="docks">${packs.map(packDock)}</div>` : "";
 }
 
 const hm = (at: number, tz = currentTz()) => dtf("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(at);
@@ -176,20 +164,13 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
   return tabs.length < 2 ? [] : tabs;
 }
 
-/** `gap`: Bino's button sits in the middle of the bar (style.ts moves it there), so the tabs leave it room. */
-function tabBar(nav: NavItem[], here: NavItem | undefined, gap = false): Html | "" {
+function tabBar(nav: NavItem[], here: NavItem | undefined): Html | "" {
   const tabs = tabsOf(nav);
   if (!tabs.length) return "";
   const inMore = !!here && !tabs.includes(here);
   const tab = (p: NavItem) =>
     html`<a href="${p.href}"${p === here ? html` aria-current="page"` : ""}><span class="tab-ico">${icon(p.icon ?? "home")}${p.count ? html`<b class="${p.hot ? "hot" : ""}">${p.count > 99 ? "99+" : p.count}</b>` : ""}</span><span class="tab-lbl">${p.short ?? p.title}</span></a>`;
-  // The middle of the bar, More counted; with an odd count the extra one goes left of the gap.
-  const mid = Math.ceil((tabs.length + 1) / 2);
-  const items = tabs.map(tab);
-  if (gap) items.splice(mid, 0, html`<span class="tab-gap" aria-hidden="true"></span>`);
-  // The two sides share the bar evenly around the gap (style.ts: gap-21, gap-22, gap-32), so the gap is the middle.
-  const cls = gap ? `tabbar gap-${mid}${tabs.length + 1 - mid}` : "tabbar";
-  return html`<nav class="${cls}" aria-label="Tabs"><div data-live id="tabs">${items}</div><button type="button" id="tab-more" class="${inMore ? "on" : ""}" aria-controls="side-sheet" aria-expanded="false"><span class="tab-ico">${icon("menu")}</span><span class="tab-lbl">More</span></button></nav>`;
+  return html`<nav class="tabbar" aria-label="Tabs"><div data-live id="tabs">${tabs.map(tab)}</div><button type="button" id="tab-more" class="${inMore ? "on" : ""}" aria-controls="side-sheet" aria-expanded="false"><span class="tab-ico">${icon("menu")}</span><span class="tab-lbl">More</span></button></nav>`;
 }
 
 export function shell(opts: { title: string; frame: Frame; current?: string; body: Html | string; head?: Html | string; read?: boolean }): Html {
@@ -272,7 +253,7 @@ ${frame.session ? html`<p><span>Dovre · ${frame.session.name}</span><span>A thr
 </footer>
 </div>
 </div>
-${tabBar(frame.nav, here, !!frame.bino && !within("/bino", current))}
+${tabBar(frame.nav, here)}
 ${docksOf(frame, current)}
 </body>
 </html>`;

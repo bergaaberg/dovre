@@ -24,8 +24,10 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * The contract's version, "major.minor" (#360): a breaking change bumps major (older packs are off
  * until updated), an additive one (a hook, slot, field or markup contract) bumps minor. A pack
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
+ * 2.14 retired Bino: `acts`, `about` and the `bino.face` slot are still typed, so a pack that has
+ * them loads, but nothing calls them; `bino` now feeds agents' `dovre_map`.
  */
-export const PACK_API = "2.13";
+export const PACK_API = "2.14";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
@@ -161,8 +163,8 @@ export type PackManifest = {
    */
   rings?: RingDecl[];
   /**
-   * What its pages show never reaches Bino: asked from one, Bino hears only the pack's name (chats,
-   * mail, query results). Its `about` isn't asked.
+   * What its pages show never reaches a model: agents' `dovre_map` hears only the pack's name (chats,
+   * mail, query results).
    */
   private?: boolean;
   /**
@@ -290,7 +292,7 @@ export type PackNeed = {
   label?: string;
   /**
    * The one person it's for, by the email they sign in with (API 2.7): only they are told of it
-   * (what needs me, its ring, what Bino hears of it). Without it, the need is everyone's on the
+   * (what needs me, its ring, what agents hear of it). Without it, the need is everyone's on the
    * cockpit. Where nobody is signed in (local), a need that names someone is left out, and so is
    * one whose `person` isn't text: it's never widened to everyone. A pack that sets it declares
    * `api: "2.7"`, or an older core would show the need to all.
@@ -497,8 +499,7 @@ export type SlotMap = {
   /** Today's header quick-capture control, below the lede (API 2.12). The first pack that answers fills it. */
   "today.capture": { arg: Record<string, never>; out: Html | "" };
   /**
-   * The Bino button at the bottom right (`dock`) and beside Bino's header (`mini`): what it looks
-   * like instead of the word (a face, at work while Bino answers). The first pack that answers.
+   * @deprecated Retired with Bino (API 2.14): never filled. Kept so packs that answer it still load.
    */
   "bino.face": { arg: { place: "dock" | "mini"; thinking?: boolean }; out: Html | "" };
   /**
@@ -544,7 +545,7 @@ export type PackContext = {
   rex?(machine: string | undefined, request: RexCall): Promise<{ machine: string; reply: RexReply }>;
   /**
    * Whether something works here, and why not when it doesn't: the one answer for what's local
-   * only or needs my OK (#484). `ask` (the bar), `ring`, `acts` (Bino's cards), `tools` (agent
+   * only or needs my OK (#484). `ask` (the bar), `ring`, `acts` (retired), `tools` (agent
    * turns' tools), `checkouts`, `programs` (`run`, `onPath`, `dir`), and `text`, `agent`, `mcp`
    * (what `ai()`, `agent.can()` and `mcp.can()` say, without their limits). The `why` is a line for me.
    */
@@ -628,7 +629,7 @@ export type PackContext = {
   ask(q: { from: string; message: string; schema: unknown }): Promise<Answer>;
   /** One of its questions is waiting in the bar now. */
   asking(): boolean;
-  /** How things are across the shown packs now (their `pulse`), and whether Bino is answering. */
+  /** How things are across the shown packs now (their `pulse`). */
   pulse(): Pulse;
   /** The forge, to read: who I am there and in whose repos, and what it answers packs. Undefined before the first gather. */
   forge(): PackForge | undefined;
@@ -689,7 +690,7 @@ export type PackContext = {
 export type ListState = "doing" | "next" | "waiting" | "done";
 /** An item on My list (#393). `parent`: the initiative it's a step of; `due`: YYYY-MM-DD. */
 export type ListItem = { id: number; parent: number | null; title: string; notes: string; state: ListState; due: string | null; doneAt: number | null };
-/** My list (the todo pack), as Bino, search and New work read and add to it (#393). */
+/** My list (the todo pack, or Tasks), as search and New work read and add to it (#393). */
 export type ListShare = {
   /** Every item, in the list's order. */
   items(): Promise<ListItem[]>;
@@ -784,7 +785,7 @@ export type PackForge = {
 export type PackNote = { kind: string; title: string; body?: string; href: string; tag: string };
 
 /**
- * A pack's button beside Bino's at the bottom right of every page but its own (Teams: the chats).
+ * A pack's button at the bottom right of every page but its own (Teams: the chats).
  * Without script it's a link to /<id>; with it, it opens a panel holding the pack's /<id>/dock page
  * in a frame (drawn with `ctx.dockPage`), which keeps its place while I move between pages. `count`
  * is how many have something new; `hot` when one of them is for me (a mention).
@@ -798,7 +799,9 @@ export type ActField = { name: string; about: string; required?: boolean; /** Lo
 export type ActDone = { ok: true; /** "Sent to Kari Nordmann". */ done: string; href?: string } | { ok: false; error: string };
 
 /**
- * Something Bino may propose that this pack carries out (Teams: a message to someone). Bino acts on
+ * @deprecated Retired with Bino (API 2.14): nothing proposes acts any more. Kept so packs that have them still load.
+ *
+ * Something Bino could propose that this pack carries out (Teams: a message to someone). Bino acts on
  * nothing: it writes a block of kind `<pack id>.<kind>` with these fields, the core checks them
  * (unknown ones dropped, each cut to its max, a missing required one drops the block), and I see a
  * card I can change before I press it. Local only (hosted, Bino proposes nothing).
@@ -836,19 +839,17 @@ export type ActKind = {
 export type LookupField = { name: string; about: string; required?: boolean; /** Longest it may be (default 200, 1000 at most). */ max?: number };
 
 /**
- * Something Bino may read from this app when the user's question needs it ("what's ENG-12 about?"):
- * read-only, run as soon as Bino asks, no card. Bino writes a block of kind `<pack id>.<kind>`; the
- * core checks its fields as for an act, runs it (8 s at most), and hands Bino the text for that
- * conversation only: it's never stored with the conversation nor fed to Bino's memory, and the log
- * keeps the kind and the fields' names, never what came back. The user asked, so it may say more
+ * Something an agent may read from this app ("what's ENG-12 about?"): read-only, a tool for the
+ * agent turns Dovre starts and agents with an MCP token (`<id>_<kind>` on /mcp, unless `tools` has
+ * that name). The core checks its fields, runs it (8 s at most) and hands back the text for that
+ * call only; the log keeps the kind and the fields' names, never what came back. It may say more
  * than `bino` does (an issue's description), still through the pack's own filter: nothing that
- * isn't the user's to hand a model (a token, a customer's address). The same lookups are tools for
- * the agent turns Dovre starts (`<id>_<kind>` on /mcp, unless `tools` has that name).
+ * isn't the user's to hand a model (a token, a customer's address).
  */
 export type LookupKind = {
   /** A lowercase word. */
   kind: string;
-  /** For Bino: what it finds and when to use it, a sentence or two. */
+  /** For agents: what it finds and when to use it, a sentence or two. */
   when: string;
   /** Its arguments (none: it needs nothing, "my open issues"). */
   fields: LookupField[];
@@ -864,7 +865,7 @@ export type LookupKind = {
  */
 export type PulseFeed = { working?: number; asking?: number; trouble?: { level: "storm" | "fire"; why: string; href?: string }; /** I'm on duty (an on-call rota). */ onDuty?: boolean };
 /** The packs' pulses summed (PackContext.pulse): counts kept to 0–99, a line per trouble. */
-export type Pulse = { working: number; asking: number; trouble: { level: "storm" | "fire"; why: string; href?: string }[]; /** A pack says I'm on duty. */ onDuty?: boolean; /** Something has me at work: a pack's thing working, or Bino answering. */ busy: boolean };
+export type Pulse = { working: number; asking: number; trouble: { level: "storm" | "fire"; why: string; href?: string }[]; /** A pack says I'm on duty. */ onDuty?: boolean; /** Something has me at work: a pack's thing working. */ busy: boolean };
 
 export type ScheduledEvent = { cron: string; scheduledTime: number };
 /** A Worker's waitUntil, for work that finishes after the handler returns. */
@@ -1017,7 +1018,7 @@ export type Pack = {
    * change, and a script that does isn't served. On `document` it may hear `dovre:swap` (detail:
    * { from, to }, a live region about to be swapped for a fresh one, so it can carry over what it shows).
    * `dovreFiles` holds its `files`' paths (name → path, as `ctx.file` gives) on every page. It may
-   * draw core's Markdown fences and math in place (`pre.code[data-lang]`, `code[data-tex]`, src/ui/markdown.ts: Bino's answers,
+   * draw core's Markdown fences and math in place (`pre.code[data-lang]`, `code[data-tex]`, src/ui/markdown.ts:
    * PR and issue bodies), the source staying as it is where it doesn't.
    */
   script?: string;
@@ -1076,9 +1077,9 @@ export type Pack = {
   /** What happened lately, newest first or not, from memory (like nav): Today's feed, never awaited. */
   feed?(ctx: PackContext): FeedItem[];
   /**
-   * What Bino may know about this app right now: a few plain lines from memory (like feed), never
-   * awaited. Without it, Bino hears what the pack shows on Today (glance, needs, pulse, the last day's
-   * feed), unless the pack is `private`. States and counts ("3 open signals: …", "12 trials, 2 end this week"); never a
+   * What agents may know about this app right now (`dovre_map`; named for the retired assistant): a
+   * few plain lines from memory (like feed), never awaited. Without it, they hear what the pack shows
+   * on Today (glance, needs, pulse, the last day's feed), unless the pack is `private`. States and counts ("3 open signals: …", "12 trials, 2 end this week"); never a
    * customer's words, an address, a token, or anything else that isn't mine to hand a model.
    */
   bino?(ctx: PackContext): string;
@@ -1103,16 +1104,11 @@ export type Pack = {
   brief?(ctx: PackContext): Bit[];
   /** A row on Today's horizon, from memory. */
   lane?(ctx: PackContext): Lane | undefined;
-  /**
-   * What one of its pages is, for Bino when I ask from there: names and states only, like `bino`
-   * (a session's title and status, never what was said). It may read its app first (what the page
-   * would show): Bino waits 2 s at most. Undefined: "a page of <pack name>", with its needs that
-   * point at that page.
-   */
+  /** @deprecated Retired with Bino (API 2.14): never asked. */
   about?(ctx: PackContext, path: string): string | undefined | Promise<string | undefined>;
-  /** What Bino may propose that this pack carries out (see ActKind); local only. */
+  /** @deprecated Retired with Bino (API 2.14): never asked. */
   acts?(ctx: PackContext): ActKind[];
-  /** What Bino may look up in this app when a question needs it (see LookupKind); local and hosted, and agent turns' tools. */
+  /** What agents may look up in this app (see LookupKind): tools on /mcp, local and hosted. */
   lookups?(ctx: PackContext): LookupKind[];
   /**
    * Its panel on Settings, under its name, from memory: what isn't a key in the manifest's `settings`
@@ -1128,7 +1124,7 @@ export type Pack = {
    * pages never frame them.
    */
   frames?(ctx: PackContext): string[];
-  /** Its button beside Bino's (see Dock), from memory; undefined: none right now. Its /<id>/dock pages may be framed by Dovre's own. */
+  /** Its button at the bottom right (see Dock), from memory; undefined: none right now. Its /<id>/dock pages may be framed by Dovre's own. */
   dock?(ctx: PackContext): Dock | undefined;
   /**
    * GET /<id>/callback, answered before the sign-in check: where another site sends me back (an

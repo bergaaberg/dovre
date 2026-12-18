@@ -4,16 +4,14 @@
  *
  * - The hub: open pages' live sockets (GET /live, H5) and event streams (GET /events, the same
  *   "change"/"ping" events as the local server's /events, src/app.ts), and publish (POST /publish),
- *   so packs' publish() and Bino's replies swap pages hosted as they do locally. A page's socket is
+ *   so packs' publish() swaps pages hosted as they do locally. A page's socket is
  *   taken with the hibernation API and its keep-alive answered by the runtime, so an idle open tab
  *   lets the object sleep; a stream keeps it awake, so it's only the fallback. Each listener is
  *   its person's (#539): a person's own gather reaches only their pages, and the instance's only
  *   the pages drawn from it.
- * - Bino: its conversations in this object's SQLite (the last few, as data/bino.json holds them
- *   locally) and its answers, through Cloudflare AI Gateway (src/packs/core/assistant/bino/gateway.ts). A Worker gives
- *   up background work 30 s after it answers; an answer here takes as long as the model does.
- *   What Bino knows comes with each message from the Worker (it has the packs and my list) and
- *   stays in memory for that one answer. Memory is memlet on the shared D1.
+ * - The review check (dovre#299): my review checked by the model (src/ai/gateway.ts) before I
+ *   post it. A Worker gives up background work 30 s after it answers; a check here takes as long
+ *   as the model does.
  *
  * - The bridge (PLAN D24, WP-N10, H7): a WebSocket each machine opens (src/bridge/wire.ts), taken
  *   with the hibernation API so an idle socket costs nothing (keep-alive pings are answered
@@ -35,10 +33,7 @@
  * (src/worker.ts, src/app.ts): it has no route of its own. The instance's worker.ts exports it
  * (`export { DovreHub } from "dovre/hosted/hub.ts"`) and binds it as HUB.
  */
-import { createBino, type ConvStore, type Conv, type Engine, SETUP_PACK } from "../packs/core/assistant/bino/bino.ts";
-import { apiKeyRouteOf, gatewayRouteOf, openRouterRouteOf } from "../packs/core/assistant/bino/gateway.ts";
-import { loadMemory, noMemory } from "../packs/core/assistant/bino/memory.ts";
-import { type LookupsBinding, lookupsVia } from "./lookups.ts";
+import { apiKeyRouteOf, gatewayRouteOf, openRouterRouteOf } from "../ai/gateway.ts";
 import type { D1 } from "../db.ts";
 import { type CheckJob, runCheck } from "../reviews/check.ts";
 import { DAY_MS, frameKind, KEEP_DAYS } from "../sent.ts";
@@ -179,15 +174,13 @@ export type HubEnv = {
   BINO_REFLECT_MODEL?: string;
   /** The bridge's shared key (WP-N10): without one, /bridge is closed. */
   BRIDGE_KEY?: string;
-  /** The Worker's lookups for Bino (src/hosted/lookups.ts): a service binding to itself. */
-  BINO_LOOKUPS?: LookupsBinding;
   [k: string]: unknown;
 };
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-/** Bino / Assistant hosted: through Cloudflare AI Gateway, Direct API Key, or OpenRouter, unless BINO_VIA/ASSISTANT_VIA=off. */
-export function hostedBinoRoute(env: HubEnv, fetchFn?: typeof fetch, log?: (l: string) => void) {
+/** The model reviews ask hosted (ASSISTANT_VIA): Cloudflare AI Gateway, Direct API Key, or OpenRouter; `off` for none. */
+export function hostedModelRoute(env: HubEnv, fetchFn?: typeof fetch, log?: (l: string) => void) {
   const via = (str(env.ASSISTANT_VIA) ?? str(env.BINO_VIA))?.toLowerCase();
   const model = str(env.ASSISTANT_MODEL) ?? str(env.BINO_MODEL);
   const reflectModel = str(env.BINO_REFLECT_MODEL);
@@ -205,54 +198,13 @@ export function hostedBinoRoute(env: HubEnv, fetchFn?: typeof fetch, log?: (l: s
     reflectModel,
     log,
   });
-  if (via === "off") return { ...route, ready: false, ask: undefined, why: "Bino is off (BINO_VIA=off)." };
+  if (via === "off") return { ...route, ready: false, ask: undefined, why: "The model is off (ASSISTANT_VIA=off)." };
   return route;
 }
 
-/** Bino's conversations in the object's SQLite: one row each, rewritten whole on a change (a dozen, and the pinned ones). */
-export function sqlConvStore(sql: HubState["storage"]["sql"]): ConvStore {
-  sql.exec("CREATE TABLE IF NOT EXISTS bino_convs (id TEXT PRIMARY KEY, at INTEGER NOT NULL, conv TEXT NOT NULL)");
-  return {
-    load: () =>
-      sql
-        .exec("SELECT conv FROM bino_convs ORDER BY at DESC")
-        .toArray()
-        .flatMap((r) => {
-          try {
-            return [JSON.parse(String(r.conv)) as Conv];
-          } catch {
-            return [];
-          }
-        }),
-    save(keep) {
-      sql.exec("DELETE FROM bino_convs");
-      for (const c of keep) sql.exec("INSERT INTO bino_convs (id, at, conv) VALUES (?, ?, ?)", c.id, c.at, JSON.stringify(c));
-    },
-  };
-}
-
-/** The Bino calls the Worker makes, by name. */
-export type BinoOp =
-  | { op: "list" }
-  | { op: "get"; id: string }
-  | { op: "start"; text: string; todo?: number; view?: string; app?: string; context: string; setup?: { pack: string; title: string }; carry?: { title: string }; /** The Worker's verified viewer (#544): the answer's lookups run as them. */ who?: string }
-  | { op: "say"; id: string; text: string; view?: string; context: string; brief?: string; who?: string }
-  | { op: "stop"; id: string }
-  | { op: "retry"; id: string; context: string; brief?: string; who?: string }
-  | { op: "rename"; id: string; title: string }
-  | { op: "pin"; id: string; on: boolean }
-  | { op: "remove"; id: string }
-  | { op: "added"; id: string; index: number; todo: number }
-  | { op: "setAct"; id: string; index: number; n: number; /** null clears a key (JSON drops undefined). */ patch: { error?: string | null; done?: { at: number; text: string; href?: string } | null; was?: string | null } };
-
-/** Whom an answer is for, as the Worker said (an email, lowercased), or nothing. */
-const whoOf = (v: unknown): { who?: string } => {
-  const w = typeof v === "string" ? v.trim().toLowerCase() : "";
-  return w && w.length <= 254 ? { who: w } : {};
-};
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v ?? null), { status, headers: { "content-type": "application/json" } });
 const enc = new TextEncoder();
-/** An answer in flight keeps the object awake: an alarm a minute, while one is. */
+/** A check in flight keeps the object awake: an alarm a minute, while one is. */
 const AWAKE_MS = 60_000;
 /**
  * Changes go out to pages at most one per this many ms for each audience (everyone, the instance's
@@ -269,7 +221,6 @@ export class DovreHub {
   private sentAt = new Map<string, number>();
   /** CHANGE_GAP_MS; a test about something else sets 0 to see each change on its own. */
   changeGap = CHANGE_GAP_MS;
-  private bino?: Promise<Engine>;
   private state: HubState;
   private env: HubEnv;
   /** For tests: the gateway's fetch. */
@@ -346,7 +297,6 @@ export class DovreHub {
       return json({ ok: true });
     }
     if (req.method === "GET" && path === "/rung") return json(this.rung());
-    if (req.method === "POST" && path === "/bino") return json(await this.binoOp((await req.json()) as BinoOp));
     if (req.method === "POST" && path === "/review/check") {
       const b = (await req.json().catch(() => ({}))) as { job?: CheckJob; topic?: unknown };
       const j = b.job;
@@ -363,7 +313,7 @@ export class DovreHub {
   }
 
   /**
-   * Everything this object keeps, table by table (GET /export): Bino's conversations and the Mac's
+   * Everything this object keeps, table by table (GET /export): the Mac's
    * metadata. For a cockpit's export (hosted Dovre's control plane asks through its tenant script).
    * Cloudflare's own tables (`_cf_…`) and SQLite's are left out.
    */
@@ -378,10 +328,9 @@ export class DovreHub {
     return { tables };
   }
 
-  /** Keeps the object from being put away while Bino is answering. */
+  /** Keeps the object from being put away while a review check runs. */
   async alarm(): Promise<void> {
-    const b = this.bino && (await this.bino);
-    if (this.checking || b?.list().some((c) => c.thinking)) await this.state.storage.setAlarm(Date.now() + AWAKE_MS);
+    if (this.checking) await this.state.storage.setAlarm(Date.now() + AWAKE_MS);
   }
 
   /** Checks of my review running here (dovre#299): the object stays awake for them. */
@@ -391,7 +340,7 @@ export class DovreHub {
 
   /** The agent's check of my review: answered here, kept on the review in D1, and its page told. */
   private async reviewCheck(job: CheckJob, topic: string): Promise<boolean> {
-    const route = hostedBinoRoute(this.env, this.fetchFn, (l) => console.log(l));
+    const route = hostedModelRoute(this.env, this.fetchFn, (l) => console.log(l));
     if (!this.env.DB || !route.ready || !route.ask) return false;
     this.checking++;
     this.lastCheck = runCheck(this.env.DB, route.ask, job, () => this.publish([topic])).finally(() => {
@@ -605,78 +554,6 @@ export class DovreHub {
     // Node (tests) shouldn't wait on it; workerd has no unref.
     (t as { unref?: () => void }).unref?.();
     return new Response(readable, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform" } });
-  }
-
-  private engine(): Promise<Engine> {
-    this.bino ??= (async () => {
-      const route = hostedBinoRoute(this.env, this.fetchFn, (l) => console.log(l));
-      const memory = this.env.DB ? await loadMemory(this.env.DB) : noMemory("No database.");
-      return createBino({
-        route,
-        memory,
-        store: sqlConvStore(this.state.storage.sql),
-        acts: false,
-        ...(this.env.BINO_LOOKUPS ? { lookups: lookupsVia(this.env.BINO_LOOKUPS) } : {}),
-        // Hosted, the Worker always sends what Bino knows with the message.
-        context: async (_c, given) => given ?? "",
-        onChange: (c) => this.publish([`bino:${c.id}`, "bino"]),
-        onDraft: (c) => this.publish([`bino-draft:${c.id}`]),
-        log: (l) => console.log(l),
-      });
-    })();
-    return this.bino;
-  }
-
-  private async awake(b: Engine) {
-    if (!b.list().some((c) => c.thinking)) return;
-    const at = await this.state.storage.getAlarm?.();
-    if (!at) await this.state.storage.setAlarm(Date.now() + AWAKE_MS);
-  }
-
-  private async binoOp(o: BinoOp): Promise<unknown> {
-    const b = await this.engine();
-    switch (o.op) {
-      case "list":
-        return b.list();
-      case "get":
-        return b.get(o.id) ?? null;
-      case "start": {
-        const setup = o.setup && typeof o.setup.pack === "string" && SETUP_PACK.test(o.setup.pack) ? { pack: o.setup.pack, title: String(o.setup.title ?? "").slice(0, 200) } : undefined;
-        const carry = o.carry && typeof o.carry === "object" ? { title: String(o.carry.title ?? "").slice(0, 200) } : undefined;
-        const c = b.start(String(o.text ?? ""), { todo: o.todo, view: o.view, app: o.app, context: String(o.context ?? ""), ...(setup ? { setup } : {}), ...(carry ? { carry } : {}), ...whoOf(o.who) });
-        await this.awake(b);
-        return c;
-      }
-      case "say": {
-        const ok = b.say(o.id, String(o.text ?? ""), { view: o.view, context: String(o.context ?? ""), ...(typeof o.brief === "string" ? { brief: o.brief } : {}), ...whoOf(o.who) });
-        await this.awake(b);
-        return ok;
-      }
-      case "stop":
-        return b.stop(String(o.id ?? ""));
-      case "retry": {
-        const ok = b.retry(String(o.id ?? ""), { context: String(o.context ?? ""), ...(typeof o.brief === "string" ? { brief: o.brief } : {}), ...whoOf(o.who) });
-        await this.awake(b);
-        return ok;
-      }
-      case "rename":
-        return b.rename(String(o.id ?? ""), String(o.title ?? ""));
-      case "pin":
-        return b.pin(String(o.id ?? ""), o.on === true);
-      case "remove":
-        return b.remove(String(o.id ?? ""));
-      case "added":
-        return b.added(o.id, o.index, o.todo);
-      case "setAct": {
-        // What a card's press said: how it went (a line and a path in this app), and what a setting was before.
-        const p = o.patch ?? {};
-        const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
-        const href = str(p.done?.href, 300);
-        const done = p.done && typeof p.done === "object" && Number.isFinite(p.done.at) ? { at: Number(p.done.at), text: str(p.done.text, 400) ?? "", ...(href?.startsWith("/") && !href.startsWith("//") ? { href } : {}) } : undefined;
-        return b.setAct(o.id, o.index, o.n, { ...("error" in p ? { error: str(p.error, 400) } : {}), ...("done" in p ? { done } : {}), ...("was" in p ? { was: str(p.was, 200) } : {}) });
-      }
-    }
-    return null;
   }
 
   // ── The machines' bridge (src/bridge/wire.ts) ──
@@ -997,10 +874,5 @@ export class DovreHub {
       this.waiting.delete(id);
       clearTimeout(t);
     }
-  }
-
-  /** For tests: resolves when Bino has nothing in flight. */
-  async idle(): Promise<void> {
-    if (this.bino) await (await this.bino).idle();
   }
 }

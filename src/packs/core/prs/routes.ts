@@ -55,7 +55,7 @@ export type PrRoutesDeps = {
   login?: () => Promise<string>;
   /** The agent's unposted review draft of this PR, and the commit it read. */
   agentDraft?: (repo: string, n: number) => Promise<{ sha: string; draft: ReviewDraft } | undefined>;
-  /** A model to check my review with before I post it (Bino's route), while it's ready. */
+  /** A model to check my review with before I post it (ASSISTANT_VIA's route), while it's ready. */
   checker?: () => { model: string; /** Runs the job apart from this request; publishes `topic` when its cards are in. Rejects only when it couldn't start. */ start(job: CheckJob, topic: string): Promise<void> } | undefined;
   stale?: () => void;
 };
@@ -278,7 +278,7 @@ export function createPrRoutes(deps: PrRoutesDeps): Hono<AppEnv> {
       const fail = (message: string) => (setFlash(x.flashKey, { ok: false, message }), c.redirect(back, 303));
       if (x.review && x.review.sha !== x.v.headSha) return fail(`Your review is on ${x.review.sha.slice(0, 7)}: move it to ${x.v.headSha.slice(0, 7)} before an agent ${mode === "review" ? "reviews the PR" : "checks it"}.`);
       const ck = deps.checker?.();
-      if (!ck) return fail(`There's no agent to ${mode === "review" ? "review" : "check"} with: Bino isn't set up here.`);
+      if (!ck) return fail(`There's no agent to ${mode === "review" ? "review" : "check"} with: no review model is set up here (ASSISTANT_VIA).`);
       // From the Files tab there's no summary field: keep the one I have.
       if (typeof form.summary === "string") await saveSummary(db, x.who, x.key, x.v.headSha, form.summary);
       else if (!x.review) await saveSummary(db, x.who, x.key, x.v.headSha, "");

@@ -6,7 +6,7 @@
  *
  * Hidden packs (Settings → Layout) are skipped for every hook: callers pass `shown()` packs.
  */
-import { aboutFrom, actsFrom, bannersFrom, BEFORE_PAGE_MS, beforePages, binoFrom, briefingFrom, docksFrom, feedFrom, fillOf, findsFrom, framesFrom, linkedFrom, LOOKUP_MS, lookupsFrom, navFrom, needsFrom, orientFrom, pagesFrom, pulseFrom, refsFrom, settingsFrom, sharedFrom, statsFrom, TODAY_MS, todayCards } from "./registry.ts";
+import { bannersFrom, BEFORE_PAGE_MS, beforePages, contextFrom, briefingFrom, docksFrom, feedFrom, fillOf, findsFrom, framesFrom, linkedFrom, LOOKUP_MS, lookupsFrom, navFrom, needsFrom, orientFrom, pagesFrom, pulseFrom, refsFrom, settingsFrom, sharedFrom, statsFrom, TODAY_MS, todayCards } from "./registry.ts";
 import type { Pack, PackContext } from "./types.ts";
 
 /**
@@ -48,10 +48,8 @@ export const HOOKS: Hook[] = [
   { name: "pages", label: "search", where: "Search", call: "memory", from: (on, ctxOf, log) => pagesFrom(on, ctxOf, log) },
   { name: "refs", label: "links", where: "Links", call: "memory", from: (on, ctxOf, log) => refsFrom(on, ctxOf, log) },
   { name: "linked", label: "links", where: "Links", call: "memory", from: (on, ctxOf, log) => linkedFrom(on, ctxOf, log) },
-  { name: "bino", label: "Bino", where: "Bino", call: "memory", from: (on, ctxOf, log) => binoFrom(on, ctxOf, log) },
-  { name: "about", label: "Bino", where: "Bino", call: { ms: 2000 }, from: (on, ctxOf, log) => Promise.all(aboutFrom(on, ctxOf, log).map((a) => a.about?.("/"))) },
+  { name: "bino", label: "agents' map", where: "Outside callers", call: "memory", from: (on, ctxOf, log) => contextFrom(on, ctxOf, log) },
   { name: "slots", label: "core pages", where: "Core pages", call: "memory", from: (on, ctxOf, log) => fillOf(() => on, ctxOf, log)("pr.lead", { repo: "acme/app", number: 1, branch: "b", title: "t", url: "https://example.dev/1" }) },
-  { name: "acts", label: "Bino's proposals", where: "Bino", call: "memory", only: "local", from: (on, ctxOf, log) => actsFrom(on, ctxOf, log) },
   { name: "settings", label: "Settings", where: "Settings", call: "memory", from: (on, ctxOf, log) => settingsFrom(on, ctxOf, log) },
   { name: "needs", label: "needs", where: "Attention", call: "memory", from: (on, ctxOf, log) => needsFrom(on, ctxOf, [], log) },
   { name: "banner", label: "bar", where: "Attention", call: "memory", from: (on, ctxOf, log) => bannersFrom(on, ctxOf, "/", log) },
@@ -64,6 +62,9 @@ export const HOOKS: Hook[] = [
   { name: "scheduled", label: "cron", where: "Outside callers", call: "special", only: "hosted" },
   { name: "email", label: "mail", where: "Outside callers", call: "special", only: "hosted" },
   { name: "forge", label: "forge", where: "Forge", call: "special" },
+  // Retired with Bino (API 2.14): still typed, so packs that have them load, but never called.
+  { name: "about", where: "Retired", call: "special" },
+  { name: "acts", where: "Retired", call: "special" },
   // Not listed on the Packs page.
   { name: "manifest", where: "Declared", call: "special" },
   { name: "writes", where: "Declared", call: "special" },
@@ -79,7 +80,7 @@ export const HOOKS: Hook[] = [
   // A flag, read on each of its pages' responses (COEP; src/app.ts).
   { name: "isolated", where: "Own pages", call: "special" },
   { name: "stats", where: "Stats", call: "memory", from: (on, ctxOf, log) => statsFrom(on, ctxOf, 4, log) },
-  { name: "lookups", where: "Bino", call: { ms: LOOKUP_MS }, from: (on, ctxOf, log) => lookupsFrom(on, ctxOf, log) },
+  { name: "lookups", where: "Outside callers", call: { ms: LOOKUP_MS }, from: (on, ctxOf, log) => lookupsFrom(on, ctxOf, log) },
   { name: "frames", where: "Framing", call: "memory", from: (on, ctxOf, log) => on.flatMap((c) => framesFrom(on, ctxOf, `/${c.manifest.id}`, log)) },
   { name: "setup", where: "Setup", call: "special" },
   { name: "available", where: "Lifecycle", call: "special" },

@@ -13,7 +13,7 @@ const demoOptions = /<a href="https:\/\/dovre\.dev\/pricing\/">Try Dovre Cloud<\
 
 test("demo: every hosted page draws over the made-up data, with the bar saying so, and isn't indexed", async () => {
   const w = createDemoWorker();
-  for (const path of ["/", "/prs", "/deploys", "/agents", "/agents/s/d0e0a001-0000-4000-8000-000000000002", "/packs", "/settings", "/stats", "/todo", "/bino"]) {
+  for (const path of ["/", "/prs", "/deploys", "/agents", "/agents/s/d0e0a001-0000-4000-8000-000000000002", "/packs", "/settings", "/stats", "/todo"]) {
     const res = await w.fetch(at(path));
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get("x-robots-tag"), "noindex", path);
@@ -85,7 +85,7 @@ test("demo: a refused button explains itself inside the demo's page, with the wa
     ["/todo/add", /Your list is saved/],
     ["/settings/layout/reset", /Settings are saved/],
     ["/settings/notify/test", /Settings are saved/],
-    ["/agents/s/d0e0a001-0000-4000-8000-000000000002/reply", /ask Bino instead/],
+    ["/agents/s/d0e0a001-0000-4000-8000-000000000002/reply", /These agents are made up/],
     ["/somewhere/else", /buttons that would change something stop here/],
   ] as const) {
     const res = await post(path, "https://demo.dovre.dev/deploys?x=1");
@@ -140,9 +140,6 @@ test("demo: every link across demo pages stays inside demo or goes to dovre.dev,
     "/agents/s/d0e0a001-0000-4000-8000-000000000002",
     "/search?q=catalog",
     "/elsewhere/northwind/catalog/pull/88",
-    "/bino",
-    "/bino/c/d0e0b001-0000-4000-8000-000000000001",
-    "/bino/dock",
   ];
   for (const path of pages) {
     const res = await w.fetch(at(path));
@@ -160,12 +157,10 @@ test("demo: every link across demo pages stays inside demo or goes to dovre.dev,
         `Page ${path} has external link that leaves demo: "${href}" (expected relative /... or https://dovre.dev/...)`,
       );
     }
-    if (path !== "/bino/dock") {
-      assert.ok(
-        hrefMatches.some((m) => m[1] === "https://dovre.dev/"),
-        `Page ${path} should have a link back to https://dovre.dev/`,
-      );
-    }
+    assert.ok(
+      hrefMatches.some((m) => m[1] === "https://dovre.dev/"),
+      `Page ${path} should have a link back to https://dovre.dev/`,
+    );
   }
 });
 
@@ -221,75 +216,22 @@ test("demo: this week's merged PR stays in this week, even just after midnight o
   }
 });
 
-test("demo: phone-width bottom tab bar shows with Bino in the middle, and the More sheet works", async () => {
+test("demo: phone-width bottom tab bar shows, with no Bino in it, and the More sheet works", async () => {
   const w = createDemoWorker();
   for (const path of ["/", "/prs", "/deploys", "/agents"]) {
     const res = await w.fetch(at(path));
     assert.equal(res.status, 200, path);
     const html = await res.text();
-    assert.match(html, /class="tabbar gap-32"/, `${path} has tabbar gap-32`);
-    assert.match(html, /<span class="tab-gap" aria-hidden="true"><\/span>/, `${path} has middle gap for Bino`);
-    assert.match(html, /id="bdock-btn"/, `${path} has the Bino dock button`);
+    assert.match(html, /<nav class="tabbar"/, `${path} has the tab bar`);
+    assert.doesNotMatch(html, /tab-gap|bdock-btn/, `${path} has no Bino in it`);
     assert.match(html, /id="tab-more"[^>]*aria-controls="side-sheet"/, `${path} has More button pointing to side sheet`);
     assert.match(html, /id="side-sheet"/, `${path} has More sheet`);
   }
 });
 
-const ask = (w: ReturnType<typeof createDemoWorker>, path: string, text: string, extra: Record<string, string> = {}) =>
-  w.fetch(at(path, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ text, ...extra }).toString() }));
-
-test("demo: /bino and /bino/dock render, and asking Bino answers in the same response from its script", async () => {
+test("demo: Bino is gone", async () => {
   const w = createDemoWorker();
-  const binoHtml = await (await w.fetch(at("/bino"))).text();
-  assert.match(binoHtml, /What&#39;s red this morning\?/);
-  assert.match(binoHtml, /Summarise my PRs/);
-  assert.match(binoHtml, /The demo remembers nothing\./);
-  const dockHtml = await (await w.fetch(at("/bino/dock"))).text();
-  assert.match(dockHtml, /What&#39;s red/);
-
-  const red = await ask(w, "/bino/new", "what's red?");
-  assert.equal(red.status, 200, "the answer, not a redirect: the next request may land on another isolate");
-  assert.equal(red.headers.get("x-robots-tag"), "noindex");
-  const redPage = await red.text();
-  assert.match(redPage, /what&#39;s red\?/);
-  assert.match(redPage, /northwind\/catalog/);
-  assert.match(redPage, /feat\/image-cache/);
-
-  assert.match(await (await ask(w, "/bino/new", "what should I do first?")).text(), /Review open PRs/);
-  assert.match(await (await ask(w, "/bino/new", "tell me about quantum computing")).text(), /In the demo I only know a few things/);
-
-  // A follow-up in a seeded conversation answers there.
-  const say = await ask(w, "/bino/c/d0e0b001-0000-4000-8000-000000000001/say", "summarise my PRs");
-  assert.equal(say.status, 200);
-  const sayPage = await say.text();
-  assert.match(sayPage, /What&#39;s red this morning\?/, "the seeded conversation");
-  assert.match(sayPage, /summarise my PRs/);
-  assert.match(sayPage, /412/);
-
-  // From the dock: the dock's conversation page.
-  const dock = await ask(w, "/bino/new", "what's red?", { dock: "1" });
-  assert.equal(dock.status, 200);
-  assert.match(await dock.text(), /northwind\/catalog/);
-
-  assertInert("bino new message hostile", await (await ask(w, "/bino/new", H)).text());
-});
-
-test("demo: Bino keeps nothing between requests, so nobody sees another visitor's question", async () => {
-  const w = createDemoWorker();
-  const mine = await (await ask(w, "/bino/new", "a secret only A typed")).text();
-  const id = /\/bino\/c\/([0-9a-f-]{36})\/say/.exec(mine)?.[1];
-  assert.ok(id, "the answer page has its say form");
-  assert.doesNotMatch(await (await w.fetch(at("/bino"))).text(), /a secret only A typed/, "the list has only the seeded ones");
-  assert.equal((await w.fetch(at(`/bino/c/${id}`))).status, 404);
-  // A follow-up in your own conversation starts afresh with your question, answered.
-  const next = await ask(w, `/bino/c/${id}/say`, "what's red?");
-  assert.equal(next.status, 200);
-  const nextPage = await next.text();
-  assert.match(nextPage, /northwind\/catalog/);
-  assert.doesNotMatch(nextPage, /a secret only A typed/);
-  // What's asked is cut to 500 characters.
-  const long = await (await ask(w, "/bino/new", "x".repeat(2000))).text();
-  assert.ok(long.includes("x".repeat(500)) && !long.includes("x".repeat(501)));
+  assert.equal((await w.fetch(at("/bino"))).status, 404);
 });
 
 test("real instances: brand logo still links to /", async () => {
@@ -371,7 +313,7 @@ test("demo: createDemoWorker accepts custom fixtures, packs, allowWrite, and lay
   }
 });
 
-test("demo: a pack fed made-up data gets its settings, refreshes before the page, and adds Bino answers", async () => {
+test("demo: a pack fed made-up data gets its settings, and refreshes before the page", async () => {
   let refreshed = 0;
   let seen = "";
   const ticker: Pack = {
@@ -394,16 +336,13 @@ test("demo: a pack fed made-up data gets its settings, refreshes before the page
   const off = await (await createDemoWorker({ packs: [ticker] }).fetch(at("/packs"))).text();
   assert.match(off, /TICKER_KEY isn&#39;t set|TICKER_KEY isn't set/);
 
-  const w = createDemoWorker({ packs: [ticker], settings: { TICKER_KEY: "demo" }, answers: [{ match: /ticks?/, answer: () => `Ticked ${refreshed} times.` }] });
+  const w = createDemoWorker({ packs: [ticker], settings: { TICKER_KEY: "demo" } });
   const today = await (await w.fetch(at("/"))).text();
   assert.equal(seen, "demo");
   assert.equal(refreshed, 1);
   assert.match(today, /Ticks/);
   await w.fetch(at("/prs"));
   assert.equal(refreshed, 1, "not again until it's due");
-  const said = await (await w.fetch(at("/bino/new", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "text=how+many+ticks%3F" }))).text();
-  assert.match(said, /Ticked 1 times\./);
-  assert.match(await (await w.fetch(at("/bino/new", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "text=what%27s+red%3F" }))).text(), /northwind\/catalog/, "built-in answers still work");
 });
 
 test("demo: the External link page names another app's host when the path starts with it", async () => {
@@ -413,10 +352,3 @@ test("demo: the External link page names another app's host when the path starts
   assertInert("elsewhere host", await (await w.fetch(at(`/elsewhere/x.example/${encodeURIComponent(H)}`))).text());
 });
 
-test("demo: with the assistant pack switched off, Bino's button and menu item go too (#271)", async () => {
-  const on = await (await createDemoWorker().fetch(at("/"))).text();
-  assert.match(on, /id="bdock"/);
-  const off = await (await createDemoWorker({ layout: { packsOff: ["assistant"] } }).fetch(at("/"))).text();
-  assert.doesNotMatch(off, /id="bdock"/);
-  assert.doesNotMatch(off, /href="\/bino"/);
-});

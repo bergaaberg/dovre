@@ -7,7 +7,7 @@
 import type { D1 } from "./db.ts";
 import type { Snapshot } from "./gather.ts";
 import { type Need, needsOf } from "./home/needs.ts";
-import { binoFrom, needsFrom, orientFrom, sharedFrom } from "./packs/registry.ts";
+import { contextFrom, needsFrom, orientFrom, sharedFrom } from "./packs/registry.ts";
 import type { ListItem, Pack, PackContext, PackTool } from "./packs/types.ts";
 
 export type CoreOrientRun = {
@@ -130,9 +130,9 @@ async function buildMap(deps: CoreOrientDeps): Promise<string> {
     sections.push(`## Active forge repos\n${active.slice(0, 60).map((r) => `- ${r}`).join("\n")}`);
   }
 
-  const bino = binoFrom(publicPacks, deps.ctxOf, packLog);
-  if (bino.length) {
-    sections.push(`## Connected systems\n${bino.map((b) => `- **${b.name}**: ${b.text.replace(/\n+/g, " | ")}`).join("\n")}`);
+  const said = contextFrom(publicPacks, deps.ctxOf, packLog);
+  if (said.length) {
+    sections.push(`## Connected systems\n${said.map((b) => `- **${b.name}**: ${b.text.replace(/\n+/g, " | ")}`).join("\n")}`);
   }
 
   return sections.length ? sections.join("\n\n") : "No repos, checkouts, or connected systems are visible yet.";

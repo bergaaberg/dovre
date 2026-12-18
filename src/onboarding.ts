@@ -1,7 +1,7 @@
 /**
  * What the climb (#417, src/pages/welcome.ts) was told: the role, where code lives, the two
  * answers, the packs picked, whether it's done, and the steps done of each pack's own setup (#418). Kept in the settings table under "onboarding",
- * the same hosted and here, so Bino and "Suggest packs again" can read it back. Read strictly: an
+ * the same hosted and here, so "Suggest packs again" can read it back. Read strictly: an
  * old or edited row can't set anything this file doesn't know.
  */
 import { sharedRead } from "./shared-read.ts";

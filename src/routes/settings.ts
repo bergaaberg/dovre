@@ -20,7 +20,7 @@ import { aiAskOf, grantOf } from "../packs/ai.ts";
 import { aiPanel, manifestPanel, manifestSettings, packsPage, settingState } from "../pages/packs.ts";
 import { wholeIn } from "../packs/env.ts";
 import { sentPanels, type SentView } from "../pages/sent.ts";
-import { agentToolsPanel, type AgentToolsView, appPanel, carryPanel, type AreaId, AREAS, changeLabel, codeHostPanel, changeTo, edgePath, isArea, longTurnPanel, mcpTokensPanel, notifyPanels, type PackSettings, packsList, sessionSettings, type SettingRow, settingRows, settingsArea, settingsHome, type SettingsNotes, setupLines, setupPanel, workPanel } from "../pages/settings.ts";
+import { agentToolsPanel, type AgentToolsView, appPanel, type AreaId, AREAS, changeLabel, codeHostPanel, changeTo, edgePath, isArea, longTurnPanel, mcpTokensPanel, notifyPanels, type PackSettings, packsList, sessionSettings, type SettingRow, settingRows, settingsArea, settingsHome, type SettingsNotes, setupLines, setupPanel, workPanel } from "../pages/settings.ts";
 import { speedPanels } from "../pages/speed.ts";
 import { statOffers } from "../pages/stats.ts";
 import { writesPanel } from "../pages/writes.ts";
@@ -34,9 +34,8 @@ import { type Html, Notice, Panel } from "../ui/kit.ts";
 import { currentViewer } from "../viewer.ts";
 import { writeKinds } from "../writes.ts";
 import type { Context } from "hono";
-import { addPack, hostedAdds } from "./carry.ts";
+import { addPack, hostedAdds } from "./addpack.ts";
 import type { AppScope } from "./scope.ts";
-import { type Arrangement, arrangementFields, holds, type Placement, placementOf, withPlacement } from "../arrange.ts";
 
 /** What changing one setting by itself came to (#185): what it was and is, or why not (`ask`: it loosens a guard, so it's asked again). */
 export type Changed = { ok: true; label: string; was: string; now: string; /** "Theme: As the system → Ember (warm dark)". */ text: string; href: string } | { ok: false; why: string; href?: string; ask?: boolean };
@@ -45,18 +44,12 @@ export type SettingsApi = {
   rows(): Promise<SettingRow[]>;
   /** `from`: the request it was pressed in (its cookies and origin go with the post). `by`: who proposed it, for the log. `twice`: asked again already. */
   change(from: Request, id: string, to: string, by: string, o?: { twice?: boolean; env?: unknown; ctx?: unknown }): Promise<Changed>;
-  /** Today's cards, the phone's tabs and Stats' panels as Settings → Layout shows them now (#94). */
-  arrangement(): Promise<Arrangement>;
-  /** `to` put in place through /settings/layout: its whole form, the rest as it is (#94). `was`: the same parts as they were, for Undo. */
-  arrange(from: Request, to: Placement, by: string, o?: { env?: unknown; ctx?: unknown }): Promise<Arranged>;
 };
-/** What putting an arrangement in place came to (#94). */
-export type Arranged = { ok: true; was: Placement; href: string } | { ok: false; why: string; href?: string };
 const apis = new WeakMap<App, SettingsApi>();
-/** A built app's settings, for what proposes a change (Bino's card) and for tests. */
+/** A built app's settings, for tests. */
 export const settingsOf = (app: App) => apis.get(app);
 
-export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publicOrigin" | "refreshes" | "env" | "deps" | "hosted" | "packs" | "ctxOf" | "packLog" | "shown" | "layout" | "onboarding" | "noForge" | "page" | "noStore" | "setupOf" | "setupLeft" | "speed" | "ghe" | "forge" | "clicks" | "aiStore" | "aiAsk" | "keyPrefs" | "openUrl" | "held" | "hidden" | "packIds" | "envSeen" | "bindingsSeen" | "packCards" | "packRings" | "packStats" | "runPackRefresh" | "instanceRepo" | "opening" | "releases" | "packsGet"> & { /** Bino answers here: About offers "Set up with Bino" (#94). */ binoOn?: () => boolean }) {
+export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publicOrigin" | "refreshes" | "env" | "deps" | "hosted" | "packs" | "ctxOf" | "packLog" | "shown" | "layout" | "onboarding" | "noForge" | "page" | "noStore" | "setupOf" | "setupLeft" | "speed" | "ghe" | "forge" | "clicks" | "aiStore" | "aiAsk" | "keyPrefs" | "openUrl" | "held" | "hidden" | "packIds" | "envSeen" | "bindingsSeen" | "packCards" | "packRings" | "packStats" | "runPackRefresh" | "instanceRepo" | "opening" | "releases" | "packsGet">) {
   const { packThemes, publicOrigin, refreshes, env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, page, noStore, setupOf, setupLeft, speed, ghe, forge, clicks, aiStore, aiAsk, keyPrefs, openUrl, held, hidden, packIds, envSeen, bindingsSeen, packCards, packRings, packStats, runPackRefresh, instanceRepo, opening, releases, packsGet } = s;
   // ── Settings: what's here, the panes (src/config.ts), notifications ──
   let saved = false;
@@ -425,7 +418,7 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
       case "sent":
         return sentPanels(await sentNow());
       case "about":
-        return html`${appPanel(deps.info, !!deps.restart, frame.tz)}${s.binoOn?.() ? carryPanel() : ""}${setupPanel((await deps.setup?.()) ?? setupNow(frame.operator))}`;
+        return html`${appPanel(deps.info, !!deps.restart, frame.tz)}${setupPanel((await deps.setup?.()) ?? setupNow(frame.operator))}`;
     }
   };
   /** Settings → Packs → one pack: its own panel (and ingest tokens), its manifest's settings, and where else it has some. */
@@ -665,22 +658,6 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
     if (!mark.logged) await logAction(env.DB, { kind: "settings.change", target: id, detail: `${changeLabel(row.change, row.change.value)} → ${changeLabel(after.change, v)} · proposed by ${by}`.slice(0, 300), ok: true }).catch(() => {});
     return { ok: true, label: row.label, was: row.change.value, now: v, text, href: row.href };
   };
-  /**
-   * Today, arranged (#94): Layout's whole form as it is now, with the cards, tabs and stats `to`
-   * names put in, through /settings/layout like the page's own save. The feed's sources, the packs
-   * on, the range and links go back as they are.
-   */
-  const arrange: SettingsApi["arrange"] = async (from, to, by, o = {}) => {
-    const href = "/settings/layout";
-    if (!settingsAreas().includes("layout")) return { ok: false, why: "Layout isn't changed here." };
-    const v = await layoutView((await page()).frame);
-    const was = placementOf(v, to);
-    const { res } = await send(from, href, layoutForm({}, arrangementFields(withPlacement(v, to))), by, o);
-    if (res.status < 300 || res.status >= 400 || !holds(await api.arrangement(), to)) return { ok: false, why: "Layout didn't take it.", href };
-    const parts = [to.cards ? "Today's cards" : "", to.tabs ? "the phone's tabs" : "", to.stats ? "Stats' panels" : ""].filter(Boolean).join(", ");
-    await logAction(env.DB, { kind: "settings.change", target: "layout.arrange", detail: `${parts} arranged · proposed by ${by}`.slice(0, 300), ok: true }).catch(() => {});
-    return { ok: true, was, href };
-  };
   // Only the areas this instance has, as Settings' own search shows them.
   const api: SettingsApi = {
     rows: async () => {
@@ -688,11 +665,6 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
       return (await rowsNow((await page()).frame)).filter((r) => areas.includes(r.area));
     },
     change,
-    arrangement: async () => {
-      const v = await layoutView((await page()).frame);
-      return { pages: v.pages, tabs: v.tabs, cards: v.cards, stats: v.stats };
-    },
-    arrange,
   };
   apis.set(app, api);
   return { keep, settleSettings, settingsAreas, restarting: () => restarting, settings: api };

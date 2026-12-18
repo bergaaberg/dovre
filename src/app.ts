@@ -38,14 +38,9 @@ import { searchList, searchPage } from "./pages/search.ts";
 import { createBugRoutes } from "./pages/bug.ts";
 import { HOME_SOURCE as PACKS_HOME } from "./packs/releases.ts";
 import { type Asks, createAsks } from "./relay/asks.ts";
-import { type Bino, createBino } from "./packs/core/assistant/bino/bino.ts";
-import type { Lookups } from "./packs/core/assistant/bino/lookups.ts";
-import { contextOf } from "./packs/core/assistant/bino/context.ts";
+import type { Lookups } from "./packs/lookups.ts";
 import { investigateOf, investigatePage } from "./pages/investigate.ts";
-import type { BinoMemory } from "./packs/core/assistant/bino/memory.ts";
-import type { Route } from "./packs/core/assistant/bino/route.ts";
-import { hostAssistant } from "./packs/core/assistant/bino/host.ts";
-import { findSettings, SETTINGS_LOOKUP } from "./packs/core/assistant/bino/settings.ts";
+import type { Route } from "./ai/route.ts";
 import type { Kept } from "./kept.ts";
 import { AREAS, type AgentToolsView, type SetupLine } from "./pages/settings.ts";
 import { type SentView } from "./pages/sent.ts";
@@ -79,15 +74,10 @@ import { createCodeRoutes } from "./pages/code.ts";
 import { currentViewer, viewingAs } from "./viewer.ts";
 import { forgeSinceRows, mergeSinceRows, visitsStore } from "./home/since.ts";
 import { keyPrefsStore } from "./keys.ts";
-import { carryApi } from "./routes/carry.ts";
 import { welcomeRoutes } from "./routes/welcome.ts";
 import { relayRoutes } from "./routes/relay.ts";
 import { type SettingsApi, settingsRoutes } from "./routes/settings.ts";
 
-/** Each pane's pages: 404 while it's switched off. */
-const PANE_PATHS: [PaneId, RegExp][] = [
-  ["bino", /^\/bino(\/|$)/],
-];
 
 /** Core pages only some forges serve (src/forge/types.ts): not here at all when this one can't. */
 const FORGE_PATHS: [ForgeCan, RegExp][] = [
@@ -105,13 +95,12 @@ function pendingPage(path: string, frame: Frame): string {
 /** Nothing gathered yet: what the frame is drawn from on the "Gathering" page. */
 const EMPTY = { deploys: { ok: false }, prs: { ok: false } } as unknown as Snapshot;
 
-function navOf(s: Snapshot, opts: { hosted?: boolean; bino?: boolean; /** Some pack here draws on /stats. */ stats?: boolean; /** This instance lists packs (on or off). */ packs?: boolean } = {}): NavItem[] {
+function navOf(s: Snapshot, opts: { hosted?: boolean; /** Some pack here draws on /stats. */ stats?: boolean; /** This instance lists packs (on or off). */ packs?: boolean } = {}): NavItem[] {
   // The rail (src/html.ts): groups in order; "You" sits at the foot; secondary tools tuck under More.
   const items: (NavItem | false)[] = [
     { href: "/", title: "Today", icon: "home" },
     !!opts.stats && { href: "/stats", title: "Stats", icon: "chart", place: "more", order: 10 },
     !opts.hosted && { href: "/code", title: "Code", icon: "code", group: "Code", order: 40 },
-    !!opts.bino && { href: "/bino", title: "Bino", icon: "chat", group: "Agents", order: 20 },
     !!opts.packs && { href: "/packs", title: "Packs", icon: "layers", group: "You" },
     { href: "/settings", title: "Settings", icon: "gear", group: "You" },
     { href: "/bug", title: "Report a bug", icon: "alert", group: "You" },
@@ -120,7 +109,7 @@ function navOf(s: Snapshot, opts: { hosted?: boolean; bino?: boolean; /** Some p
 }
 
 /** A built app's packs, for the composition roots (their refresh schedule, cron, email). */
-const appPacks = new WeakMap<App, { on: Pack[]; off: Off[]; ctxOf: (c: Pack) => PackContext; /** Where the composition root's refresher and cron say how each run went. */ refreshes: Refreshes; /** Hidden in Settings → Layout: its refresh doesn't run. */ hidden: (id: string) => boolean; /** What the shown packs say needs me now (src/packs/registry.ts needsFrom). */ needs: () => Need[]; /** Their ring kinds that start off (RingDecl.off). */ startsOff: ReadonlySet<string>; /** The PR links their pages show, for the gather (linkedFrom). */ linked: () => string[]; /** What Bino may look up (hosted: the DO asks through src/hosted/lookups.ts). */ lookups: Lookups; /** Whether a page answers here (its pack is on and shown). */ pageOn: (href: string) => boolean; /** Hosted (#428): once the start read the keys, their packs on or off as they came back. */ keysRead: () => Promise<void>; /** After a pack's refresh failed: its keys read again, at most every 10 minutes. */ keysAgain: (p: Pack) => void; /** The packs' one refresher: the roots' schedule calls its `due()`. */ refresh: ReturnType<typeof refresher>; /** Local: the runner says a turn changed; a pack's turn that ended is told to its refresh (#479). */ agentChanged: (r: Run) => void }>();
+const appPacks = new WeakMap<App, { on: Pack[]; off: Off[]; ctxOf: (c: Pack) => PackContext; /** Where the composition root's refresher and cron say how each run went. */ refreshes: Refreshes; /** Hidden in Settings → Layout: its refresh doesn't run. */ hidden: (id: string) => boolean; /** What the shown packs say needs me now (src/packs/registry.ts needsFrom). */ needs: () => Need[]; /** Their ring kinds that start off (RingDecl.off). */ startsOff: ReadonlySet<string>; /** The PR links their pages show, for the gather (linkedFrom). */ linked: () => string[]; /** What agents may look up (src/mcp.ts; hosted, src/hosted/lookups.ts). */ lookups: Lookups; /** Whether a page answers here (its pack is on and shown). */ pageOn: (href: string) => boolean; /** Hosted (#428): once the start read the keys, their packs on or off as they came back. */ keysRead: () => Promise<void>; /** After a pack's refresh failed: its keys read again, at most every 10 minutes. */ keysAgain: (p: Pack) => void; /** The packs' one refresher: the roots' schedule calls its `due()`. */ refresh: ReturnType<typeof refresher>; /** Local: the runner says a turn changed; a pack's turn that ended is told to its refresh (#479). */ agentChanged: (r: Run) => void }>();
 export { PACK_ROUTE_MS };
 export const packsOf = (app: App) => appPacks.get(app);
 
@@ -130,7 +119,7 @@ export function sessionPath(path: string, owned: string[]): boolean {
   return owned.some((p) => path === `/${p}` || path.startsWith(`/${p}/`));
 }
 
-export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the briefing and glance on Today in the demo. */ compactToday?: boolean; /** Show continuous integration status on Today. */ showTodayCi?: boolean; /** Show only PRs, actions and feed entries that need attention on Today. */ todayAttentionOnly?: boolean; /** Cards to put ahead of the counters and chart, in order. */ todayLeadCards?: readonly string[]; /** Local: where slow requests and page loads are written (data/perf.log). */ perfLog?: (line: string) => void; /** Page speed's counts (src/speed.ts); default: this app's own. */ speed?: Speed; ghe: Ghe; rex?: PackContext["rex"]; /** Settings → Layout's store (default: kept in D1); the demo's is fixed. */ layout?: LayoutStore; /** The forge (src/forge/): what it can't do is hidden. Default: GitHub through `ghe`. */ forge?: Pick<Forge, "id" | "name" | "can"> & Partial<Pick<Forge, "host" | "work" | "merged" | "repos" | "untriaged" | "shipped" | "file" | "everyRepo" | "pr" | "dir" | "propose">>; /** Local: this machine's user, for the greeting without a forge (#421). */ localName?: string; /** Local: keeps a pack's picture for the starting page (PackContext.startPicture). */ startPicture?: (svg: string) => void; /** Local: the model packs may ask once I allow them (#466: AI_VIA); none, and `ctx.complete` says so. */ ai?: AiRoute; /** What packs' MCP calls run through (#488): Claude Code here. Tests give a made-up one. */ mcp?: McpRun; /** What packs' agent turns run on (#467); default: the runner's. Tests give a made-up one. */ agents?: AgentHost; runner?: Runner; /** Local: the open terminals' MCP tokens (#172), beside the runner's turns; in a pack session, its own (#371). */ mcpTurns?: (token: string) => { id: string; repo: string; cwd: string } | undefined; /** Local: Settings → Pack tools for agents (#172). */ agentTools?: { view(): Omit<AgentToolsView, "said">; register(h: ToolsHarness): { ok: true } | { ok: false; why: string } }; /** Local mode: opens a checked web address in the system's default browser (src/open-link.ts). */ openUrl?: (href: string) => void; hub?: Hub; notify?: { policy(): Policy; setPolicy(p: Policy): Promise<void>; log(): Rung[]; test(): void; /** Rings these now (a pack's `ctx.ring`, checked). */ ring?(notes: Note[]): void; /** Hosted (#551): the policy as saved and what rang lately, read again before Settings uses them. */ fresh?(): Promise<void> }; info?: { version: string; startedAt: number }; restart?: () => void; /** Kept GHE answers (data/catalog.json). */ kept?: Kept; /** Load what pages need shortly after starting. */ prewarm?: boolean; /** Where the agents' skills are installed (default: the home folder); for tests. */ skillsHome?: string; /** Questions MCP servers put to me through the relay (launcher/relay.go). */ asks?: Asks; /** Bino, the assistant: its model route and memory (src/packs/core/assistant/bino/); hosted, the Durable Object's (src/hosted/client.ts). */ bino?: { route: Route; memory: BinoMemory; file?: string; log?: (line: string) => void } | { remote: Bino }; /** Hosted: a page's event stream comes from the Durable Object (src/hosted/hub.ts). */ events?: (/** The login the page's snapshot was gathered as (its u-as). */ as?: string) => Promise<Response>; /** Hosted with a hub: pages listen on its /live socket (H5), /events only if that never opens. */ live?: boolean; /** Hosted (#544): the person asking sees the instance's snapshot for want of a forge token of their own; `connect`: where they sign in for one. */ guest?: () => { connect?: string } | undefined; /** Hosted (#544): the asking person's own GitHub calls, where their snapshot is their own; Settings → GitHub calls shows those. */ ownCalls?: () => Calls | undefined; /** Hosted mode (IS_HOSTED=1): checks Cloudflare Access on every request. Hosted without it, nobody gets in. */ access?: AccessVerifier; /** Which panes run (src/config.ts): `false` is off, gone from the menu, search, Today and its routes. */ panes?: PanesOn; /** What the climb was told (src/onboarding.ts); default: kept in D1. */ onboarding?: OnboardingStore; /** Hosted: the paired machines, for the climb's "Bring your laptop?". */ machines?: () => Promise<{ name?: string; online: boolean }[]>; /** For Settings: each pane's state, and what Settings keeps. */ config?: { panes: Record<PaneId, PaneState>; stored: Config; codeHostRestart?: "automatic" | "manual" }; /** Hosted: what the instance has and lacks, for Settings' Setup panel (src/hosted/setup.ts). */ setup?: () => SetupLine[] | Promise<SetupLine[]>; /** Settings → What Dovre sends (#145): the record of calls home, hosted the hub's, on a machine its bridge's file. */ sent?: () => Promise<SentView>; /** A pack session (#353, src/run.ts): only this pack's pages, sign-in, assets and the event stream; no cockpit. */ session?: { pack: string; /** The one checkout under CODE_DIR its packs see (#368). */ checkout?: string }; /** The packs that run here and those that don't, with why (src/packs/, PLAN D23). */ packs?: { on: Pack[]; off: Off[]; env: Record<string, string | undefined>; bindings?: Record<string, unknown>; /** How long Today waits for a pack's cards (default 250 ms). */ budgetMs?: number; /** How long a pack's page may take before it shows as broken (default 30 s). */ routeMs?: number; /** Dovre's own packs (src/packs/core/), labelled so on the Packs page. */ core?: string[]; /** Local `.dev.vars` path for saving pack settings from `/packs`. */ varsFile?: string; /** Secret settings read from a store (#416; hosted #428). */ keys?: Keys; /** Local: packs copied from dovre-packs, and Update (src/packs/copies.ts). */ copies?: Copies } }): App {
+export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the briefing and glance on Today in the demo. */ compactToday?: boolean; /** Show continuous integration status on Today. */ showTodayCi?: boolean; /** Show only PRs, actions and feed entries that need attention on Today. */ todayAttentionOnly?: boolean; /** Cards to put ahead of the counters and chart, in order. */ todayLeadCards?: readonly string[]; /** Local: where slow requests and page loads are written (data/perf.log). */ perfLog?: (line: string) => void; /** Page speed's counts (src/speed.ts); default: this app's own. */ speed?: Speed; ghe: Ghe; rex?: PackContext["rex"]; /** Settings → Layout's store (default: kept in D1); the demo's is fixed. */ layout?: LayoutStore; /** The forge (src/forge/): what it can't do is hidden. Default: GitHub through `ghe`. */ forge?: Pick<Forge, "id" | "name" | "can"> & Partial<Pick<Forge, "host" | "work" | "merged" | "repos" | "untriaged" | "shipped" | "file" | "everyRepo" | "pr" | "dir" | "propose">>; /** Local: this machine's user, for the greeting without a forge (#421). */ localName?: string; /** Local: keeps a pack's picture for the starting page (PackContext.startPicture). */ startPicture?: (svg: string) => void; /** Local: the model packs may ask once I allow them (#466: AI_VIA); none, and `ctx.complete` says so. */ ai?: AiRoute; /** What packs' MCP calls run through (#488): Claude Code here. Tests give a made-up one. */ mcp?: McpRun; /** What packs' agent turns run on (#467); default: the runner's. Tests give a made-up one. */ agents?: AgentHost; runner?: Runner; /** Local: the open terminals' MCP tokens (#172), beside the runner's turns; in a pack session, its own (#371). */ mcpTurns?: (token: string) => { id: string; repo: string; cwd: string } | undefined; /** Local: Settings → Pack tools for agents (#172). */ agentTools?: { view(): Omit<AgentToolsView, "said">; register(h: ToolsHarness): { ok: true } | { ok: false; why: string } }; /** Local mode: opens a checked web address in the system's default browser (src/open-link.ts). */ openUrl?: (href: string) => void; hub?: Hub; notify?: { policy(): Policy; setPolicy(p: Policy): Promise<void>; log(): Rung[]; test(): void; /** Rings these now (a pack's `ctx.ring`, checked). */ ring?(notes: Note[]): void; /** Hosted (#551): the policy as saved and what rang lately, read again before Settings uses them. */ fresh?(): Promise<void> }; info?: { version: string; startedAt: number }; restart?: () => void; /** Kept GHE answers (data/catalog.json). */ kept?: Kept; /** Load what pages need shortly after starting. */ prewarm?: boolean; /** Where the agents' skills are installed (default: the home folder); for tests. */ skillsHome?: string; /** Questions MCP servers put to me through the relay (launcher/relay.go). */ asks?: Asks; /** Hosted: a page's event stream comes from the Durable Object (src/hosted/hub.ts). */ events?: (/** The login the page's snapshot was gathered as (its u-as). */ as?: string) => Promise<Response>; /** Hosted with a hub: pages listen on its /live socket (H5), /events only if that never opens. */ live?: boolean; /** Hosted (#544): the person asking sees the instance's snapshot for want of a forge token of their own; `connect`: where they sign in for one. */ guest?: () => { connect?: string } | undefined; /** Hosted (#544): the asking person's own GitHub calls, where their snapshot is their own; Settings → GitHub calls shows those. */ ownCalls?: () => Calls | undefined; /** Hosted mode (IS_HOSTED=1): checks Cloudflare Access on every request. Hosted without it, nobody gets in. */ access?: AccessVerifier; /** Which panes run (src/config.ts): `false` is off, gone from the menu, search, Today and its routes. */ panes?: PanesOn; /** What the climb was told (src/onboarding.ts); default: kept in D1. */ onboarding?: OnboardingStore; /** Hosted: the paired machines, for the climb's "Bring your laptop?". */ machines?: () => Promise<{ name?: string; online: boolean }[]>; /** For Settings: each pane's state, and what Settings keeps. */ config?: { panes: Record<PaneId, PaneState>; stored: Config; codeHostRestart?: "automatic" | "manual" }; /** Hosted: what the instance has and lacks, for Settings' Setup panel (src/hosted/setup.ts). */ setup?: () => SetupLine[] | Promise<SetupLine[]>; /** Settings → What Dovre sends (#145): the record of calls home, hosted the hub's, on a machine its bridge's file. */ sent?: () => Promise<SentView>; /** A pack session (#353, src/run.ts): only this pack's pages, sign-in, assets and the event stream; no cockpit. */ session?: { pack: string; /** The one checkout under CODE_DIR its packs see (#368). */ checkout?: string }; /** The packs that run here and those that don't, with why (src/packs/, PLAN D23). */ packs?: { on: Pack[]; off: Off[]; env: Record<string, string | undefined>; bindings?: Record<string, unknown>; /** How long Today waits for a pack's cards (default 250 ms). */ budgetMs?: number; /** How long a pack's page may take before it shows as broken (default 30 s). */ routeMs?: number; /** Dovre's own packs (src/packs/core/), labelled so on the Packs page. */ core?: string[]; /** Local `.dev.vars` path for saving pack settings from `/packs`. */ varsFile?: string; /** Secret settings read from a store (#416; hosted #428). */ keys?: Keys; /** Local: packs copied from dovre-packs, and Update (src/packs/copies.ts). */ copies?: Copies } }): App {
   setWhen({ tz: env.TZ_NAME, lang: env.GREETING });
   const app: App = new Hono<AppEnv>();
   // The request each page is drawn for, without passing it down (the packs' bars are told the path).
@@ -182,40 +171,10 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
       } catch {}
     });
   const asks = deps.asks ?? createAsks();
-  // Bino: what it's told comes from what's gathered, my list and what each pack says it may know, never more (src/packs/core/assistant/bino/context.ts).
-  // Hosted, GitHub's snapshot stays out: the apps' packs say what matters there.
   const hosted = env.IS_HOSTED === "1";
-  const binoContext = async () =>
-    contextOf({
-      todos: await sharedList()?.items(),
-      s: hosted ? undefined : gatherer.peek(),
-      org: hosted ? undefined : env.GHE_ORG,
-      about: env.ABOUT_ME,
-      apps: packBino(),
-    });
-  // Bino comes with core's assistant pack, which mounts its pages: with that pack off (PACK_ASSISTANT=off) or absent, there's no Bino.
-  const assistant = deps.packs?.core?.includes("assistant") ? deps.packs.on.find((c) => c.manifest.id === "assistant") : undefined;
-  const binoDeps = assistant ? deps.bino : undefined;
-  const engine =
-    binoDeps && !("remote" in binoDeps)
-      ? createBino({
-          route: binoDeps.route,
-          memory: binoDeps.memory,
-          file: binoDeps.file,
-          log: binoDeps.log,
-          context: async (_c, given) => given ?? binoContext(),
-          onChange: (c) => deps.hub?.publish([`bino:${c.id}`, "bino"]),
-          onDraft: (c) => deps.hub?.publish([`bino-draft:${c.id}`]),
-          kinds: () => packActs(),
-          lookups: { specs: () => lookups.specs(), run: (l) => lookups.run(l) },
-        })
-      : undefined;
-  const bino: Bino | undefined = binoDeps && "remote" in binoDeps ? binoDeps.remote : engine;
   /** What this instance's forge can do beyond the gather (GitHub: everything). */
   const forge = deps.forge ?? githubForge(ghe);
   const can = (what: ForgeCan) => !noForge() && forgeCan(forge, what);
-  /** A pane switched off on Settings (src/config.ts), or one the forge can't serve. */
-  const off = (id: PaneId) => deps.panes?.[id] === false;
   /** Some pack shown here draws on /stats: without one, Stats is gone from the menu and search, and 404s. */
   const statsOn = () => shown().some((p) => p.stats);
   /** A core path the forge can't serve (FORGE_PATHS): it 404s, and menus and search leave it out. */
@@ -235,10 +194,10 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
   // ── Packs (src/packs/mount.ts, PLAN D23): each pack's ctx and core's call of every hook, made here; their routes mount below, after every core route ──
   const {
     packs, ctxOf, packLog, shown, hidden, held, pageOn, shared, sharedList, shipsWasm, styles: packStyles, scripts: packScripts, packThemes,
-    packNav, packFeed, packBino, packApps, packAppRows, packSince, packFrames, packIsolated, fill, packWhere, packWhat, packActs, packLookups, runLookup, packPages, packFinds, packRefs,
+    packNav, packFeed, packAppRows, packSince, packFrames, packIsolated, fill, packWhere, packWhat, packLookups, runLookup, packPages, packFinds, packRefs,
     packCards, packRings, startsOff, packNeeds, packStats, packLinked, refreshes, runPackRefresh, agentChanged, keysRead, keysAgain, packIds, packsGet, instanceRepo, opening, releases,
     setupOf, setupLeft, aiStore, aiAsk, envSeen, bindingsSeen, mountCallbacks, mountAssets, mountRoutes,
-  } = mountPacks(app, { env, deps, hosted, ghe, forge, asks, layout, onboarding, noForge, publicOrigin, page: (o) => page(o), thinking: () => !!engine?.list().some((x) => x.thinking), settle: (id) => settleSettings(id), pending: (err) => err instanceof Pending, bugHref });
+  } = mountPacks(app, { env, deps, hosted, ghe, forge, asks, layout, onboarding, noForge, publicOrigin, page: (o) => page(o), settle: (id) => settleSettings(id), pending: (err) => err instanceof Pending, bugHref });
   const scriptSrc = shipsWasm ? ["'self'", "'wasm-unsafe-eval'"] : ["'self'"];
   const appPolicy = (frames: string[] = []) =>
     secureHeaders({
@@ -266,7 +225,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     if (!h) framedHeaders.set(key, (h = appPolicy(frames)));
     return h(c, next);
   };
-  // The docks' pages (Bino's, a pack's) are framed by the app's own pages (src/html.ts), and only by them.
+  // The docks' pages (a pack's) are framed by the app's own pages (src/html.ts), and only by them.
   // COEP too: an isolated pack's page (`isolated`) may open a dock, and frames only pages that send it.
   const dockHeaders = secureHeaders({
     referrerPolicy: "same-origin",
@@ -283,10 +242,10 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
       objectSrc: ["'none'"],
     },
   });
-  /** A dock's page: Bino's, or one under a pack's /<id>/dock when that pack has a dock. */
+  /** A dock's page: one under a pack's /<id>/dock when that pack has a dock. */
   const dockPath = (path: string) => {
     const m = /^\/([a-z][a-z0-9-]*)\/dock(\/|$)/.exec(path);
-    return !!m && (m[1] === "bino" || packs.on.some((x) => x.manifest.id === m[1] && !!x.dock));
+    return !!m && packs.on.some((x) => x.manifest.id === m[1] && !!x.dock);
   };
   app.use((c, next) => (dockPath(c.req.path) ? dockHeaders(c, next) : withPackFrames(c, next)));
   // An isolated pack's own pages (API 2.2): COEP beside the COOP every page has, so they're
@@ -352,9 +311,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
       const sameHost = () => { try { return new URL(origin!).host === new URL(c.req.url).host; } catch { return false; } };
       if (origin && !sameHost() && !isOwnOrigin(c.req.raw, origin, publicOrigin)) return c.text("Cross-origin form.", 403);
     }
-    // A pane that's off isn't here at all.
     const path = c.req.path;
-    if (PANE_PATHS.some(([id, re]) => off(id) && re.test(path))) return c.notFound();
     if (forgeHidden(path)) return c.notFound();
     const rest = async () => {
       // What the packs bring up to date before a page is drawn (hosted agents: what the Mac last said); a moment at most, and a page's event stream needs none.
@@ -415,12 +372,10 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
   const listOf = async (l: ListShare | undefined) => (l ? { items: await l.items().catch(() => []), href: (id: number) => l.href(id) } : undefined);
   /** A PR's or deploy's summary, from the pack that writes them ("ai.summary"): only its own shape is drawn. */
   const summary = (key: string): AiSummary | undefined => fill("ai.summary", { key }).find((x): x is AiSummary => !!x && (x.state === "pending" || (x.state === "ready" && typeof x.text === "string") || (x.state === "failed" && typeof x.error === "string")));
-  /** Dovre's own settings (#185), once their routes are up and Bino's pack is on: Bino looks them up beside the packs' apps. */
-  let ownSettings: SettingsApi | undefined;
-  /** What Bino may look up, here and hosted (the object asks through src/hosted/lookups.ts). */
+  /** What agents may look up, here and hosted (src/mcp.ts, src/hosted/lookups.ts). */
   const lookups: Lookups = {
-    specs: () => [...(ownSettings ? [SETTINGS_LOOKUP] : []), ...packLookups().map(({ run: _r, pack: _p, ...spec }) => spec)],
-    run: (l) => (ownSettings && l.kind === SETTINGS_LOOKUP.kind ? findSettings(ownSettings, l.args) : runLookup(l)),
+    specs: () => packLookups().map(({ run: _r, pack: _p, ...spec }) => spec),
+    run: (l) => runLookup(l),
   };
   appPacks.set(app, { on: packs.on, off: packs.off, ctxOf, refreshes, hidden, needs: packNeeds, startsOff, linked: packLinked, lookups, pageOn: (href) => pageOn(href), keysRead, keysAgain, refresh: runPackRefresh, agentChanged });
   mountAssets();
@@ -430,8 +385,6 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
    * start), a page waits a little, then shows "Gathering…" and swaps itself in when it lands.
    */
   /** Every page's frame: menu, docks, styles, sync state. */
-  /** Bino answers, and its pack is on (a pack switched off on Packs takes Bino with it, #271). */
-  const binoOn = () => !!bino?.route.ready && !!assistant && packs.on.includes(assistant) && !hidden("assistant");
   /** The theme to wear: core's own, or a pack's while that pack is on and shown (else the system's), with its bar colour. */
   const themeNow = (): { theme?: string; bar?: string } => {
     const id = layout.get().theme;
@@ -439,8 +392,8 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     const t = packThemes().find((x) => x.id === id);
     return t ? { theme: t.id, bar: paletteOf(t)["--sky"] } : {};
   };
-  const fullFrame = (s: Snapshot, path = ""): Frame => ({ operator: s.login, look: { ...themeNow(), accent: layout.get().accent, font: layout.get().font, textSize: layout.get().textSize, lineHeight: layout.get().lineHeight, binoIcon: layout.get().binoButton === "icon", motion: layout.get().motion, links: openUrl && layout.get().links === "default" ? "default" : undefined }, styles: packStyles, scripts: packScripts, nav: withTabs([...navOf(s, { hosted: env.IS_HOSTED === "1", bino: binoOn(), stats: statsOn(), packs: packs.on.length + packs.off.length > 0 }), ...packNav()], layout.get().tabs), syncedAt: s.at, syncing: gatherer.gathering() && Date.now() - s.at > 120_000, host: env.GHE_HOST, asks: asks.list(), docks: docksFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), bino: binoOn(), face: (o) => fill("bino.face", o)[0] ?? "", banners: bannersFrom(shown(), ctxOf, path, (id, line) => packLog(id)(line)), tz: env.TZ_NAME ? validZone(env.TZ_NAME) : currentTz(), tzAuto: hosted && !env.TZ_NAME?.trim() ? true : undefined, greeting: greetingLang(env.GREETING), live: deps.live ? "ws" : undefined, goOff: Object.keys(GO_KEYS).filter((k) => !pageOn(GO_KEYS[k]!)) });
-  // A pack session's frame: the pack's own menu entries, nothing of the cockpit's (no Bino, docks, questions or bars).
+  const fullFrame = (s: Snapshot, path = ""): Frame => ({ operator: s.login, look: { ...themeNow(), accent: layout.get().accent, font: layout.get().font, textSize: layout.get().textSize, lineHeight: layout.get().lineHeight, motion: layout.get().motion, links: openUrl && layout.get().links === "default" ? "default" : undefined }, styles: packStyles, scripts: packScripts, nav: withTabs([...navOf(s, { hosted: env.IS_HOSTED === "1", stats: statsOn(), packs: packs.on.length + packs.off.length > 0 }), ...packNav()], layout.get().tabs), syncedAt: s.at, syncing: gatherer.gathering() && Date.now() - s.at > 120_000, host: env.GHE_HOST, asks: asks.list(), docks: docksFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), banners: bannersFrom(shown(), ctxOf, path, (id, line) => packLog(id)(line)), tz: env.TZ_NAME ? validZone(env.TZ_NAME) : currentTz(), tzAuto: hosted && !env.TZ_NAME?.trim() ? true : undefined, greeting: greetingLang(env.GREETING), live: deps.live ? "ws" : undefined, goOff: Object.keys(GO_KEYS).filter((k) => !pageOn(GO_KEYS[k]!)) });
+  // A pack session's frame: the pack's own menu entries, nothing of the cockpit's (no docks, questions or bars).
   // On or off: a pack waiting for its settings is still the session's (#369).
   const sessionManifest = () => (deps.session ? (packs.on.find((x) => x.manifest.id === deps.session!.pack)?.manifest ?? packs.off.find((x) => x.id === deps.session!.pack)?.manifest) : undefined);
   const frameOf = (s: Snapshot, path = ""): Frame => {
@@ -450,7 +403,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     const own = `/settings/packs/${encodeURIComponent(m.id)}`;
     const on = packs.on.find((x) => x.manifest.id === m.id);
     const nav = [...packNav(), ...(manifestSettings(m).length || on?.settings ? [{ href: own, title: "Settings", icon: "gear" as const }] : [])];
-    return { ...f, nav, bino: false, docks: [], asks: [], banners: [], session: { name: m.name, home: on ? (packNav()[0]?.href ?? `/${m.id}`) : own } };
+    return { ...f, nav, docks: [], asks: [], banners: [], session: { name: m.name, home: on ? (packNav()[0]?.href ?? `/${m.id}`) : own } };
   };
 
   const page = async (o: { wait?: boolean; cached?: boolean; /** The page's path: a pack's bar may leave its own page out. */ path?: string } = {}): Promise<{ s: Snapshot; frame: Frame }> => {
@@ -501,7 +454,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     });
     const viewerEmail = currentViewer()?.trim().toLowerCase();
     const todayNeeds = [...(noForge() ? [] : needsOf(s, { deploys: pageOn("/deploys") })), ...packNeeds()].filter((n) => !n.person || (viewerEmail && n.person === viewerEmail));
-    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups, { bino: binoOn() }), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], capture: fill("today.capture", {})[0], needs: todayNeeds, ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), yourApps: packAppRows(), since: await sinceOf(s), ...(noForge() ? { noForge: true, name: signedInName() } : {}) }));
+    return c.html(homePage(frame, s, summary, { compact: deps.compactToday, showCi: deps.showTodayCi, leadCards: deps.todayLeadCards, attentionOnly: deps.todayAttentionOnly, setup: setupStrip(setups), cards: layout.get().cards, packs: packToday, apps: briefingFrom(shown(), ctxOf, (id, line) => packLog(id)(line)), own: packs.core, on: pageOn, feed: { events: packFeed(deps.todayAttentionOnly), only: env.IS_HOSTED === "1", attentionOnly: deps.todayAttentionOnly }, topics: shown().map((c) => c.manifest.id), hero: fill("today.hero", {})[0], capture: fill("today.capture", {})[0], needs: todayNeeds, ghe: env.GHE_HOST, forge, rules: packRefs(), agent: agentOf, actions, guest: deps.guest?.(), yourApps: packAppRows(), since: await sinceOf(s), ...(noForge() ? { noForge: true, name: signedInName() } : {}) }));
   });
   /** Everything Dovre did for me, newest first (the card on Today shows the newest few). */
   app.get("/actions", async (c) => {
@@ -576,7 +529,7 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
   app.get("/search", async (c) => {
     const { s, frame } = await page();
     const raw = (c.req.query("q") ?? "").slice(0, 200);
-    const pages = pagesOf({ bino: binoOn(), stats: statsOn() }).concat(packs.on.length + packs.off.length ? [{ title: "Packs", href: "/packs", icon: "▦", about: "This instance's apps: on or off here and why, refreshes, settings", also: ["apps", "plugins", "modules", "manifest"] }] : [], packPages(), settingsAreas().map((id) => { const a = AREAS.find((x) => x.id === id)!; return { title: `Settings: ${a.title}`, href: `/settings/${id}`, icon: "⚙", about: a.about, also: ["settings", ...a.also] }; }));
+    const pages = pagesOf({ stats: statsOn() }).concat(packs.on.length + packs.off.length ? [{ title: "Packs", href: "/packs", icon: "▦", about: "This instance's apps: on or off here and why, refreshes, settings", also: ["apps", "plugins", "modules", "manifest"] }] : [], packPages(), settingsAreas().map((id) => { const a = AREAS.find((x) => x.id === id)!; return { title: `Settings: ${a.title}`, href: `/settings/${id}`, icon: "⚙", about: a.about, also: ["settings", ...a.also] }; }));
     // GHE's own search too: on the page, and in the palette once typing pauses (remote=1). At most 3.5 s.
     const parsed = parseQuery(raw, c.req.query("only"));
     const remote = (c.req.query("frag") !== "1" || c.req.query("remote") === "1") && can("search") && (!parsed.only || parsed.only === "issues") ? await Promise.race([gheSearch(parsed.q).catch(() => []), new Promise<[]>((res) => setTimeout(() => res([]), 3500))]) : [];
@@ -604,14 +557,14 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     }
     return c.body(null, 204);
   });
-  /** Investigate (#214): what a pack handed on, to send to Bino or a new agent session. */
+  /** Investigate (#214): what a pack handed on, to send to a new agent session. */
   app.get("/investigate", async (c) => {
     const { frame } = await page();
     const v = investigateOf({ prompt: c.req.query("prompt"), repo: c.req.query("repo"), from: c.req.query("from") });
-    return c.html(investigatePage(frame, v, { bino: binoOn(), agent: shared("agent") }));
+    return c.html(investigatePage(frame, v, { agent: shared("agent") }));
   });
-  const { keep, settleSettings, settingsAreas, restarting, settings } = settingsRoutes(app, { binoOn, packThemes, publicOrigin, refreshes, env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, noForge, page, noStore, setupOf, setupLeft, speed, ghe, forge, clicks, aiStore, aiAsk, keyPrefs, openUrl, held, hidden, packIds, envSeen, bindingsSeen, packCards, packRings, packStats, runPackRefresh, instanceRepo, opening, releases, packsGet });
-  const { setUp, setup: packSetups } = welcomeRoutes(app, { env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, page, noStore, keep, restarting, setupOf, setupLeft, binoOn });
+  const { keep, settleSettings, settingsAreas, restarting, settings } = settingsRoutes(app, { packThemes, publicOrigin, refreshes, env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, noForge, page, noStore, setupOf, setupLeft, speed, ghe, forge, clicks, aiStore, aiAsk, keyPrefs, openUrl, held, hidden, packIds, envSeen, bindingsSeen, packCards, packRings, packStats, runPackRefresh, instanceRepo, opening, releases, packsGet });
+  const { setUp } = welcomeRoutes(app, { env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, page, noStore, keep, restarting, setupOf, setupLeft });
 
   // ── Report a bug (#384): to the repo behind the page it came from ──
   const packHomeOf = (seg: string) => {
@@ -623,25 +576,6 @@ export function createApp(env: Env, deps: { gatherer: Gatherer; /** Shorten the 
     return { id, name: p.manifest.name, home } as const;
   };
   app.route("/", createBugRoutes({ ghe, db: env.DB, owners: () => ownersIn(env), frame: async () => (await page()).frame, packOf: packHomeOf, instance: () => env.INSTANCE_REPO?.trim().match(/^[\w.-]+\/[\w.-]+$/)?.[0] ?? null, version: deps.info?.version ?? "dev", hosted }));
-  // Bino's pages are its pack's (src/packs/core/assistant/): core hands that pack the engine and what its pages read.
-  if (bino && assistant) {
-    ownSettings = settings;
-    hostAssistant(assistant, {
-      bino,
-      list: sharedList,
-      settings,
-      setup: packSetups,
-      carry: carryApi({ env, deps, hosted, packs, hidden, onboarding, setupOf, setupLeft, packIds, instanceRepo, opening, releases, packsGet, ghe, publish: () => deps.hub?.publish(["packs"]) }),
-      frame: async () => (await page()).frame,
-      org: env.GHE_ORG,
-      packAct: (kind) => packActs().find((k) => k.kind === kind),
-      assets: { styles: packStyles, scripts: packScripts },
-      // The object hosted has no packs or list of its own: what Bino knows goes with each message.
-      context: engine ? undefined : binoContext,
-      apps: packApps,
-    });
-  }
-
   relayRoutes(app, { env, deps, asks, perfLog, speed });
 
   // Packs' routes last, each under its own /<id> on its own sub-app (src/packs/mount.ts).

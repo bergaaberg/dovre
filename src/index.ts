@@ -33,8 +33,7 @@ import { createSpend } from "./packs/core/agents/spend.ts";
 import { historyPack } from "./packs/core/history/index.ts";
 import { createHistory } from "./packs/core/history/store.ts";
 import { ompAgentDirs } from "./sources/omp.ts";
-import { loadMemory } from "./packs/core/assistant/bino/memory.ts";
-import { routeOf, viaOf } from "./packs/core/assistant/bino/route.ts";
+import { routeOf, viaOf } from "./ai/route.ts";
 import { createGhe, missingGhe, viewer } from "./sources/ghe.ts";
 import { forgeIdOf, pickForge } from "./forge/pick.ts";
 import { githubForge } from "./forge/github.ts";
@@ -65,7 +64,6 @@ import { localSessions } from "./sources/sessions.ts";
 import { loadWorktrees } from "./sources/worktrees.ts";
 import { createDismissed } from "./agents/dismissed.ts";
 import { localDesk, modelOf } from "./agents/desk.ts";
-import { assistantPack } from "./packs/core/assistant/index.ts";
 import { issuesPack } from "./packs/core/issues/index.ts";
 import { terminalPack } from "./packs/core/terminal/index.ts";
 import { findPrograms } from "./packs/core/terminal/programs.ts";
@@ -206,15 +204,15 @@ const name = me?.name?.split(/\s+/)[0] || login;
 useFoundModels(foundModels());
 const tools = findHarnessTools(env);
 const { claude, omp, agy, codex } = tools;
-// The agents pack uses only the CLIs switched on (AGENT_HARNESSES, Settings); Bino and summaries pick their own.
+// The agents pack uses only the CLIs switched on (AGENT_HARNESSES, Settings); Reviews and summaries pick their own.
 const harnessOn = harnessesOn(env.AGENT_HARNESSES);
 found.harnesses = HARNESSES.filter((h) => tools[h] && harnessOn(h));
-// Copilot CLI: Bino and summaries can ask through it (src/ai/copilotcli.ts); its sessions are read whether or not.
+// Copilot CLI: reviews and summaries can ask through it (src/ai/copilotcli.ts); its sessions are read whether or not.
 const copilotTool = findTool("copilot", env.COPILOT_BIN);
 found.paths = { claude: claude?.path, omp: omp?.path, copilot: copilotTool?.path, agy: agy?.path, codex: codex?.path };
 const hostExe = fileURLToPath(new URL(`../bin/dovre${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
 // Which panes run (Settings, src/config.ts): one that's off, or can't run here, never starts its work.
-// Copilot through omp, for whoever has no Claude Code: Bino and summaries talk through it
+// Copilot through omp, for whoever has no Claude Code: reviews and summaries talk through it
 // (src/ai/omp.ts): its own profile with no MCP servers, no tools, no session, an empty folder.
 const copilotDir = join(dataDir, "copilot");
 mkdirSync(copilotDir, { recursive: true });
@@ -225,10 +223,10 @@ const isWin = process.platform === "win32";
 const panes = panesOf(env, { claude: !!claude, omp: !!omp, copilot: !!copilot && !copilot.why(), copilotCli: !!copilotTool, agy: !!agy, codex: !!codex, terminals: existsSync(hostExe), windows: isWin });
 const on = runningOf(panes);
 console.log(`agents: ${found.harnesses.join(", ") || "none found"}; panes off: ${Object.entries(on).filter(([, v]) => !v).map(([k]) => k).join(", ") || "none"}`);
-// Bino, the assistant: talks through BINO_VIA / ASSISTANT_VIA (Claude Code's CLI by default), remembers with memlet when it's installed.
+// The model reviews and checks of my reviews ask: ASSISTANT_VIA (Claude Code's CLI by default).
 const directKey = env.ASSISTANT_API_KEY || env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.GEMINI_API_KEY;
-const binoRoute = routeOf({
-  via: panes.bino.wanted ? viaOf(env.BINO_VIA, !!claude, !!omp, !!copilotTool, !!agy) : "off",
+const modelRoute = routeOf({
+  via: panes.model.wanted ? viaOf(env.ASSISTANT_VIA, !!claude, !!omp, !!copilotTool, !!agy) : "off",
   claude,
   copilot,
   copilotCli: copilotAsk,
@@ -238,12 +236,11 @@ const binoRoute = routeOf({
   apiKey: { apiKey: directKey },
   cfGateway: { accountId: env.CF_ACCOUNT_ID, gateway: env.CF_GATEWAY_NAME, apiToken: env.CF_AIG_TOKEN },
   openRouter: { apiKey: env.OPENROUTER_API_KEY || env.ASSISTANT_API_KEY },
-  model: env.BINO_MODEL,
+  model: env.ASSISTANT_MODEL,
   reflectModel: env.BINO_REFLECT_MODEL,
   log: (l) => console.log(l),
 });
-const binoMemory = await loadMemory(db.DB);
-console.log(`bino: ${binoRoute.ready ? `${binoRoute.via}, ${binoRoute.model}` : "off"}; memory ${binoMemory.available ? "on" : "off"}`);
+console.log(`review model: ${modelRoute.ready ? `${modelRoute.via}, ${modelRoute.model}` : "off"}`);
 
 const hub = createHub();
 // What I write to an agent while it works waits here for the turn to end (src/agents/queue.ts).
@@ -366,7 +363,7 @@ const keptAnswers = keptFile(join(dataDir, "catalog.json"));
 const terminals = on.terminal ? createTerminals({ hostExe, codeDir: env.CODE_DIR, programs: findPrograms({ copilotBin: env.COPILOT_BIN, agyBin: env.AGY_BIN, codexBin: env.CODEX_BIN, on: harnessOn }), onChange: () => hub.publish(["snapshot"]), mcp: { url: `http://127.0.0.1:${port}/mcp`, on: () => mcpOn() } }) : undefined;
 if (terminals) console.log(`terminals: ${terminals.programs().map((p) => p.id).join(", ")}`);
 
-// Dovre's own packs (PLAN WP-H9), before the instance's. Assistant: Bino's switch. Terminal: the pty host above.
+// Dovre's own packs (PLAN WP-H9), before the instance's. Terminal: the pty host above.
 // Agents: this machine's sessions and worktrees (read by the pack, every 15 s and when Claude Code's
 // session files change), the desk over the runner and them, and the sessions cleared away. Without
 // claude nothing asks it (the registry files in ~/.claude still count); without omp, no process scan.
@@ -384,7 +381,7 @@ const corePacks = [
   // The forge's weeks on /stats (#387), where it gathers them: kept in data/stats.json.
   ...(gheToken && forgeCan(forge, "stats") ? [historyPack({ forge: forge.name, history: (changed) => createHistory({ ghe, org: () => ownersIn(env), login: () => gatherer.peek()?.login, file: join(dataDir, "stats.json"), onChange: changed }) })] : []),
   // Review rounds on auto runs' PRs (#326): off while agents is.
-  autoreviewPack({ ...(gheToken ? { github: { ghe, owners: () => ownersIn(env) } } : {}), reviewer: () => (binoRoute.ready && binoRoute.ask ? { ask: binoRoute.ask, model: binoRoute.model } : undefined) }),
+  autoreviewPack({ ...(gheToken ? { github: { ghe, owners: () => ownersIn(env) } } : {}), reviewer: () => (modelRoute.ready && modelRoute.ask ? { ask: modelRoute.ask, model: modelRoute.model } : undefined) }),
   // Agent reviews of PRs (#389), where the forge has PR reviews: on while an agent CLI is here.
   ...(gheToken && forgeCan(forge, "reviews")
     ? [
@@ -403,18 +400,16 @@ const corePacks = [
         }),
       ]
     : []),
-  // Bino's switch (PACK_ASSISTANT=off).
-  assistantPack(),
-  // Pull requests (/prs), and where the forge has it the PR viewer with my own review; Bino's model checks it.
-  prsPack({ ghe, owners: () => ownersIn(env), forge, kept: keptAnswers, stale: () => gatherer.stale(), checker: () => { const ask = binoRoute.ask; return binoRoute.ready && ask ? { model: binoRoute.model, start: async (job, topic, publish) => void runCheck(db.DB, ask, job, () => publish([topic])) } : undefined; } }),
+  // Pull requests (/prs), and where the forge has it the PR viewer with my own review; the review model checks it.
+  prsPack({ ghe, owners: () => ownersIn(env), forge, kept: keptAnswers, stale: () => gatherer.stale(), checker: () => { const ask = modelRoute.ask; return modelRoute.ready && ask ? { model: modelRoute.model, start: async (job, topic, publish) => void runCheck(db.DB, ask, job, () => publish([topic])) } : undefined; } }),
   // Stacked PRs (/stacks), where the forge has them; the viewer's "2 of 3 in a stack".
   ...(forgeCan(forge, "stacks") ? [stacksPack({ ghe, owners: () => ownersIn(env), kept: keptAnswers })] : []),
   // Dependabot's bumps across the repos (/dependabot), where the forge has them; left-out bumps added in a checkout.
   ...(forgeCan(forge, "dependabot") ? [dependabotPack({ ghe, owners: () => ownersIn(env), relock: (repo, n) => addLeftOut(ghe, db.DB, env.CODE_DIR, repo, n), stale: () => gatherer.stale() })] : []),
   // Deploys waiting for my approval (/deploys), decided from here where the forge lets me.
   deploysPack({ ghe, owners: () => ownersIn(env), approve: forgeCan(forge, "deployApproval"), stale: () => gatherer.stale() }),
-  // My list (/todo), shared with Bino, search and New work.
-  todoPack({ links: () => ({ ghe: env.GHE_HOST, org: env.GHE_ORG }), bino: () => binoRoute.ready }),
+  // My list (/todo), shared with search and New work.
+  todoPack({ links: () => ({ ghe: env.GHE_HOST, org: env.GHE_ORG }) }),
   // My open issues from the forge (/tracker), where the forge has them.
   // Each row can start a new agent session on its issue, in the repo's checkout, when an agent can run here.
   issuesPack({
@@ -500,7 +495,6 @@ const app = createApp({ ...env, DB: db.DB, LAUNCH_TOKEN: launch }, {
     return { hosted: false, machine: file ? { ...recordOf(readSent(file)), file } : undefined };
   },
   kept: keptAnswers,
-  bino: { route: binoRoute, memory: binoMemory, file: join(dataDir, "bino.json"), log: (l) => console.log(l) },
   asks,
   prewarm: true,
   panes: on,

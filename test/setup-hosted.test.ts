@@ -13,19 +13,19 @@ test("hostedSetup: the essentials needed, the rest advised; a half-set bridge sa
   const db = { prepare: () => ({}) };
   const ready = hostedSetup({ DB: db, CF_ACCESS_TEAM: "t", CF_ACCESS_AUD: "a", HUB: {}, BRIDGE_CLIENT_ID: "x" }, { tables: true, off: [{ id: "shop", name: H, why: H }] });
   assert.ok(ready.filter((l) => l.needed).every((l) => l.on));
-  assert.equal(on(ready)["Live pages and Bino (HUB)"], true);
+  assert.equal(on(ready)["Live pages and review checks (HUB)"], true);
   assert.equal(on(ready)["Allowed emails"], false);
   assert.match(ready.find((l) => l.name.startsWith("The Mac"))!.what, /Half set up/);
   assert.equal(ready.at(-1)!.name, `Pack: ${H}`);
   assert.equal(on(hostedSetup({ DB: db, CF_ACCESS_TEAM: " ", CF_ACCESS_AUD: "a" }, { tables: false }))["Its tables"], false);
 });
 
-test("hostedSetup: Bino's line follows the route: AI Gateway by default, the key itself with BINO_VIA=api-key", () => {
-  assert.equal(on(hostedSetup({}))["Bino's model (AI Gateway)"], false);
-  assert.equal(on(hostedSetup({ CF_AIG_TOKEN: "t" }))["Bino's model (AI Gateway)"], true);
-  assert.equal(on(hostedSetup({ BINO_VIA: "api-key" }))["Bino's model (your key)"], false);
-  assert.equal(on(hostedSetup({ BINO_VIA: " API-KEY ", ASSISTANT_API_KEY: "sk-ant-x" }))["Bino's model (your key)"], true);
-  assert.equal(on(hostedSetup({ ASSISTANT_VIA: "api-key", GEMINI_API_KEY: "AIza" }))["Bino's model (your key)"], true);
+test("hostedSetup: the review model's line follows the route: AI Gateway by default, the key itself with ASSISTANT_VIA=api-key (or the older BINO_VIA)", () => {
+  assert.equal(on(hostedSetup({}))["Review model (AI Gateway)"], false);
+  assert.equal(on(hostedSetup({ CF_AIG_TOKEN: "t" }))["Review model (AI Gateway)"], true);
+  assert.equal(on(hostedSetup({ BINO_VIA: "api-key" }))["Review model (your key)"], false);
+  assert.equal(on(hostedSetup({ BINO_VIA: " API-KEY ", ASSISTANT_API_KEY: "sk-ant-x" }))["Review model (your key)"], true);
+  assert.equal(on(hostedSetup({ ASSISTANT_VIA: "api-key", GEMINI_API_KEY: "AIza" }))["Review model (your key)"], true);
 });
 
 test("tablesOk: a database with Dovre's migrations answers; without them, or no database, not", async () => {

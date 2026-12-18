@@ -151,9 +151,9 @@ export function Post(opts: { action: string; fields?: Record<string, string>; la
 }
 
 /**
- * Where Investigate goes (#214): core's /investigate, with the prompt in the link, to hand to Bino
+ * Where Investigate goes (#214): core's /investigate, with the prompt in the link, to hand to an agent
  * or a new agent session in plan mode. `repo`: the app's repo (owner/name) or checkout. The prompt
- * follows Bino's rule: names, states and counts, never what a private page shows.
+ * keeps to the rule: names, states and counts, never what a private page shows.
  */
 export const investigateHref = (o: { prompt: string; repo?: string; from?: string }) =>
   `/investigate?${new URLSearchParams({ prompt: o.prompt.slice(0, 4000), ...(o.repo ? { repo: o.repo } : {}), ...(o.from ? { from: o.from } : {}) })}`;

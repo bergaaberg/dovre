@@ -64,7 +64,7 @@ export function claudeCli(opts: { bin?: string; pre?: string[]; timeoutMs?: numb
 type RunFn = (bin: string, args: string[], opts: { cwd?: string; timeoutMs?: number; input?: string; signal?: AbortSignal }) => Promise<Ran>;
 
 /**
- * agy, only when chosen (BINO_VIA / SUMMARIES=agy): unlike the other routes it can't be run without
+ * agy, only when chosen (ASSISTANT_VIA / SUMMARIES=agy): unlike the other routes it can't be run without
  * its tools and MCP servers, so it runs sandboxed (`--sandbox`), with slash commands off, in an
  * empty folder of its own; what it's asked stays in agy's own history. `pre`: arguments before agy's own.
  */
@@ -104,7 +104,7 @@ export function agyCli(opts: { bin?: string; pre?: string[]; timeoutMs?: number;
 }
 
 /**
- * Codex, only when chosen (BINO_VIA / SUMMARIES=codex; PLAN WP-M1): `codex exec --json` read-only
+ * Codex, only when chosen (ASSISTANT_VIA / SUMMARIES=codex; PLAN WP-M1): `codex exec --json` read-only
  * (`--sandbox read-only`), in an empty folder of its own (`--skip-git-repo-check`: it isn't a
  * checkout), the text on stdin. Like agy it keeps its tools, so it's never picked by itself. The
  * reply is the turn's last agent message; the cost an estimate from its tokens (src/agents/harnesses/codex/).
