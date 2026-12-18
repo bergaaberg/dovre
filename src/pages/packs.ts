@@ -8,7 +8,7 @@ import { html } from "hono/html";
 import { AGENT_MINUTES, type AiGrant, MAX_DAY_USD, MAX_RUN_USD, MAX_TURNS } from "../packs/ai.ts";
 import { type Frame, shell } from "../html.ts";
 import { hooksOf } from "../packs/hooks.ts";
-import { binoOf, hostsOf, NO_CODE_HOST, type Off, type Refreshes, type RefreshState, replacesOf, requiresOf } from "../packs/registry.ts";
+import { agentsSeeOf, hostsOf, NO_CODE_HOST, type Off, type Refreshes, type RefreshState, replacesOf, requiresOf } from "../packs/registry.ts";
 import type { Copy, ToAdd } from "../packs/copies.ts";
 import type { Available } from "../packs/releases.ts";
 import type { Pack, PackAgentWhere, PackAiAsk, PackManifest, PackSetting } from "../packs/types.ts";
@@ -200,7 +200,7 @@ function packPanel(m: PackManifest | undefined, id: string, name: string, o: { p
   if (m) pairs.push(["Runs", `${WHERE[m.execution ?? "any"] ?? m.execution} · ${m.domain}${v.core?.includes(id) ? " · Dovre's own" : ""}`]);
   if (o.pack) {
     pairs.push(["Answers", hooksOf(o.pack).join(", ") || "nothing yet"]);
-    pairs.push(["Bino hears", binoOf(o.pack)]);
+    pairs.push(["Agents see", agentsSeeOf(o.pack)]);
     pairs.push(["Refresh", refreshLine(o.pack, r, v.hosted)]);
   }
   const cron = m && cronLine(m, o.pack, r);

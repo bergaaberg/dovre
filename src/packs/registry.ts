@@ -9,13 +9,12 @@ import type { Html } from "../ui/kit.ts";
 import type { NavItem } from "../html.ts";
 import { boxed, guardHtml, isHtml } from "./guard.ts";
 import type { Note } from "../notify.ts";
-import type { ActSpec } from "./core/assistant/bino/acts.ts";
-import { type LookupSpec, resultOf } from "./core/assistant/bino/lookups.ts";
-import { appsOf, defaultBinoOf } from "./core/assistant/bino/context.ts";
+import { type LookupSpec, resultOf } from "./lookups.ts";
+import { appsOf, defaultContextOf } from "./context.ts";
 import { currentViewer, sees } from "../viewer.ts";
 import { apiGap } from "./api.ts";
 import { migratePack, migrationsGap } from "./migrations.ts";
-import { type ActDone, type ActKind, type LookupKind, type Bit, type Pack, type PackAgentRun, type PackContext, type PackManifest, type PackNote, type PackOrient, type PackShares, type PackStat, type Pulse, type StatUnit, type Dock, type Glance, type Lane, type RingDecl, type SlotMap, type SlotName, type TodayCard } from "./types.ts";
+import { type LookupKind, type Bit, type Pack, type PackAgentRun, type PackContext, type PackManifest, type PackNote, type PackOrient, type PackShares, type PackStat, type Pulse, type StatUnit, type Dock, type Glance, type Lane, type RingDecl, type SlotMap, type SlotName, type TodayCard } from "./types.ts";
 
 /**
  * A pack that doesn't run here, and why; its manifest when it had a readable one (the Packs page
@@ -528,7 +527,7 @@ export function whereFrom(fill: Fill, a: { kind: string; target: string }): stri
 export type DockView = { id: string; label: string; count: number; hot: boolean; title?: string; /** Its key (one capital letter), when the pack asked for one no other dock has. */ key?: string };
 const MAX_DOCKS = 3;
 
-/** Capitals the page's own keys already use (src/ui/app.js.ts): B is Bino's pane; F, G, H, J, K and L move about. */
+/** Capitals the page's own keys already use (src/ui/app.js.ts): F, G, H, J, K and L move about. */
 export const TAKEN_KEYS = "BFGHJKL";
 
 /** The packs' docks (`dock`), in their order, three at most; one that throws or has no label adds none. A key goes to the first dock that asks for it. */
@@ -547,84 +546,14 @@ export function docksFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id:
   return out;
 }
 
-/** A pack's act as Bino and its card see it: checked and cut to size, bound to the pack, each call isolated. */
-export type PackAct = ActSpec & {
-  pack: string;
-  title: string;
-  button: string;
-  hint?: string;
-  oneClick: boolean;
-  question: string;
-  /** Its inputs; "" when the pack throws (the card says it can't be done here). */
-  inputs(act: Record<string, string>, kept?: Record<string, string>): Html | "";
-  /** Never throws: a pack that does says it didn't go through. */
-  run(form: Record<string, string>, act: Record<string, string>): Promise<ActDone>;
-};
+/** A lookup's kind and field names: lowercase words. */
 const WORD = /^[a-z][a-z0-9-]{0,31}$/;
 const FIELD = /^[a-z][a-z0-9_]{0,31}$/;
 
-/** The packs' acts (`acts`): five a pack, eight fields each, twelve in all; a bad one is left out and logged. */
-export function actsFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void): PackAct[] {
-  const out: PackAct[] = [];
-  for (const c of on) {
-    if (!c.acts) continue;
-    const id = c.manifest.id;
-    const say = (line: string) => log(id, line);
-    const kinds = safely((): ActKind[] => c.acts!(ctxOf(c)), [], (e) => say(`acts: ${(e as Error)?.message ?? e}`));
-    if (!Array.isArray(kinds)) continue;
-    const seen = new Set<string>();
-    for (const k of kinds.slice(0, 5)) {
-      if (out.length >= 12) break;
-      const fields = Array.isArray(k?.fields)
-        ? k.fields
-            .slice(0, 8)
-            .filter((f) => FIELD.test(String(f?.name)) && f.name !== "kind")
-            .map((f) => ({ name: f.name, about: oneLine(f.about, 160), required: f.required === true, max: Math.max(1, Math.min(4000, Math.round(Number(f.max) || 200))), text: f.text === true }))
-        : [];
-      const title = oneLine(k?.title, 80);
-      const when = oneLine(k?.when, 400);
-      const button = oneLine(k?.button, 30);
-      if (!k || !WORD.test(String(k.kind)) || seen.has(k.kind) || !title || !when || !button || !fields.length || typeof k.inputs !== "function" || typeof k.run !== "function") {
-        say(`acts: ${String(k?.kind).slice(0, 40)} left out (it needs a word for its kind, a title, when, a button, fields, inputs and run)`);
-        continue;
-      }
-      seen.add(k.kind);
-      const hint = oneLine(k.hint, 120);
-      out.push({
-        kind: `${id}.${k.kind}`,
-        app: c.manifest.name,
-        pack: id,
-        title,
-        when,
-        fields,
-        button,
-        ...(hint ? { hint } : {}),
-        oneClick: k.oneClick === true,
-        question: oneLine(k.question, 200) || `${title}?`,
-        inputs: (act, kept) => safely<Html | "">(() => k.inputs(act, kept, ctxOf(c)), "", (e) => say(`acts ${k.kind}: inputs: ${(e as Error)?.message ?? e}`)) || "",
-        run: async (form, act) => {
-          try {
-            const r = await k.run(form, act, ctxOf(c));
-            if (r?.ok === true) {
-              const href = typeof r.href === "string" ? safeUrl(r.href) : undefined;
-              return { ok: true, done: oneLine(r.done, 200) || "Done", ...(href ? { href } : {}) };
-            }
-            return { ok: false, error: oneLine(r?.ok === false ? r.error : "", 300) || "It didn't go through." };
-          } catch (e) {
-            say(`acts ${k.kind}: run: ${(e as Error)?.message ?? e}`);
-            return { ok: false, error: `It didn't go through: ${c.manifest.name} failed (Dovre's log says why).` };
-          }
-        },
-      });
-    }
-  }
-  return out;
-}
-
-/** A pack's lookup as Bino sees it: checked and cut to size, bound to the pack; `run` never throws. */
+/** A pack's lookup as agents see it: checked and cut to size, bound to the pack; `run` never throws. */
 export type PackLookup = LookupSpec & { pack: string; run(args: Record<string, string>): Promise<{ text: string; error?: boolean }> };
 export const LOOKUP_MS = 8000;
-/** Lookups across all packs: each is a few lines of Bino's prompt (an instance with its apps' Ops wants ~25). */
+/** Lookups across all packs (an instance with its apps' Ops wants ~25). */
 export const MAX_PACK_LOOKUPS = 32;
 
 /** The packs' lookups (`lookups`): five a pack, six fields each, MAX_PACK_LOOKUPS in all; a bad one, or one past the cap, is left out and logged. */
@@ -1104,11 +1033,11 @@ export function orientFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id
 }
 
 /**
- * What each pack says Bino may know (`bino`). A pack that says nothing gets what it already shows
- * on Today (defaultBinoOf), unless it's private. Packs that speak for themselves come first.
+ * What each pack says agents may know (`bino`). A pack that says nothing gets what it already shows
+ * on Today (defaultContextOf), unless it's private. Packs that speak for themselves come first.
  * `own`: Dovre's own packs, said apart from my apps.
  */
-export function binoFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void, own: (id: string) => boolean | undefined = () => undefined) {
+export function contextFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void, own: (id: string) => boolean | undefined = () => undefined) {
   const tried = <T,>(c: Pack, hook: string, f: () => T, none: T): T => safely(f, none, (e) => log(c.manifest.id, `${hook}: ${(e as Error)?.message ?? e}`));
   const said: { name: string; own?: boolean; text: unknown }[] = [];
   const told: typeof said = [];
@@ -1117,7 +1046,7 @@ export function binoFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: 
     if (c.bino) said.push({ name: c.manifest.name, own: own(c.manifest.id), text: tried(c, "bino", () => c.bino!(ctx), "") });
     else if (!c.manifest.private) {
       const pulse = c.pulse;
-      const text = defaultBinoOf({
+      const text = defaultContextOf({
         glance: c.glance ? tried(c, "glance", () => c.glance!(ctx), []) : [],
         needs: c.needs ? needsSeen(tried(c, "needs", () => c.needs!(ctx), [])) : [],
         pulse: pulse ? tried(c, "pulse", () => pulse.call(c, ctx), undefined) : undefined,
@@ -1127,31 +1056,6 @@ export function binoFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: 
     }
   }
   return appsOf([...said, ...told]);
-}
-
-/**
- * The packs as Bino's pages know them: each one's paths, and what it says a page of its is
- * (`about`), asked when Bino is opened from that page; a throw is logged and says nothing.
- */
-export function aboutFrom(on: Pack[], ctxOf: (c: Pack) => PackContext, log: (id: string, line: string) => void, own: (id: string) => boolean | undefined = () => undefined) {
-  return on.map((c) => ({
-    id: c.manifest.id,
-    name: c.manifest.name,
-    paths: c.manifest.paths,
-    own: own(c.manifest.id),
-    private: c.manifest.private === true,
-    about: c.about
-      ? async (path: string) => {
-          try {
-            return await c.about!(ctxOf(c), path);
-          } catch (e) {
-            log(c.manifest.id, `about: ${(e as Error)?.message ?? e}`);
-            return undefined;
-          }
-        }
-      : undefined,
-    needs: c.needs ? () => needsSeen(safely(() => c.needs!(ctxOf(c)), [], (e) => log(c.manifest.id, `needs: ${(e as Error)?.message ?? e}`))) : undefined,
-  }));
 }
 
 /** A pack's `frames` entry as a CSP source: an `https://` origin, or `http://localhost:<port>` / `http://127.0.0.1:<port>` (no path, user or wildcard); else undefined. */
@@ -1196,12 +1100,11 @@ export function sharedFrom<K extends keyof PackShares>(on: Pack[], ctxOf: (c: Pa
 }
 
 /**
- * What a pack gives Bino and agents (#262), as /packs says it: its context (its own lines, what it
- * shows on Today, or only its name when private), what it says of its pages, its lookups, proposals and tools.
+ * What a pack gives agents (#262), as /packs says it: its context for dovre_map (its own lines,
+ * what it shows on Today, or only its name when private), its lookups and tools.
  */
-export function binoOf(c: Pack): string {
-  if (c.manifest.private) return `only its name: private${c.lookups ? " · lookups" : ""}${c.acts ? " · proposes acts" : ""}${c.tools ? " · tools for agents" : ""}`;
+export function agentsSeeOf(c: Pack): string {
+  if (c.manifest.private) return `only its name: private${c.lookups ? " · lookups" : ""}${c.tools ? " · tools" : ""}`;
   const context = c.bino ? "its own lines" : c.glance || c.needs || c.pulse || c.feed ? "what it shows on Today" : "nothing";
-  const pages = c.about ? "what its pages are" : c.routes ? "its pages by name only" : "";
-  return [`context: ${context}`, pages, c.lookups ? "lookups" : "", c.acts ? "proposes acts" : "", c.tools ? "tools for agents" : ""].filter(Boolean).join(" · ");
+  return [`context: ${context}`, c.lookups ? "lookups" : "", c.tools ? "tools" : ""].filter(Boolean).join(" · ");
 }

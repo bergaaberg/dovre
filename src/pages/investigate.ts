@@ -1,8 +1,8 @@
 /**
- * Investigate (#214): something a pack shows me (an open signal) handed on with one click, to Bino
- * or to a new agent session that reads and reports. The pack puts the prompt in the link
+ * Investigate (#214): something a pack shows me (an open signal) handed on with one click to a new
+ * agent session that reads and reports. The pack puts the prompt in the link
  * (`investigateHref`, in the kit); this page shows it, to change before it goes anywhere. What a
- * pack writes there follows Bino's rule: names, states and counts, nothing a private page shows.
+ * pack writes there keeps to names, states and counts, nothing a private page shows.
  */
 import { html } from "hono/html";
 import type { Frame } from "../html.ts";
@@ -24,19 +24,17 @@ export function investigateOf(q: { prompt?: string; repo?: string; from?: string
   return { prompt, repo, from };
 }
 
-/** The page: the prompt to change, then Ask Bino or Start an agent (plan mode: it reads and reports, and changes nothing). */
-export function investigatePage(frame: Frame, v: Investigate, o: { bino: boolean; /** Where agents start, while the agents pack is on. */ agent?: AgentShare }): Html {
-  const none = !o.bino && !o.agent;
-  const form = html`<form method="post" action="/bino/new">
+/** The page: the prompt to change, then Start an agent (plan mode: it reads and reports, and changes nothing). */
+export function investigatePage(frame: Frame, v: Investigate, o: { /** Where agents start, while the agents pack is on. */ agent?: AgentShare }): Html {
+  const none = !o.agent;
+  const form = html`<form method="get" action="${o.agent ? safeUrl(o.agent.start()) : ""}">
 <label class="field"><span class="label">What to look into</span><textarea name="prompt" rows="10" maxlength="${INVESTIGATE_MAX}" required>${v.prompt}</textarea><span class="hint">Change it as you like: nothing goes anywhere before you press a button.</span></label>
 ${v.repo ? html`<input type="hidden" name="repo" value="${v.repo}">` : ""}<input type="hidden" name="mode" value="plan">
-<div class="buttons">${o.bino ? html`<button type="submit" class="primary" data-busy="Asking">Ask Bino</button>` : ""}${
-    o.agent ? html`<button type="submit" class=${o.bino ? html`"ghost"` : html`"primary"`} formaction="${safeUrl(o.agent.start())}" formmethod="get">Start an agent</button>` : ""
-  }</div>
+<div class="buttons">${o.agent ? html`<button type="submit" class="primary">Start an agent</button>` : ""}</div>
 ${o.agent ? html`<p class="hint t3">The agent starts in plan mode${v.repo ? html` in a checkout of <code>${v.repo}</code>` : ""}: it reads the code, logs and deploys and reports, and changes nothing. You pick where it runs on the next page.</p>` : ""}
 </form>`;
   const body = html`${PageHeader({ title: "Investigate", sub: v.from ? html`From <a href="${safeUrl(v.from)}">${v.from}</a>` : undefined })}
-${none ? Notice({ tone: "warn", children: "Neither Bino nor agents are on here, so there's nothing to hand this to." }) : ""}
+${none ? Notice({ tone: "warn", children: "Agents aren't on here, so there's nothing to hand this to." }) : ""}
 ${v.prompt ? Panel({ children: form }) : Notice({ children: "There's nothing to investigate: the link carried no prompt." })}`;
   return shell({ title: "Investigate", frame, current: v.from || "/", body });
 }

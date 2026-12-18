@@ -1,5 +1,5 @@
 /**
- * What Bino may look up on the forge (#262), through the tracker pack: one issue or PR in full, and
+ * What agents may look up on the forge (#262), through the tracker pack: one issue or PR in full, and
  * a search over the owners' accounts. A repo outside REPO_OWNERS is refused before it reaches the
  * forge; descriptions, comments and reviews are cut to size.
  */

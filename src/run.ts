@@ -1,6 +1,6 @@
 /**
  * `node src/run.ts <pack> [checkout]`: one pack from dovre-packs in a throw-away session (#353,
- * prototype). No home page, needs, gatherer or Bino: the pack's own pages, on a random port on
+ * prototype). No home page, needs or gatherer: the pack's own pages, on a random port on
  * 127.0.0.1, behind a launch token made for this session. Nothing is kept: the database is in
  * memory, and it's all gone when the process ends.
  *
@@ -24,8 +24,6 @@ import { type Env, parseVars } from "./env.ts";
 import type { Snapshot } from "./gather.ts";
 import { createHub } from "./live.ts";
 import { systemOpener } from "./open-link.ts";
-import { noMemory } from "./packs/core/assistant/bino/memory.ts";
-import { routeOf } from "./packs/core/assistant/bino/route.ts";
 import { apiCompare } from "./packs/api.ts";
 import { resolvePacksRepo } from "./packs/cli.ts";
 import { createKeys } from "./secrets.ts";
@@ -183,7 +181,6 @@ async function main(args: string[]) {
     gatherer,
     ghe,
     hub: createHub(),
-    bino: { route: routeOf({ via: "off" }), memory: noMemory("off in a pack session") },
     packs: { ...packs, env: settings, keys },
     session: { pack: id, checkout: dir ? basename(dir) : "" },
     mcpTurns: sessionTurn(mcpToken, { id: `session-${id}`, repo: dir ? basename(dir) : id, cwd: dir ?? process.cwd() }),

@@ -1,5 +1,5 @@
 /**
- * Settings → Look (light or dark, the accent, font, text size, line height, Bino's button) and
+ * Settings → Look (light or dark, the accent, font, text size, line height, motion) and
  * Settings → Layout (the phone's tabs, Today's cards, Stats' panels, the feed's sources, packs shown),
  * both kept as one Layout (src/layout.ts). Each form posts its `part`, and the other part stays as it was.
  */
@@ -29,13 +29,12 @@ type Opt = { value: string; label: string };
 /** "Birch (cool light)": the name, then what it's like (the picker shows that part quieter). */
 const named = (x: { id?: string; label: string; about: string }): Opt => ({ value: x.id ?? "", label: `${x.label} (${x.about})` });
 /** Look's choices: the key in Layout, its label, and its options (the default's value is ""). */
-export const LOOK: { key: "theme" | "accent" | "font" | "textSize" | "lineHeight" | "binoButton" | "motion"; label: string; choices: Opt[] }[] = [
+export const LOOK: { key: "theme" | "accent" | "font" | "textSize" | "lineHeight" | "motion"; label: string; choices: Opt[] }[] = [
   { key: "theme", label: "Theme", choices: [{ value: "", label: "As the system" }, ...THEMES.map(named)] },
   { key: "accent", label: "Accent", choices: [{ value: "", label: named(FJORD).label }, ...ACCENTS.map(named)] },
   { key: "font", label: "Font", choices: [{ value: "", label: "Sans (system)" }, { value: "mono", label: "Nordwand Mono" }, { value: "serif", label: "Serif (system)" }] },
   { key: "textSize", label: "Text size", choices: [{ value: "small", label: "Small" }, { value: "", label: "Default" }, { value: "large", label: "Large" }, { value: "larger", label: "Larger" }] },
   { key: "lineHeight", label: "Line height", choices: [{ value: "tight", label: "Tight" }, { value: "", label: "Default" }, { value: "loose", label: "Loose" }] },
-  { key: "binoButton", label: "Bino's button", choices: [{ value: "", label: "The face a pack draws, when there is one" }, { value: "icon", label: "The assistant icon" }] },
   { key: "motion", label: "Motion", choices: [{ value: "", label: "As the system (still when it asks for less motion)" }, { value: "always", label: "Always (animate whatever the system says)" }] },
 ];
 export const LOOK_KEYS = LOOK.map((l) => l.key);
@@ -61,7 +60,6 @@ const SAMPLE: Record<string, (value: string) => Html | ""> = {
   font: (v) => html`<span class="sample font-${v || "sans"}" aria-hidden="true">Aa</span>`,
   textSize: (v) => html`<span class="sample size-${v || "default"}" aria-hidden="true">A</span>`,
   lineHeight: (v) => html`<span class="sample lh lh-${v || "default"}" aria-hidden="true"><i></i><i></i><i></i></span>`,
-  binoButton: () => "",
   motion: () => "",
 };
 
@@ -118,7 +116,7 @@ ${v.feeds.length
   ? html`<div class="field" id="feed"><span class="label">What's happening</span><fieldset>${v.feeds.map((f) => html`<label class="check"><input type="checkbox" name="feed" value="${f.id}"${off(v.layout.feedOff, f.id) ? "" : html` checked`}> ${f.name}</label><br>`)}</fieldset><span class="hint">The apps whose events reach the feed.</span></div>`
   : ""}
 ${v.packs.length
-  ? html`<div class="field" id="packs-shown"><span class="label">Packs on</span><fieldset>${v.packs.map((c) => html`<label class="check"><input type="checkbox" name="pack" value="${c.id}"${off(v.layout.packsOff, c.id) ? "" : html` checked`}> ${c.name}</label><br>`)}</fieldset><span class="hint">The same switch as on <a href="/packs">Packs</a>. A pack that's off leaves the menu, Today, the feed, search and Bino, its pages answer 404, and it stops refreshing.</span></div>`
+  ? html`<div class="field" id="packs-shown"><span class="label">Packs on</span><fieldset>${v.packs.map((c) => html`<label class="check"><input type="checkbox" name="pack" value="${c.id}"${off(v.layout.packsOff, c.id) ? "" : html` checked`}> ${c.name}</label><br>`)}</fieldset><span class="hint">The same switch as on <a href="/packs">Packs</a>. A pack that's off leaves the menu, Today, the feed and search, its pages answer 404, and it stops refreshing.</span></div>`
   : ""}
 <noscript><div class="buttons"><button type="submit" class="primary">Save</button></div></noscript>
 </form>`;

@@ -8,8 +8,6 @@
     "./pack-testing.ts": "./src/pack-testing.ts",
     "./worker.ts": "./src/worker.ts",
     "./hosted/hub.ts": "./src/hosted/hub.ts",
-    "./hosted/lookups.ts": "./src/hosted/lookups.ts",
-    "./packs/core/assistant/bino/lookups.ts": "./src/packs/core/assistant/bino/lookups.ts",
     "./writes.ts": "./src/writes.ts",
     "./onboarding.ts": "./src/onboarding.ts",
     "./demo/worker.ts": "./src/demo/worker.ts",

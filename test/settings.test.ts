@@ -74,21 +74,18 @@ test("Look and Layout each save and reset their own part, and leave the other as
   assert.deepEqual(bar(page), ["/", "/deploys"], "Look's reset kept the tabs");
 });
 
-test("with config: Work has a page; Bino's route is the assistant pack's setting, a picker that keeps only its choices (#417)", async () => {
+test("with config: Work has a page, and the model for reviews is its picker, which keeps only its choices (#417)", async () => {
   const all = { claude: true, omp: true, db: true, terminals: true };
-  const config = { panes: panesOf({}, all), stored: {} };
-  const { get, post } = signedIn(snapshot(), {}, { config, packEnv: { ASSISTANT_VIA: "omp" } });
+  const config = { panes: panesOf({}, all), stored: { ASSISTANT_VIA: "omp" } };
+  const { get, post } = signedIn(snapshot(), {}, { config });
   assert.equal((await get("/settings/panes")).status, 404, "no Panes area");
-  assert.match(await (await get("/settings/work")).text(), /action="\/settings\/work"/);
-  assert.equal((await post("/settings/work", { CODE_DIR: "/tmp/x" })).headers.get("location"), "/settings/work");
-  const page = await (await get("/settings/packs/assistant")).text();
+  const page = await (await get("/settings/work")).text();
+  assert.match(page, /action="\/settings\/work"/);
+  assert.match(page, /Model for reviews/);
   assert.match(page, /<select name="ASSISTANT_VIA">/);
-  assert.match(page, /<option value="omp" selected>Copilot \(omp\)<\/option>/);
-  assert.match(page, /How it answers[^]*?Copilot \(omp\)/, "the choice's label, not its value");
-  await post("/packs/assistant/settings", { ASSISTANT_VIA: "gpt-at-home" });
-  assert.match(await (await get("/settings/packs/assistant")).text(), /<option value="omp" selected>/, "a value outside its choices isn't kept");
-  await post("/packs/assistant/settings", { ASSISTANT_VIA: "codex" });
-  assert.match(await (await get("/settings/packs/assistant")).text(), /<option value="codex" selected>/);
+  assert.match(page, /<option value="omp" selected>/);
+  assert.doesNotMatch(page, /\/settings\/packs\/assistant/, "no assistant pack");
+  assert.equal((await post("/settings/work", { CODE_DIR: "/tmp/x" })).headers.get("location"), "/settings/work");
 });
 
 test("the palette finds Settings' areas", async () => {

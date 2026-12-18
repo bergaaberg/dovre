@@ -62,20 +62,20 @@ export type Env = {
   CODEX_BIN?: string;
   /** The agent CLIs the agents pack uses, comma-separated (src/tools.ts harnessesOn). Unset: every one found. */
   AGENT_HARNESSES?: string;
-  /** The model Bino and summaries ask through Copilot CLI (BINO_VIA / SUMMARIES = copilot). Unset: Copilot picks (auto). */
+  /** The model reviews and summaries ask through Copilot CLI (ASSISTANT_VIA / SUMMARIES = copilot). Unset: Copilot picks (auto). */
   COPILOT_CLI_MODEL?: string;
   /** The model packs ask once I allow them (#466): `claude` | `omp` | `copilot` | `agy` | `codex` | `off`. Unset: SUMMARIES, then Claude Code when it's here, else omp, else Copilot CLI. */
   AI_VIA?: string;
   /** The older name for AI_VIA, from when only summaries asked. */
   SUMMARIES?: string;
-  /** Bino / Assistant (src/packs/core/assistant/): `claude` | `omp` | `copilot` | `agy` | `codex` | `api-key` | `cf-gateway` | `openrouter` | `off`. */
+  /** The model reviews and review checks ask (src/ai/route.ts), ASSISTANT_VIA or the older BINO_VIA: `claude` | `omp` | `copilot` | `agy` | `codex` | `api-key` | `cf-gateway` | `openrouter` | `off`. */
   BINO_VIA?: string;
   ASSISTANT_VIA?: string;
-  /** The model Bino talks with (default sonnet, or cheap model for api-key/openrouter); its memory is kept with BINO_REFLECT_MODEL (default haiku). */
+  /** That model (default sonnet, or a cheap one for api-key/openrouter); ASSISTANT_MODEL or BINO_MODEL. */
   BINO_MODEL?: string;
   ASSISTANT_MODEL?: string;
   BINO_REFLECT_MODEL?: string;
-  /** Direct API key or OpenRouter key for Assistant (`BINO_VIA=api-key` or `openrouter`). */
+  /** Direct API key or OpenRouter key for that model (`ASSISTANT_VIA=api-key` or `openrouter`). */
   ASSISTANT_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   OPENAI_API_KEY?: string;
@@ -83,11 +83,9 @@ export type Env = {
   OPENROUTER_API_KEY?: string;
   /** Pack folders this machine loads (comma-separated; PLAN D23). */
   PACKS?: string;
-  /** Copilot through omp, for Bino and summaries without Claude Code (src/ai/omp.ts): its omp profile (default dovre-copilot: no MCP servers) and Copilot model (default github-copilot/gpt-6-luna:medium). */
+  /** Copilot through omp, for reviews and summaries without Claude Code (src/ai/omp.ts): its omp profile (default dovre-copilot: no MCP servers) and Copilot model (default github-copilot/gpt-6-luna:medium). */
   COPILOT_PROFILE?: string;
   COPILOT_MODEL?: string;
-  /** Who Bino is told I am, e.g. "a tech lead at an insurance company". Unset: a developer. */
-  ABOUT_ME?: string;
   /** The skills agent reviews use: reviewing someone else's PR, and assessing a review on mine. */
   REVIEW_SKILL?: string;
   TRIAGE_SKILL?: string;
@@ -193,7 +191,6 @@ export function loadEnv(stored: Record<string, string> = {}): Omit<Env, "DB"> {
     CF_AIG_TOKEN: v.CF_AIG_TOKEN || undefined,
     COPILOT_PROFILE: v.COPILOT_PROFILE || undefined,
     COPILOT_MODEL: v.COPILOT_MODEL || undefined,
-    ABOUT_ME: v.ABOUT_ME || undefined,
     REVIEW_SKILL: v.REVIEW_SKILL || undefined,
     TRIAGE_SKILL: v.TRIAGE_SKILL || undefined,
     SETUP_DONE: v.SETUP_DONE || undefined,

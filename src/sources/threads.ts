@@ -1,5 +1,5 @@
 /**
- * One issue or PR in full, and a search over the owners' repos (#262): for Bino's lookups and the
+ * One issue or PR in full, and a search over the owners' repos (#262): for agents' lookups and the
  * agents' tools (the tracker pack), never for pages. The caller has checked the repo is an owner's.
  */
 import type { Ghe } from "./ghe.ts";

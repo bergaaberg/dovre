@@ -1,17 +1,13 @@
 /**
  * The Worker's side of the hub (src/hosted/hub.ts): publish goes to the Durable Object, a page's
- * /live socket and /events stream are the object's, and Bino is asked there. Publishes are fetches the Worker must
+ * /live socket and /events stream are the object's, and the review check runs there. Publishes are fetches the Worker must
  * not drop when its request ends, so they're kept until worker.ts hands them to waitUntil.
  */
-import type { Bino, Conv } from "../packs/core/assistant/bino/bino.ts";
-import type { BinoMemory } from "../packs/core/assistant/bino/memory.ts";
-import type { Route } from "../packs/core/assistant/bino/route.ts";
 import type { Hub } from "../live.ts";
-import { currentViewer } from "../viewer.ts";
 import type { Call } from "../bridge/wire.ts";
 import type { CheckJob } from "../reviews/check.ts";
 import type { Note, Rung } from "../notify.ts";
-import { type Audience, type BinoOp, type MacAnswer, type MacView, OWN_HEADER, type PagesView, type ReceivedDay, type RingCall, VIEWER_HEADER, type Viewer } from "./hub.ts";
+import { type Audience, type MacAnswer, type MacView, OWN_HEADER, type PagesView, type ReceivedDay, type RingCall, VIEWER_HEADER, type Viewer } from "./hub.ts";
 
 type Stub = { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
 /** A Durable Object namespace binding, as much of it as this uses. */
@@ -20,7 +16,6 @@ export type HubNamespace = { idFromName(name: string): unknown; get(id: unknown)
 export type HubClient = Hub & {
   /** A page's event stream: the object's, for this person. */
   events(v?: Viewer): Promise<Response>;
-  bino(op: BinoOp): Promise<unknown>;
   /** The agent's check of my review, run in the object; `topic` is published when it's done. Rejects when it didn't start. */
   reviewCheck(job: CheckJob, topic: string): Promise<void>;
   /**
@@ -106,11 +101,6 @@ export function hubClient(ns: HubNamespace): HubClient {
       const r = await stub().fetch(`${BASE}/events`, { headers: named(undefined, v) });
       return new Response(r.body, { status: r.status, headers: new Headers(r.headers) });
     },
-    async bino(op) {
-      const res = await stub().fetch(`${BASE}/bino`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
-      if (!res.ok) throw new Error(`Bino's hub answered ${res.status}`);
-      return res.json();
-    },
     async reviewCheck(job, topic) {
       const res = await stub().fetch(`${BASE}/review/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job, topic }) });
       const b = (await res.json().catch(() => ({}))) as { ok?: boolean };
@@ -145,31 +135,5 @@ export function hubClient(ns: HubNamespace): HubClient {
       const res = await stub().fetch(`${BASE}/mac/revoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ machine, until }) });
       if (!res.ok) throw new Error(`The hub answered ${res.status}`);
     },
-  };
-}
-
-/** Bino as hosted pages see it: every call answered by the object. The route is the Worker's own copy, for ready and why. */
-export function remoteBino(hub: HubClient, o: { route: Route; memory: BinoMemory; sees?: string }): Bino {
-  // Whose request asks (#544): the answer's lookups run as them in the Worker, not as no one.
-  const asker = () => {
-    const who = currentViewer();
-    return who ? { who } : {};
-  };
-  return {
-    route: o.route,
-    memory: o.memory,
-    sees: o.sees,
-    list: async () => (await hub.bino({ op: "list" })) as Conv[],
-    get: async (id) => ((await hub.bino({ op: "get", id })) as Conv | null) ?? undefined,
-    start: async (text, s = {}) => (await hub.bino({ op: "start", text, todo: s.todo, view: s.view, app: s.app, context: s.context ?? "", ...(s.setup ? { setup: s.setup } : {}), ...(s.carry ? { carry: s.carry } : {}), ...asker() })) as Conv,
-    say: async (id, text, s = {}) => (await hub.bino({ op: "say", id, text, view: s.view, context: s.context ?? "", ...(s.brief ? { brief: s.brief } : {}), ...asker() })) === true,
-    stop: async (id) => (await hub.bino({ op: "stop", id })) === true,
-    retry: async (id, s = {}) => (await hub.bino({ op: "retry", id, context: s.context ?? "", ...(s.brief ? { brief: s.brief } : {}), ...asker() })) === true,
-    rename: async (id, title) => (await hub.bino({ op: "rename", id, title })) === true,
-    pin: async (id, on) => (await hub.bino({ op: "pin", id, on })) === true,
-    remove: async (id) => (await hub.bino({ op: "remove", id })) === true,
-    added: async (id, index, todo) => void (await hub.bino({ op: "added", id, index, todo })),
-    act: async (id, index, n) => ((await hub.bino({ op: "get", id })) as Conv | null)?.msgs[index]?.acts?.[n],
-    setAct: async (id, index, n, patch) => void (await hub.bino({ op: "setAct", id, index, n, patch: { ...("error" in patch ? { error: patch.error ?? null } : {}), ...("done" in patch ? { done: patch.done ?? null } : {}), ...("was" in patch ? { was: patch.was ?? null } : {}) } })),
   };
 }

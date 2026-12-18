@@ -29,12 +29,11 @@ The words Dovre uses, so the site, README, app and docs say the same thing.
 | **Core pack** | A pack shipped in core: `agents`, `assistant`, `terminal`, `tracker` |
 | **Instance** | A repo with one setup's packs and config (`../my-dovre`) |
 | **Slot** | A named place on a core page that packs fill (14) |
-| **Act** | A one-click action card Bino proposes for a pack |
 | **Dock** | A pack panel opened with a key from any page |
 | **Forge** | Where PRs and CI come from: GitHub, or a pack's (`FORGE`) |
 | **Verified write** | A write that re-checks state, is logged, and asks to confirm |
-| **Bino** | The built-in assistant |
-| **memlet** | Bino's scoped memory (`operator`, `app:<id>`) |
+| **Bino** | The built-in assistant, retired in Dec 2026 (pack API 2.14). A pack's `bino` lines now feed agents' map |
+| **memlet** | Scoped notes agents' brief reads (`operator`, `app:<id>`) |
 | **Topo** | The repo map built from each checkout's `peak.yaml` (a pack in dovre-packs) |
 | **Agent host** | `dovre agent-host`: runs agent turns apart from the web server |
 | **Bridge** | Your machine dialing out to hosted Dovre to run agents (`pnpm bridge`, `dovre bridge`) |

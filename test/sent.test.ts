@@ -127,7 +127,7 @@ test("guard: in the bridge, every fetch and socket goes through the record (src/
 });
 
 test("guard: Dovre's own hosts appear in code only where they're links, the catalog, or a header that names Dovre", () => {
-  const allowed = new Set(["src/sent.ts", "src/demo/worker.ts", "src/packs/core/assistant/bino/gateway.ts"]);
+  const allowed = new Set(["src/sent.ts", "src/demo/worker.ts", "src/ai/gateway.ts"]);
   const hits = sources(join(root, "src")).flatMap((file) => {
     const rel = relOf(file);
     if (allowed.has(rel)) return [];
@@ -137,7 +137,7 @@ test("guard: Dovre's own hosts appear in code only where they're links, the cata
   });
   assert.deepEqual(hits, [], "a new place that names dovre.dev: route it through src/sent.ts and add it to CATALOG");
   // The gateway's one mention is OpenRouter's referer header, not a call to dovre.dev.
-  const gw = code(join(root, "src/packs/core/assistant/bino/gateway.ts")).filter(({ l }) => /dovre\.dev/.test(l));
+  const gw = code(join(root, "src/ai/gateway.ts")).filter(({ l }) => /dovre\.dev/.test(l));
   assert.deepEqual(gw.map(({ l }) => l.trim()), ['"http-referer": "https://dovre.dev",']);
 });
 

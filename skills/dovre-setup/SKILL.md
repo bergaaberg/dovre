@@ -48,16 +48,15 @@ PORT=4848
 # 2. Agents Pack — Enabled Harnesses (agy, claude, codex, omp, copilot)
 AGENT_HARNESSES=agy,claude,codex,omp
 
-# 3. Assistant Pack — Route (api-key | cf-gateway | openrouter | claude | codex | omp | copilot | agy | off)
+# 3. Review model — Route (api-key | cf-gateway | openrouter | claude | codex | omp | copilot | agy | off)
 #    Unset: the best harness found on PATH.
 ASSISTANT_VIA=api-key
 ASSISTANT_MODEL=claude-haiku-5-5
-BINO_REFLECT_MODEL=claude-haiku-5-5
 # If api-key: set ASSISTANT_API_KEY (or ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)
 # If cf-gateway: set CF_ACCOUNT_ID, CF_AIG_TOKEN
 # If openrouter: set OPENROUTER_API_KEY
 # If a harness name: reuses that CLI's own login ($0 extra API token burn)
-# PACK_TOPO=off leaves out Topo (the peak.yaml catalog) and keeps Bino.
+# PACK_TOPO=off leaves out Topo (the peak.yaml catalog).
 
 # 4. Packs: core's are on unless PACK_<ID>=off; instance packs are listed in PACKS
 # PACKS=../my-dovre

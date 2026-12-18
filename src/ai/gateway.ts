@@ -1,5 +1,5 @@
 /**
- * Bino through Cloudflare AI Gateway (PLAN D17): the Anthropic Messages API behind the account's
+ * The review model through Cloudflare AI Gateway (PLAN D17): the Anthropic Messages API behind the account's
  * gateway, with the gateway's own token (CF_AIG_TOKEN) and the provider key kept in the gateway
  * (BYOK), or an ANTHROPIC_API_KEY passed along. Portable on purpose: the hosted Worker and its
  * Durable Object (src/hosted/hub.ts) load this, never route.ts, whose CLIs are Node only.
@@ -18,13 +18,13 @@ export type CfGatewayOpts = {
   fetchFn?: typeof fetch;
 };
 
-/** The CLI's short names (BINO_MODEL=sonnet) as API model ids, and their prices ($ per 1M tokens in, out). */
+/** The CLI's short names (ASSISTANT_MODEL=sonnet) as API model ids, and their prices ($ per 1M tokens in, out). */
 const GATEWAY_MODELS: Record<string, string> = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5" };
 const PRICES: Record<string, [number, number]> = { "claude-haiku-5-5": [0.1, 0.5], "claude-sonnet-5-5": [2, 10], "claude-opus-5-5": [4, 20] };
 export const gatewayModelOf = (m: string | undefined) => GATEWAY_MODELS[(m ?? "").trim().toLowerCase()] ?? (m?.trim() || "claude-sonnet-5-5");
 
 /** A setting from the process, where there is one (locally; a Worker passes its bindings instead). */
-/** A hung provider must never stall a Bino turn (the CLI routes time out at 180 s); Stop ends it sooner. */
+/** A hung provider must never stall a call (the CLI routes time out at 180 s); Stop ends it sooner. */
 const within = (stop?: AbortSignal) => (stop ? AbortSignal.any([AbortSignal.timeout(180_000), stop]) : AbortSignal.timeout(180_000));
 
 /** Each `data:` of a Server-Sent Events body, parsed; `[DONE]` and what isn't JSON are skipped. */
@@ -161,14 +161,14 @@ export function gatewayRouteOf(o: { cfGateway?: CfGatewayOpts; model?: string; r
   const gateway = g.gateway ?? fromEnv("AI_GATEWAY") ?? fromEnv("CF_GATEWAY_NAME");
   const model = gatewayModelOf(o.model);
   const at = { via: "cf-gateway" as const, model, reflectModel: gatewayModelOf(o.reflectModel || "haiku") };
-  if (!accountId || !apiToken) return { ...at, ready: false, why: "Bino through Cloudflare AI Gateway needs CF_ACCOUNT_ID and CF_AIG_TOKEN." };
+  if (!accountId || !apiToken) return { ...at, ready: false, why: "The model through Cloudflare AI Gateway needs CF_ACCOUNT_ID and CF_AIG_TOKEN." };
   const ask = createCfGatewayAsk({ ...g, accountId, apiToken, gateway, model });
   return {
     ...at,
     ready: true,
     ask: async (p) => {
       const got = await ask({ ...p, model: p.model || model });
-      o.log?.(`bino: ${p.model || model} (AI Gateway), $${got.cost.toFixed(4)}`);
+      o.log?.(`model: ${p.model || model} (AI Gateway), $${got.cost.toFixed(4)}`);
       return got;
     },
   };
@@ -203,7 +203,7 @@ const DIRECT_PRICES: Record<string, [number, number]> = {
 };
 
 /**
- * Direct Provider API Key route (`BINO_VIA=api-key` / `ASSISTANT_VIA=api-key`).
+ * Direct Provider API Key route (`ASSISTANT_VIA=api-key`).
  * Supports Anthropic (`claude-haiku-5-5` recommended), OpenAI (`gpt-4o-mini`), or Google Gemini (`gemini-2.5-flash`)
  * directly via fetch, with no proxy or gateway required.
  */
@@ -295,7 +295,7 @@ export function apiKeyRouteOf(o: { apiKey?: ApiKeyOpts; model?: string; reflectM
     ready: true,
     ask: async (p) => {
       const got = await ask({ ...p, model: p.model || model });
-      o.log?.(`bino: ${p.model || model} (Direct API Key), $${got.cost.toFixed(4)}`);
+      o.log?.(`model: ${p.model || model} (Direct API Key), $${got.cost.toFixed(4)}`);
       return got;
     },
   };
@@ -316,7 +316,7 @@ const OPENROUTER_MODELS: Record<string, string> = {
 export const openRouterModelOf = (m: string | undefined) =>
   OPENROUTER_MODELS[(m ?? "").trim().toLowerCase()] ?? (m?.trim() || "anthropic/claude-3.5-haiku");
 
-/** OpenRouter route (`BINO_VIA=openrouter` / `ASSISTANT_VIA=openrouter`). */
+/** OpenRouter route (`ASSISTANT_VIA=openrouter`). */
 export function createOpenRouterAsk(opts: OpenRouterOpts = {}): Ask {
   const f = opts.fetchFn ?? fetch;
   const apiKey = opts.apiKey ?? fromEnv("OPENROUTER_API_KEY") ?? fromEnv("ASSISTANT_API_KEY") ?? "";
@@ -367,7 +367,7 @@ export function openRouterRouteOf(o: { openRouter?: OpenRouterOpts; model?: stri
     ready: true,
     ask: async (p) => {
       const got = await ask({ ...p, model: p.model || model });
-      o.log?.(`bino: ${p.model || model} (OpenRouter), $${got.cost.toFixed(4)}`);
+      o.log?.(`model: ${p.model || model} (OpenRouter), $${got.cost.toFixed(4)}`);
       return got;
     },
   };

@@ -29,7 +29,7 @@ export type SetupState = {
   /** Once it's done: the next pack whose setup isn't, in Today's order. */
   next?: { id: string; name: string };
 };
-/** A pack's own setup, for what walks through it elsewhere than its page (Bino's card, #420). */
+/** A pack's own setup, for what walks through it elsewhere than its page (#420). */
 export type SetupApi = {
   state(id: string): Promise<SetupState | undefined>;
   draw(id: string, step: string): Promise<DrawnStep | undefined>;
@@ -37,10 +37,10 @@ export type SetupApi = {
   next(id: string, step: string, form: Record<string, unknown>): Promise<{ ok: true } | { ok: false; error: string }>;
 };
 const setupApis = new WeakMap<App, SetupApi>();
-/** A built app's pack setups, for Bino's card (#420) and tests. */
+/** A built app's pack setups, for tests (#420). */
 export const setupApiOf = (app: App) => setupApis.get(app);
 
-export function welcomeRoutes(app: App, s: Pick<AppScope, "env" | "deps" | "hosted" | "packs" | "ctxOf" | "packLog" | "shown" | "layout" | "onboarding" | "page" | "noStore" | "keep" | "restarting" | "setupOf" | "setupLeft"> & { /** Bino answers here: the setup page offers it (#420). */ binoOn?: () => boolean }) {
+export function welcomeRoutes(app: App, s: Pick<AppScope, "env" | "deps" | "hosted" | "packs" | "ctxOf" | "packLog" | "shown" | "layout" | "onboarding" | "page" | "noStore" | "keep" | "restarting" | "setupOf" | "setupLeft">) {
   const { env, deps, hosted, packs, ctxOf, packLog, shown, layout, onboarding, page, noStore, keep, restarting, setupOf, setupLeft } = s;
   // ── The first run, the climb (src/pages/welcome.ts, #417): Today sends here until it's finished or skipped ──
   const setUp = () => !!(env.SETUP_DONE || deps.config?.stored.SETUP_DONE || onboarding.get().done);
@@ -158,7 +158,7 @@ export function welcomeRoutes(app: App, s: Pick<AppScope, "env" | "deps" | "host
       const online = hosted ? (await deps.machines?.().catch(() => []))?.some((m) => m.online) : true;
       const changed = Object.keys(pending).length > 0 || codeHostChanged();
       const manualRestart = changed && deps.config?.codeHostRestart === "manual";
-      view.summit = { on: k.map((x) => x.m.name), later, waits: hosted && !online, restarts: !!deps.restart && changed && !manualRestart, manualRestart, bino: s.binoOn?.() === true };
+      view.summit = { on: k.map((x) => x.m.name), later, waits: hosted && !online, restarts: !!deps.restart && changed && !manualRestart, manualRestart };
     }
     return noStore(await c.html(climbPage(view, steps, { refresh })));
   });
@@ -229,8 +229,7 @@ export function welcomeRoutes(app: App, s: Pick<AppScope, "env" | "deps" | "host
     const f = await c.req.parseBody();
     const asked = f["setup"];
     const then = typeof asked === "string" && setupPack(asked) ? `/setup/${asked}` : "/";
-    // …or "Carry on with Bino" (#94): the same post goes on to start Bino's setup chat (a 307 keeps it a POST, with its carry=1).
-    const go = f["carry"] === "1" && s.binoOn?.() ? (res: typeof c) => res.redirect("/bino/new", 307) : (res: typeof c) => res.redirect(then, 303);
+    const go = (res: typeof c) => res.redirect(then, 303);
     const on = new Set(pickedNow(scanNow().found));
     const ids = availableKit().map((m) => m.id);
     await layout.update((l) => ({ ...l, packsOff: [...new Set([...(l.packsOff ?? []).filter((x) => !on.has(x)), ...ids.filter((x) => !on.has(x))])] }));
@@ -284,7 +283,7 @@ export function welcomeRoutes(app: App, s: Pick<AppScope, "env" | "deps" | "host
   const setupView = async (p: Pack, at: number, error?: string, drawn?: DrawnStep): Promise<{ view: SetupView; status: 200 | 422 | 500 }> => {
     const { steps } = setupOf(p)!;
     const l = layout.get();
-    const view: SetupView = { bino: s.binoOn?.() === true, look: { theme: coreTheme(l.theme), accent: l.accent, font: l.font, motion: l.motion }, flags: shown().map((x) => ({ name: x.manifest.name, focus: x === p })), pack: { id: p.manifest.id, name: p.manifest.name }, steps, at, error };
+    const view: SetupView = { look: { theme: coreTheme(l.theme), accent: l.accent, font: l.font, motion: l.motion }, flags: shown().map((x) => ({ name: x.manifest.name, focus: x === p })), pack: { id: p.manifest.id, name: p.manifest.name }, steps, at, error };
     if (at >= steps.length) {
       // Done: the next pack whose setup isn't, in Today's order (#445).
       const next = shown().find((x) => x !== p && !!setupOf(x) && setupLeft(x).length > 0);

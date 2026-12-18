@@ -28,20 +28,20 @@ export function hostedSetup(b: SetupBindings, o: { tables?: boolean; off?: Off[]
   // With the built-in login the dial proves BRIDGE_KEY itself (#522): no service token.
   const builtIn = str(b.AUTH_MODE)?.trim().toLowerCase() === "passkey";
   const bridge = [builtIn || set(b.BRIDGE_CLIENT_ID), set(b.BRIDGE_KEY)];
-  // The same choice hostedBinoRoute makes (src/hosted/hub.ts): BINO_VIA=api-key goes straight to the provider.
+  // The same choice hostedModelRoute makes (src/hosted/hub.ts): ASSISTANT_VIA=api-key goes straight to the provider.
   const direct = String(str(b.ASSISTANT_VIA) ?? str(b.BINO_VIA) ?? "").trim().toLowerCase() === "api-key";
   const lines: HostedLine[] = [
     { name: "Database (D1)", on: isDb(b.DB), needed: true, what: "Dovre's own tables: settings, My list, the snapshot", fix: "Create one (`wrangler d1 create <name>`) and bind it as DB in wrangler.jsonc, with migrations_dir pointing at core's migrations/." },
     { name: "Its tables", on: isDb(b.DB) && o.tables !== false, needed: true, what: "D1's migrations applied", fix: "`wrangler d1 migrations apply <name> --remote` (the template's deploy script does it first)." },
     { name: "Who gets in", on: access, needed: true, what: "Every request carries a signed token from Cloudflare Access or your own issuer, or a session from the built-in passkey login, and is checked against it", fix: "Set the var AUTH_MODE to passkey for the built-in login (provision prints the link that makes your passkey). Or make a self-hosted Access application for the domain, then set the vars CF_ACCESS_TEAM (the team name) and CF_ACCESS_AUD (its AUD tag). Or, for another issuer: AUTH_ISSUER (https), AUTH_AUD, and AUTH_JWKS_URL if its keys aren't at /.well-known/jwks.json." },
     { name: "Allowed emails", on: set(b.ALLOWED_EMAILS), what: "Only these people, even if the Access policy lets more through", fix: "Set the var ALLOWED_EMAILS (comma-separated)." },
-    { name: "Live pages and Bino (HUB)", on: !!b.HUB, what: "Pages update by themselves; Bino answers", fix: "Bind the Durable Object: durable_objects HUB → DovreHub, a new_sqlite_classes migration, and `export { DovreHub } from \"dovre/hosted/hub.ts\"` in worker.ts." },
+    { name: "Live pages and review checks (HUB)", on: !!b.HUB, what: "Pages update by themselves; review checks run", fix: "Bind the Durable Object: durable_objects HUB → DovreHub, a new_sqlite_classes migration, and `export { DovreHub } from \"dovre/hosted/hub.ts\"` in worker.ts." },
     { name: "Icons and fonts (ASSETS)", on: !!b.ASSETS, what: "The app icon, Nordwand Mono and packs' WebAssembly files", fix: "build: { command: \"node ../dovre/src/packs/assets.ts --out .assets\" } and assets: { directory: \".assets\", binding: \"ASSETS\", run_worker_first: true } in wrangler.jsonc." },
     { name: "GitHub", on: !!o.githubToken || set(b.GITHUB_TOKEN), what: "Pull requests and deploys on Today", fix: "Sign in with GitHub (`pnpm instance provision <dir> --github`), or `wrangler secret put GITHUB_TOKEN` (a fine-grained token, read-only on the repos you track)." },
     { name: "Add packs from here", on: set(b.INSTANCE_REPO), what: "Packs' Add opens a PR on the instance repo; merge it and deploy", fix: "Set the var INSTANCE_REPO (the instance repo, owner/name) and give the GitHub token contents and pull-request write on that one repo." },
     direct
-      ? { name: "Bino's model (your key)", on: [b.ASSISTANT_API_KEY, b.ANTHROPIC_API_KEY, b.OPENAI_API_KEY, b.GEMINI_API_KEY].some(set), what: "Bino's answers, straight from the provider with your key", fix: "`wrangler secret put ASSISTANT_API_KEY` (an Anthropic, OpenAI or Gemini key)." }
-      : { name: "Bino's model (AI Gateway)", on: set(b.CF_AIG_TOKEN), what: "Bino's answers, through Cloudflare AI Gateway", fix: "Make a gateway (AI_GATEWAY, default dovre) with your Anthropic key in it, then `wrangler secret put CF_AIG_TOKEN`. Or BINO_VIA=api-key with ASSISTANT_API_KEY, straight to the provider." },
+      ? { name: "Review model (your key)", on: [b.ASSISTANT_API_KEY, b.ANTHROPIC_API_KEY, b.OPENAI_API_KEY, b.GEMINI_API_KEY].some(set), what: "Reviews and checks, straight from the provider with your key", fix: "`wrangler secret put ASSISTANT_API_KEY` (an Anthropic, OpenAI or Gemini key)." }
+      : { name: "Review model (AI Gateway)", on: set(b.CF_AIG_TOKEN), what: "Reviews and checks, through Cloudflare AI Gateway", fix: "Make a gateway (AI_GATEWAY, default dovre) with your Anthropic key in it, then `wrangler secret put CF_AIG_TOKEN`. Or ASSISTANT_VIA=api-key with ASSISTANT_API_KEY, straight to the provider." },
     {
       name: "The Mac's agents (bridge)",
       on: bridge[0]! && bridge[1]!,

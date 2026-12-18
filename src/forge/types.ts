@@ -69,7 +69,7 @@ export type Forge = {
   issues?(login: string, owners: string, opts?: { triage?: string[] }): Promise<IssueSets>;
   /** One issue as it is now (for re-checking before a write); undefined: no such issue. Absent: no writes. */
   issue?(repo: string, number: number): Promise<Issue | undefined>;
-  /** One issue or PR in full (its description, latest comments and reviews), for Bino's lookups and agents' tools. Absent: none. */
+  /** One issue or PR in full (its description, latest comments and reviews), for agents' lookups and tools. Absent: none. */
   thread?(repo: string, number: number): Promise<Thread | undefined>;
   /** Issues and PRs in these owners' accounts matching words, newest first (15 at most). Absent: none. */
   searchThreads?(owners: string[], words: string): Promise<ThreadHit[]>;

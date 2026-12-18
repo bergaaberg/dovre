@@ -292,19 +292,8 @@ details > summary { cursor: pointer; }
   .tabbar b.hot { background: var(--warn); }
   body:has(.tabbar) .wrap { padding-bottom: calc(66px + var(--sab)); }
   body:has(.tabbar) .docks { bottom: calc(70px + var(--sab)); }
-  /* Bino's button in the middle of the bar (the tab-gap holds its place): round, raised above the bar's
-     edge, a ring of the page's colour around it so it reads as set into the bar. */
-  .tab-gap { display: block; }
-  .tabbar.gap-21 { grid-template-columns: 1fr 1fr 76px 2fr; }
-  .tabbar.gap-22 { grid-template-columns: 1fr 1fr 76px 1fr 1fr; }
-  .tabbar.gap-32 { grid-template-columns: 2fr 2fr 2fr 76px 3fr 3fr; }
-  body:has(.tab-gap) #bdock-btn { position: fixed; left: calc(50% - 31px); bottom: calc(10px + var(--sab)); z-index: 1; width: 62px; height: 62px; padding: 0; justify-content: center; border-width: 1.5px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, var(--surface-2), var(--surface) 70%); box-shadow: 0 0 0 5px var(--bg), 0 0 0 6px var(--line), 0 10px 24px -10px var(--accent); transition: transform .15s ease-out; }
-  body:has(.tab-gap) #bdock-btn:active { transform: scale(.94); }
-  body:has(.tab-gap) .bino-btn span { display: none; }
-  body:has(.tab-gap) .bino-btn svg { width: 26px; height: 26px; }
-  body:has(.side.open) #bdock-btn { display: none; }
   /* A pack's dock button would float over the page above the bar: on the phone its page is in More instead. */
-  body:has(.tabbar) .tdock:not(#bdock) { display: none; }
+  body:has(.tabbar) .tdock { display: none; }
 }
 a.ava { text-decoration: none; }/* Search (Ctrl K): the button in the top bar, and the palette it opens (src/ui/app.js.ts) */
 .search-btn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 7px 5px 10px; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--surface); color: var(--ink-3); text-decoration: none; }
@@ -977,33 +966,7 @@ button.link:hover { color: var(--ink); }
 .todo-older > summary { cursor: pointer; color: var(--ink-3); margin: 4px 0 8px; }
 a.ref { font-family: var(--mono); font-size: .92em; }
 
-/* ── Bino, the assistant: a conversation, a plan card, what it remembers ── */
-.bino-msgs { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
-/* What I said is a tinted bubble on the right; Bino's answer is prose across the column, unboxed. */
-.bino-msg { max-width: min(52rem, 100%); justify-self: start; }
-.bino-msg.you { padding: 10px 16px; max-width: min(40rem, 82%); justify-self: end; background: var(--accent-soft); border-radius: 18px 18px 4px 18px; }
-.bino-msg.bino { width: 100%; padding: 2px 0; }
-/* The same speaker again: closer. */
-.bino-msg.cont { margin-top: -8px; }
-.bino-msg.pending { opacity: .6; }
-.bino-msg.writing .bino-text > :last-child::after { content: ""; display: inline-block; width: .45em; height: 1em; background: var(--accent); margin-left: 2px; vertical-align: -.14em; animation: blink 1.05s steps(1) infinite; }
-.bino-gap { justify-self: center; font-size: var(--fs-xs); color: var(--ink-3); }
-.bino-msg .bino-text ul.md-list { padding-left: 1.6em; } .bino-msg .bino-text ol.md-list { padding-left: 2.4em; }
-.bino-text > :first-child { margin-top: 0; } .bino-text > :last-child { margin-bottom: 0; }
-/* Under an answer, quiet: when, what it cost and looked up; Copy and Retry show on hover (and under the last). */
-.bino-msg-f { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 8px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
-.bino-meta { overflow-wrap: anywhere; }
-.bino-tools { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
-.bino-msg:hover .bino-tools, .bino-msg:focus-within .bino-tools, .bino-msgs > .bino-msg:last-child .bino-tools { opacity: 1; }
-.bino-tools form { display: contents; }
-.bino-tools button { padding: 1px 6px; border: 0; background: none; font-size: var(--fs-xs); color: var(--ink-3); }
-.bino-tools button:hover { color: var(--ink); background: var(--surface-2); }
-@media (hover: none) { .bino-tools { opacity: 1; } }
-.bino-thinking { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; color: var(--ink-3); }
-.bino-thinking.writing { margin-top: 6px; font-size: var(--fs-s); }
-.bino-after { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; }
-.bino-after .notes { margin: 0; }
-/* Bino writing: three dots in a bubble. */
+/* Writing: three dots in a bubble. */
 .typing { display: inline-flex; gap: 4px; padding: 9px 12px; border: 1px solid var(--accent-line); border-radius: var(--r); border-bottom-left-radius: 4px; background: var(--surface); }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: typing 1.2s infinite ease-in-out; }
 .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
@@ -1013,23 +976,11 @@ a.ref { font-family: var(--mono); font-size: .92em; }
 .new-pill[hidden] { display: none; }
 .mylist { display: flex; margin: 0 0 .8rem; }
 #end { display: block; scroll-margin-bottom: 140px; }
-/* Docks: Bino's and the packs' buttons at the bottom right of every page; open, a panel above one (a frame of its /…/dock page). */
+/* Docks: the packs' buttons at the bottom right of every page; open, a panel above one (a frame of its /…/dock page). */
 .docks { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
 .tdock { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
 .tdock > * { pointer-events: auto; }
 .tdock-btn { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font: 600 var(--fs-s)/1.2 var(--sans); text-decoration: none; box-shadow: var(--shadow); }
-.bino-btn { gap: 8px; }
-.bino-btn svg { width: 18px; height: 18px; color: var(--accent); }
-/* Without a margin beside the content, the pill would sit over its right edge: a round icon there instead,
-   the label on hover (#266). The phone's tab bar holds it in its own gap. */
-@media (max-width: 1759px) {
-  .bino-btn { position: relative; width: 44px; height: 44px; padding: 0; justify-content: center; }
-  .bino-btn span { display: none; }
-  .bino-btn svg { width: 22px; height: 22px; }
-  .bino-btn:hover span, .bino-btn:focus-visible span { display: block; position: absolute; right: calc(100% + 8px); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); white-space: nowrap; box-shadow: var(--shadow); }
-}
-/* Bino's button when a pack draws its face (bino.face): the face is the button. */
-.tdock-btn.face-btn { position: relative; width: 64px; height: 64px; padding: 0; justify-content: center; border-radius: 18px; overflow: visible; }
 .tdock-btn:hover, .tdock.open .tdock-btn { border-color: var(--accent); color: var(--accent); }
 .tdock-btn b { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); }
 .tdock-btn b.hot { background: var(--warn-soft); color: var(--warn); }
@@ -1061,148 +1012,10 @@ body:has(.docks) .foot p { margin-bottom: 64px; }
 .dock-page { height: 100vh; display: flex; flex-direction: column; background: var(--bg); font-size: var(--fs-s); }
 .dock-h { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .dock-h h1 { flex: 1; min-width: 0; margin: 0; font: 600 var(--fs-m)/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-l { padding: 4px 8px; border-radius: var(--r-s); font-size: var(--fs-xs); color: var(--ink-2); text-decoration: none; }
-.dock-l:hover { background: var(--hover); }
 .dock-i { padding: 2px 9px; border-radius: var(--r-s); font-size: var(--fs-m); line-height: 1.4; color: var(--ink-2); text-decoration: none; }
 .dock-i:hover { background: var(--hover); color: var(--ink); }
 .dock-b { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; }
 .dock-b #end { scroll-margin-bottom: 0; }
-.dock-compose { flex: none; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
-.todo-item.proposal { align-items: center; }
-.todo-item.proposal .notes { margin: 2px 0 0; }
-/* The /bino workspace: conversations, the chat, what Bino sees. It fills the screen and the page itself
-   doesn't scroll: each column scrolls on its own, the header stays, and the box stays at the chat's foot. */
-body:has(.bino-ws) .shell { height: 100vh; height: 100dvh; min-height: 0; }
-body:has(.bino-ws) .wrap { display: flex; flex-direction: column; min-height: 0; }
-body:has(.bino-ws) main.page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 16px; }
-body:has(.bino-ws) .foot { display: none; }
-body:has(.bino-ws) .page-head { flex: none; margin: 0 0 12px; align-items: center; flex-wrap: nowrap; }
-body:has(.bino-ws) .head-top { margin: 0 0 4px; }
-body:has(.bino-ws) .page-head h1 { font-size: 26px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:has(.bino-ws) .page-head .titles { min-width: 0; }
-body:has(.bino-ws) .page-head .sub { font-size: var(--fs-s); margin-top: 2px; }
-.bino-ws { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) minmax(240px, 300px); grid-template-rows: minmax(0, 1fr); gap: 22px; }
-.bino-nav, .bino-side { display: flex; flex-direction: column; min-height: 0; padding-bottom: 14px; }
-.bino-side { overflow-y: auto; scrollbar-width: thin; }
-.bino-side .panel { margin-bottom: 12px; padding: 12px 14px 8px; box-shadow: none; }
-.bino-side .panel-head { padding-bottom: 6px; }
-.bino-side .panel-head h2 { font-size: var(--fs-m); font-weight: 600; }
-.bino-main { min-height: 0; display: flex; flex-direction: column; }
-.bino-pane-b { display: none; }
-.bino-nav-h { display: flex; margin: 0 0 8px; }
-.bino-nav-h .btn { flex: 1; }
-.bino-find { margin: 0 0 8px; }
-.bino-find input { width: 100%; }
-#bino-nav { min-height: 0; display: flex; flex-direction: column; }
-.bino-nav-s { overflow-y: auto; min-height: 0; padding-right: 2px; }
-.bino-found { margin: 0 0 8px; font-size: var(--fs-xs); }
-.bino-group + .bino-group { margin-top: 12px; }
-.bino-group .bino-starts-h { margin: 0 0 2px; }
-.bino-group .bino-convs li + li { border-top: 0; }
-.bino-ci { position: relative; display: flex; align-items: flex-start; border-radius: var(--r-s); }
-.bino-convs .bino-ci > a { flex: 1; min-width: 0; padding: 6px 8px; }
-.bino-ci > a .bino-conv-t { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bino-ci:hover, .bino-ci:focus-within { background: var(--hover); }
-.bino-ci.on { background: var(--accent-soft); }
-.bino-ci.on .bino-conv-t { color: var(--accent); font-weight: 600; }
-.bino-ci-m > summary { list-style: none; cursor: pointer; margin: 4px 2px 0 0; opacity: .55; }
-.bino-ci-m > summary::-webkit-details-marker { display: none; }
-.bino-ci:hover .bino-ci-m > summary, .bino-ci-m[open] > summary, .bino-ci-m > summary:focus-visible { opacity: 1; }
-.bino-ci-menu { position: absolute; right: 0; top: calc(100% + 2px); z-index: 5; width: min(260px, 80vw); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--surface); box-shadow: var(--shadow); }
-.bino-rename { display: flex; gap: 6px; }
-.bino-rename input { flex: 1; min-width: 0; }
-.bino-sees { margin: 0 0 10px; font-size: var(--fs-s); color: var(--ink-2); }
-.bino-todos { margin: 0; }
-.bino-todo { display: grid; gap: 2px; justify-items: start; width: 100%; padding: 7px 0; border: 0; text-align: left; font-weight: 400; background: transparent; }
-.bino-todo:hover .bino-conv-t { color: var(--accent); }
-.bino-todo .t3 { font-size: var(--fs-xs); }
-.bino-thread { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 52rem; }
-.bino-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 16px 0; scrollbar-width: thin; }
-.bino-scroll .bino-msgs { margin-top: 0; }
-.bino-thread > .bino-compose { flex: none; margin: 0 0 14px; }
-.bino-main > .bino-compose { margin: 12px 0 0; }
-.bino-compose { margin: 18px 0 0; background: var(--surface); border: 1px solid var(--control); border-radius: var(--r); box-shadow: var(--shadow); }
-.bino-compose:focus-within { border-color: var(--accent); }
-.bino-compose textarea { display: block; border: 0; background: transparent; padding: 16px 18px 6px; font-size: var(--fs-m); line-height: 1.55; min-height: 4.8em; max-height: 50vh; resize: none; field-sizing: content; }
-.bino-compose textarea:focus { outline: 0; }
-.bino-compose-f { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 8px 10px 10px 18px; }
-.bino-compose-f .hint { color: var(--ink-3); font-size: var(--fs-xs); margin-right: auto; }
-.bino-compose.dock-compose { display: block; padding: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
-.dock-b > .bino-compose.dock-compose { margin: 10px 0 0; border-width: 1px; border-radius: var(--r); }
-.dock-compose .bino-compose-f .hint { display: none; }
-.dock-b .bino-chips { margin: 0 0 6px; }
-.bino-compose.dock-compose textarea { min-height: 2.4em; max-height: 40vh; padding: 10px 12px 4px; font-size: var(--fs-s); }
-.dock-recent { position: relative; }
-.dock-recent > summary { list-style: none; cursor: pointer; }
-.dock-recent > summary::-webkit-details-marker { display: none; }
-.dock-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: min(300px, 80vw); max-height: 60vh; overflow-y: auto; margin: 0; padding: 4px 10px; list-style: none; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--surface); box-shadow: var(--shadow); }
-.dock-menu li + li { border-top: 1px solid var(--line); }
-.dock-menu a { display: grid; gap: 2px; padding: 7px 0; text-decoration: none; }
-.dock-menu a:hover .bino-conv-t { color: var(--accent); }
-.dock-menu .t3 { font-size: var(--fs-xs); }
-.dock-b .bino-starts-h { margin: 10px 0 4px; }
-.bino-msg.pending .bino-text { white-space: pre-wrap; }
-.dock-b .bino-msgs { margin-top: 8px; }
-.bino-starts { border-top: 1px solid var(--line); padding: 12px 18px 16px; }
-.bino-starts-h { margin: 0 0 8px; font: 600 11px/1.2 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
-.bino-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.bino-chip { font-weight: 500; border-radius: 999px; padding: 7px 13px; text-align: left; max-width: 100%; }
-.bino-chip.todo { border-style: dashed; }
-.bino-chip.todo .t3 { font-weight: 600; }
-.bino-convs li + li { border-top: 1px solid var(--line); }
-.bino-convs a { display: grid; gap: 2px; padding: 8px 0; text-decoration: none; }
-.bino-conv-t { font-weight: 600; overflow-wrap: anywhere; }
-.bino-convs a:hover .bino-conv-t { color: var(--accent); }
-.bino-convs .t3 { font-size: var(--fs-xs); }
-.bino-plan { margin: 12px 0 0; padding: 12px 14px; border: 1px dashed var(--accent-line); border-radius: var(--r-s); background: var(--accent-soft); }
-.bino-plan.done { border-style: solid; }
-.bino-plan-h { margin: 0 0 8px; font: 600 var(--fs-s)/1.4 var(--sans); color: var(--accent); }
-/* A setting's card (#185): what it is now, an arrow, what it would become (a picker, or said). */
-.bino-set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
-.bino-set > select, .bino-set > input { width: auto; min-width: 0; max-width: 100%; flex: 0 1 16rem; }
-.bino-plan.done > p { margin: 0; }
-.bino-plan.done > .buttons { margin-top: 8px; }
-/* A pack's setup in a conversation (#420): the finished steps as lines, the step to show as a card; "With Bino" at a strip row's end. */
-.item > .trail .su-bino { margin: 0; }
-.bino-setup { margin: 14px 0 0; }
-.bino-setup > .bino-plan:first-child { margin-top: 0; }
-.bino-done { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-s); color: var(--ink-2); }
-.bino-done span { color: var(--accent); }
-.bino-step-t { margin: 0 0 10px; font: 600 var(--fs-m)/1.35 var(--sans); }
-.bino-left-h { margin: 8px 0 4px; font-size: var(--fs-s); color: var(--ink-2); }
-.bino-left { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-s); }
-.bino-left li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.bino-left form { margin: 0; }
-.bino-step-b { margin: 0 0 12px; }
-.bino-step .buttons { align-items: center; }
-.bino-steps { margin: 8px 0; padding-left: 1.4em; display: grid; gap: 6px; }
-.bino-step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
-.bino-target { margin: 8px 0; border: 0; padding: 0; display: flex; gap: 14px; flex-wrap: wrap; }
-.bino-convs, .bino-mems { list-style: none; margin: 0; padding: 0; display: grid; }
-.bino-mems { gap: 8px; font-size: var(--fs-s); }
-.bino-mems li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
-/* Narrower: what Bino sees is a drawer from the right (Details); on a phone the conversations are one from the left (Chats). */
-.bino-ws[data-open]::before { content: ""; position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .45); }
-@media (max-width: 1200px) {
-  .bino-ws { grid-template-columns: minmax(190px, 230px) minmax(0, 1fr); }
-  [data-bino-pane="side"] { display: inline-flex; }
-  .bino-side { display: none; }
-  .bino-ws[data-open="side"] .bino-side { display: flex; position: fixed; z-index: 61; top: 0; right: 0; bottom: 0; width: min(340px, 88vw); padding: 16px 14px; background: var(--bg); border-left: 1px solid var(--line-2); box-shadow: var(--shadow); }
-}
-@media (max-width: 900px) {
-  .bino-ws { grid-template-columns: minmax(0, 1fr); }
-  [data-bino-pane="nav"] { display: inline-flex; }
-  .bino-nav { display: none; }
-  .bino-ws[data-open="nav"] .bino-nav { display: flex; position: fixed; z-index: 61; top: 0; left: 0; bottom: 0; width: min(320px, 86vw); padding: 16px 14px; background: var(--bg); border-right: 1px solid var(--line-2); box-shadow: var(--shadow); }
-  body:has(.bino-ws) main.page { padding-top: 10px; }
-  body:has(.bino-ws) .page-head h1 { font-size: 21px; }
-  body:has(.bino-ws) .page-head .sub { display: none; }
-  body:has(.bino-ws) .page-head .actions { flex-wrap: nowrap; }
-  body:has(.bino-ws) .page-head .harness { display: none; }
-  .bino-thread > .bino-compose { margin-bottom: 8px; }
-  .bino-compose-f .hint { display: none; }
-}
-@media (max-width: 640px) { .bino-step { grid-template-columns: 1fr; } }
 
 /* ── PR viewer (src/packs/core/prs/), diffs (src/pages/diffview.ts), code explorer (src/pages/code.ts) ── */
 .pr-meta { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }

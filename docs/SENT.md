@@ -1,6 +1,6 @@
 # What Dovre sends
 
-Dovre doesn't report home on its own. There are no usage stats, no update checks and no error reports. Bino, GitHub and your packs talk to your own services with your own keys, never through Dovre's.
+Dovre doesn't report home on its own. There are no usage stats, no update checks and no error reports. Review checks, GitHub and your packs talk to your own services with your own keys, never through Dovre's.
 
 These calls are the only ones that reach Dovre's own services, and you can check each one yourself. See them in **Settings → What Dovre sends**, download the record as JSON there, or run `dovre bridge sent` on a machine.
 

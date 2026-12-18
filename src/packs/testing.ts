@@ -17,8 +17,6 @@ import { shell } from "../html.ts";
 import type { Snapshot } from "../gather.ts";
 import type { Session } from "../sources/claude.ts";
 import type { Deploy, Ghe, Pr } from "../sources/ghe.ts";
-import { noMemory } from "./core/assistant/bino/memory.ts";
-import { routeOf } from "./core/assistant/bino/route.ts";
 import { checkoutIn, checkoutsIn } from "./checkouts.ts";
 import { loggedFor } from "./logged.ts";
 import { kvInMemory } from "./store.ts";
@@ -164,7 +162,7 @@ export function testList(): ListShare {
 }
 
 /**
- * What core keeps of a pack's lookups, as Bino gets them: `kinds` by their full names
+ * What core keeps of a pack's lookups, as agents get them: `kinds` by their full names
  * (`<id>.<kind>`), and `left`, a line for each one left out (a bad field, one past the caps).
  */
 export function keptLookups(pack: Pack, ctx: PackContext = testContext()): { kinds: string[]; left: string[] } {
@@ -262,8 +260,7 @@ export function testSnapshot(o: Partial<Snapshot> = {}): Snapshot {
 
 /**
  * Dovre around these packs, signed in, on a fresh database: `get` and `post` (a form, from this
- * app's own origin unless `headers` say otherwise) answer as the app would. GitHub answers nothing;
- * Bino is off.
+ * app's own origin unless `headers` say otherwise) answer as the app would. GitHub answers nothing.
  */
 export function packApp(packs: Pack[], o: { snapshot?: Snapshot; /** The instance's settings the packs read. */ env?: Record<string, string>; forge?: Pick<Forge, "id" | "name" | "can"> & Partial<Pick<Forge, "host" | "work" | "merged" | "repos" | "shipped" | "file" | "pr" | "dir" | "propose">>; hosted?: boolean; /** Local: the code folder packs see as `ctx.codeDir`. */ codeDir?: string; /** Local: the folder the packs' own folders (`ctx.dir()`) are made in; without it, `data/` where the tests run. */ dataDir?: string; /** A pack session (#353): no cockpit, and only `checkout` under codeDir. */ session?: { pack: string; checkout?: string }; /** A token's turn for /mcp (a session's own, #371). */ mcpTurns?: (token: string) => { id: string; repo: string; cwd: string } | undefined; /** A made-up model for `ctx.complete` (#466); a pack still needs my OK on its Settings page. */ ai?: AiRoute; /** A made-up runner for `ctx.agent` (#467); the same OK needed. */ agents?: AgentHost; /** A made-up Claude Code for `ctx.mcp` (#488); the same OK needed. */ mcp?: McpRun } = {}) {
   const db = openDb();
@@ -271,7 +268,7 @@ export function packApp(packs: Pack[], o: { snapshot?: Snapshot; /** The instanc
   const gatherer = { get: async () => s, stale: () => {}, gathering: () => false, peek: () => s };
   const ghe: Ghe = { host: "acme.ghe.com", rest: () => Promise.reject(new Error("no GitHub in tests")), graphql: () => Promise.reject(new Error("no GitHub in tests")) };
   const env = { GHE_HOST: "acme.ghe.com", GHE_ORG: "ACME", LAUNCH_TOKEN: "test-token", CODE_DIR: o.codeDir ?? "x", CLAUDE_DIR: "x", DB: db.DB, ...(o.dataDir ? { U_DB: join(o.dataDir, "dovre.sqlite") } : {}) } as Env;
-  const app = createApp(env, { gatherer, ghe, forge: o.forge, bino: { route: routeOf({ via: "off" }), memory: noMemory("off in tests") }, packs: { ...activePacks(packs, { env: o.env ?? {}, hosted: !!o.hosted, which: () => "/bin/x" }), env: o.env ?? {}, core: [...CORE_PACKS] }, session: o.session, mcpTurns: o.mcpTurns, ai: o.ai, agents: o.agents, mcp: o.mcp });
+  const app = createApp(env, { gatherer, ghe, forge: o.forge, packs: { ...activePacks(packs, { env: o.env ?? {}, hosted: !!o.hosted, which: () => "/bin/x" }), env: o.env ?? {}, core: [...CORE_PACKS] }, session: o.session, mcpTurns: o.mcpTurns, ai: o.ai, agents: o.agents, mcp: o.mcp });
   // The packs' own tables (Pack.migrations) are made before the first request through get or post.
   const mounted = packsOf(app)!;
   const ready = initAll(mounted, mounted.ctxOf, () => {}, { init: false });

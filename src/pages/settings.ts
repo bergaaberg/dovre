@@ -43,12 +43,12 @@ export function setupLines(f: SetupFacts): SetupLine[] {
   const windows = (f.platform ?? process.platform) === "win32";
   return [
     { name: forgeName(f.ghe.host), on: true, what: `${forgeName(f.ghe.host) === f.ghe.host ? "" : `${f.ghe.host}, `}org ${f.ghe.org}, signed in as ${f.ghe.login}` },
-    f.claude ? { name: "Claude Code", on: true, what: `Agents can run in it: ${f.claude}` } : { name: "Claude Code", on: false, what: "Not found", fix: "Install it (`claude` on the PATH), or set CLAUDE_BIN in .dev.vars. Without it, Bino, summaries and reviews use Copilot through omp." },
-    f.omp ? { name: "omp", on: true, what: `Agents can run in it (Copilot models): ${f.omp}` } : { name: "omp", on: false, what: "Not found", fix: "Install it (`omp` on the PATH), or set OMP_BIN in .dev.vars. Copilot models need it: Bino and summaries without Claude Code." },
+    f.claude ? { name: "Claude Code", on: true, what: `Agents can run in it: ${f.claude}` } : { name: "Claude Code", on: false, what: "Not found", fix: "Install it (`claude` on the PATH), or set CLAUDE_BIN in .dev.vars. Without it, summaries and reviews use Copilot through omp." },
+    f.omp ? { name: "omp", on: true, what: `Agents can run in it (Copilot models): ${f.omp}` } : { name: "omp", on: false, what: "Not found", fix: "Install it (`omp` on the PATH), or set OMP_BIN in .dev.vars. Copilot models need it: summaries and reviews without Claude Code." },
     f.copilotCli
-      ? { name: "Copilot CLI", on: true, what: `Its sessions show on Agents; Bino and summaries can ask through it (Settings → Packs → Assistant): ${f.copilotCli}` }
-      : { name: "Copilot CLI", on: false, what: "Not found", fix: `Optional. Install it (${windows ? "winget install GitHub.Copilot" : "npm install -g @github/copilot"}) for its sessions on Agents, and to give Bino and summaries a way in without Claude Code; or set COPILOT_BIN in .dev.vars.` },
-    ...(f.copilot ? [f.copilot === "ready" ? { name: "Copilot", on: true, what: "Bino and summaries can use Copilot models through omp" } : { name: "Copilot", on: false, what: "Not set up", fix: f.copilot }] : []),
+      ? { name: "Copilot CLI", on: true, what: `Its sessions show on Agents; reviews and summaries can ask through it: ${f.copilotCli}` }
+      : { name: "Copilot CLI", on: false, what: "Not found", fix: `Optional. Install it (${windows ? "winget install GitHub.Copilot" : "npm install -g @github/copilot"}) for its sessions on Agents, and to give reviews and summaries a way in without Claude Code; or set COPILOT_BIN in .dev.vars.` },
+    ...(f.copilot ? [f.copilot === "ready" ? { name: "Copilot", on: true, what: "Reviews and summaries can use Copilot models through omp" } : { name: "Copilot", on: false, what: "Not set up", fix: f.copilot }] : []),
     ...(windows ? [f.edge ? { name: "Edge", on: true, what: "Opens Dovre as its own window" } : { name: "Edge", on: false, what: "Not found: the default browser opens it instead" }] : []),
     f.repos
       ? { name: "Code folder", on: true, what: `${f.repos} checkouts in ${f.codeDir}` }
@@ -122,15 +122,6 @@ export function workPanel(v: PanesView, canRestart: boolean) {
 export function edgePath(): string | undefined {
   if (process.platform !== "win32") return undefined;
   return [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter((b): b is string => !!b).map((b) => join(b, "Microsoft", "Edge", "Application", "msedge.exe")).find((p) => existsSync(p));
-}
-
-/** Settings → About (#94): Bino's setup chat, started again whenever: what else I work with, and what's left. */
-export function carryPanel(): Html {
-  return Panel({
-    title: "Set up with Bino",
-    id: "carry",
-    children: html`<p class="notes">Tell Bino what else you work with. It finds the packs for it, a card each, and keeps a list of what's set up and what's left. Nothing changes before you press.</p><form method="post" action="/bino/new"><input type="hidden" name="carry" value="1"><button type="submit" class="primary" data-busy="Starting">Set up with Bino</button></form>`,
-  });
 }
 
 export function setupPanel(lines: SetupLine[], title = "Setup") {
@@ -394,7 +385,7 @@ type RowsState = {
   layoutForm?: (o: { statsWeeks?: string; feedOff?: string[] }) => [string, string][];
 };
 
-const LOOK_ALSO: Record<string, string[]> = { theme: ["dark", "light", "mode", "colour", "color"], accent: ["colour", "color"], font: ["typeface", "sans", "serif", "mono"], textSize: ["font size", "zoom", "bigger", "smaller"], lineHeight: ["spacing", "leading"], binoButton: ["assistant", "avatar", "face"], motion: ["animation", "animations", "reduced motion", "movement"] };
+const LOOK_ALSO: Record<string, string[]> = { theme: ["dark", "light", "mode", "colour", "color"], accent: ["colour", "color"], font: ["typeface", "sans", "serif", "mono"], textSize: ["font size", "zoom", "bigger", "smaller"], lineHeight: ["spacing", "leading"], motion: ["animation", "animations", "reduced motion", "movement"] };
 const onOff = (on: boolean) => (on ? "On" : "Off");
 
 export function settingRows(s: RowsState): SettingRow[] {

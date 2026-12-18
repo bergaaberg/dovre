@@ -69,7 +69,7 @@ export type AgentCli = (typeof AGENT_CLIS)[number];
 /**
  * Which agent CLIs the agents pack uses (PLAN WP-M1): AGENT_HARNESSES names them, comma-separated;
  * unset or empty, every one this machine has. One left out isn't offered for a turn, its sessions
- * aren't listed, and it isn't a terminal program. Bino and summaries pick their own route.
+ * aren't listed, and it isn't a terminal program. Reviews and summaries pick their own route.
  */
 export function harnessesOn(setting: string | undefined): (h: AgentCli) => boolean {
   const list = (setting ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

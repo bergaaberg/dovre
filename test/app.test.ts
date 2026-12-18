@@ -10,7 +10,7 @@ import { historyPack } from "../src/packs/core/history/index.ts";
 import type { Run } from "../src/agents/runner.ts";
 import type { Pack } from "../src/packs/types.ts";
 
-const PAGES = ["/", "/terminal", "/code", "/compare", "/todo", "/bino", `/bino?q=${encodeURIComponent(H)}`, "/settings", `/settings?q=${encodeURIComponent(H)}`, "/settings/look", "/settings/layout", "/settings/notifications", "/settings/writes", "/settings/keys", "/settings/agents", "/settings/about", "/settings/calls", "/settings/sent", "/agents", "/agents/new", "/issues/new", "/issues/new?repo=ACME/FORMS", "/issues/new?kind=ticket&project=DEV", "/issues/new?kind=task", "/prs", "/worktrees", "/deploys", "/stacks", "/search", "/search?q=a", "/stats"];
+const PAGES = ["/", "/terminal", "/code", "/compare", "/todo", "/settings", `/settings?q=${encodeURIComponent(H)}`, "/settings/look", "/settings/layout", "/settings/notifications", "/settings/writes", "/settings/keys", "/settings/agents", "/settings/about", "/settings/calls", "/settings/sent", "/agents", "/agents/new", "/issues/new", "/issues/new?repo=ACME/FORMS", "/issues/new?kind=ticket&project=DEV", "/issues/new?kind=task", "/prs", "/worktrees", "/deploys", "/stacks", "/search", "/search?q=a", "/stats"];
 
 test("nobody without the cookie, or on another host, learns anything is here", async () => {
   const { app, get } = signedIn(snapshot());
@@ -94,7 +94,7 @@ test("Investigate (#214): the prompt from the link stays text, a bad repo or pag
   assertInert("/investigate", out);
   assert.ok(!out.includes('href="javascript:'));
   assert.doesNotMatch(out, /name="repo"/, "a repo that isn't owner/name is dropped");
-  assert.match(out, /<form method="post" action="\/bino\/new">/);
+  assert.match(out, /<form method="get" action="\/agents\/new[^"]*">/, "it hands the prompt to a new agent session");
   assert.match(out, /<input type="hidden" name="mode" value="plan">/);
   const ok = await (await get(`/investigate?${new URLSearchParams({ prompt: "look", repo: "ACME/shop-api", from: "/signals" })}`)).text();
   assert.match(ok, /name="repo" value="ACME\/shop-api"/);

@@ -10,13 +10,13 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
    packs/<id>/, packs.ts, worker.ts + wrangler config, .dev.vars
         │ packs import core as `dovre/pack.ts`; core never imports an instance
  Core's packs (src/packs/core/)
-   agents, assistant, autoreview, dependabot, deploys, history, prs, reviews, stacks,
+   agents, autoreview, dependabot, deploys, history, prs, reviews, stacks,
    terminal, todo, tracker
  Core (this repo)
    shell + kit, hub (live.ts), gather + snapshot, agent runner, search,
-   My list, Bino, notifications, actions log, Settings
+   My list, notifications, actions log, Settings
    src/pack.ts            the contract, as packs import it (`dovre/pack.ts`)
-   src/packs/types.ts     its types (PACK_API = "2.13")
+   src/packs/types.ts     its types (PACK_API = "2.14")
    src/packs/registry.ts  core's side of every hook
    src/packs/hooks.ts     every hook, as one table
    src/packs/mount.ts     each pack's ctx, and where its hooks and routes are mounted
@@ -26,7 +26,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
 - **Core's packs** use the same hooks as any pack, so they can be switched off.
   `test/packs.test.ts` fails if core imports them anywhere but the entry points. They aren't a
   trust tier (#480): today the entry points hand them things no outside pack gets (the forge
-  client, the agent runner, Bino's route), and that's a debt, not a rule. A pack outside core may
+  client, the agent runner, the review model's route), and that's a debt, not a rule. A pack outside core may
   get the same power through `ctx`, behind a grant where it matters (as `ctx.complete`,
   `ctx.agent` and `ctx.mcp` are). Each capability is designed once (a scoped forge client,
   `ctx.run`), not as one method per pack that leaves, and `ctx` grows as packs really leave.
@@ -37,7 +37,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
 | | Local (`src/index.ts`) | Hosted (`src/worker.ts`) |
 |---|---|---|
 | Packs from | `PACKS` folders, each `packs.ts` imported at start (`src/packs/load.ts`) | The instance's worker.ts calls `createWorker({ packs })` |
-| Core's packs | all of them (terminal when enabled; history with GitHub; reviews, stacks and dependabot where the forge has them) | agents (over the bridge), autoreview, history (GitHub), assistant, todo, prs, deploys, stacks and dependabot (where the forge has them), tracker; never reviews or terminal |
+| Core's packs | all of them (terminal when enabled; history with GitHub; reviews, stacks and dependabot where the forge has them) | agents (over the bridge), autoreview, history (GitHub), todo, prs, deploys, stacks and dependabot (where the forge has them), tracker; never reviews or terminal |
 | Refresh | interval, checked every 30 s | after a response (`waitUntil`) and on cron |
 | Extra hooks | `callback`, `ingest`, `acts`, `tools` | `scheduled`, `email` |
 
@@ -45,7 +45,7 @@ Both put core's packs first, then the instance's, and pass the list to `activePa
 
 A pack session (`src/run.ts`, #353) is a fourth entry: one pack from dovre-packs, on `createApp`
 with `session: { pack }`. Only the pack's paths, `/login`, `/assets/*` and `/events` answer
-(`sessionPath`); the frame holds the pack's own menu entries and no Bino, docks or questions. The
+(`sessionPath`); the frame holds the pack's own menu entries and no docks or questions. The
 launch token is made for the session and the database is in memory. Started on a checkout,
 the code folder is its parent and `ctx.checkouts()` / `ctx.checkout()` hold only that one. Its
 settings (#369) come from `--set`, the environment, then the core folder's `.dev.vars` (read only);
@@ -55,8 +55,8 @@ settings (#369) come from `--set`, the environment, then the core folder's `.dev
 The public demo uses a third entry, `createDemoWorker` (`dovre/demo/worker.ts`), from its own
 repo. It has no secrets, no D1 (reads return nothing, writes are dropped), no Access and no
 bridge. Every visitor is `visitor@demo.dovre.dev`, which no setting can enable in a real
-instance. Non-GET requests get a read-only 403, except scripted Bino and what `allowWrite`
-allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted `answers`.
+instance. Non-GET requests get a read-only 403, except what `allowWrite`
+allows. The demo repo supplies fake packs, fixtures, and a fake `fetch`.
 
 ## A pack's life
 
@@ -77,7 +77,7 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
    that narrows (the agents pack's `auto`: `AutoShare` and `autoOf` in its `share.ts`, which
    Auto review imports and nothing else of that pack).
    A pack that only `uses` another (1.11) reads its shares the same way while it's on, and stays
-   on without it. Core reads shares too: Bino, search and New work find My list as `list`.
+   on without it. Core reads shares too: search and New work find My list as `list`.
    Links to the agents pack's pages come from its `agent` share (1.12), so they go away with it.
 4. **Mounted** (`createApp`). Each pack gets its own `PackContext`. If `available` says no or
    throws, the pack is off. Routes go on a sub-app mounted after the guard and all core routes.
@@ -161,7 +161,7 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
   its items over. A replaced pack that replaces others gives them back.
 - **Markdown.** Core's Markdown marks a closed fence's language (`pre.code[data-lang]`) and its
   math (`code[data-tex]`, a `$$` block as a `math` fence), so a pack's script may draw them in
-  place (mermaid in Bino's answers). Without one, the source shows.
+  place (mermaid in a task's notes). Without one, the source shows.
 - **Motion.** A pack's motion stops under `prefers-reduced-motion` only while `<html>` isn't
   `data-motion="always"` (Settings → Look → Motion): scope those rules under
   `:root:not([data-motion="always"])`, and check the attribute in scripts too.
@@ -217,7 +217,6 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
 | Stats | `stats` (chart, headline number or bar list); Stats exists only while a pack draws there | from memory |
 | Search | `pages`, `finds` | from memory |
 | Attention | `needs` (+ manifest `rings`), `banner`, `dock` | from memory |
-| Bino | `bino`, `about`, `lookups`, `acts` (local) | `bino` from memory; `about` may read its app (2 s at most); lookups run when Bino asks (8 s at most); acts run in the background |
 | Core pages | `slots` (20 in `SlotMap`) | from memory |
 | Framing | `frames`: `https://` origins its pages may frame | from memory |
 | Links | `refs` (ticket keys), `linked` (PR links to look up) | from memory |
@@ -225,7 +224,8 @@ allows. The demo repo supplies fake packs, fixtures, a fake `fetch` and scripted
 | Setup | `setup`: its page at `/setup/<id>`, a step for each in manifest `onboard` | on request |
 | Pulse | `pulse`: working/asking counts, trouble, on duty | from memory |
 | Lifecycle | `available`, `migrations` (its own tables, run once each before `init`), `init`, `refresh`, `beforePage`, `dispose` | `beforePage`: 1.5 s total |
-| Outside callers | `callback`, `ingest`, `tools`, `orient`, `scheduled` and `email` (hosted) | when called |
+| Outside callers | `callback`, `ingest`, `tools`, `orient`, `bino` (the agents' map), `lookups`, `scheduled` and `email` (hosted) | when called; `bino` from memory; lookups 8 s at most |
+| Retired | `about`, `acts`: kept in the type so 2.13 packs still load, never called | never |
 | Forge | `forge` (`src/forge/types.ts`): PRs, CI, notifications, deploys when `FORGE` is its id | once, before `init` |
 
 **Pages draw from memory.** A pack reads its app in `refresh` or `scheduled`, keeps the result,
@@ -265,7 +265,7 @@ These guard against mistakes, not malice: a pack is code its owner chose to run.
 - Caps: 3 docks; acts 5 per pack, 8 fields each, 12 total; lookups 5 per pack, 6 fields each, 16 total,
   4000 characters a result, 3 rounds an answer; finds 500 per pack; linked PRs 200;
   glance 2; brief 12; lane 200; pulse counts 0–99 and 5 troubles of 80 chars, local links only.
-- A dock's `key` is one free capital letter (B is Bino's), first come first served.
+- A dock's `key` is one free capital letter , first come first served.
 
 **Namespaces.** Need keys, ring tags and act kinds are prefixed with the pack id. A ring kind
 already taken is refused. A route can't shadow core or another pack.
@@ -297,13 +297,12 @@ Also:
   `kind: "<id>.<kind>"` (listed in `writes`). Each kind takes one click unless Settings →
   Writes sets it to ask twice.
 - A pack showing content not fit for a model (chats, mail, query results) sets `private`: from
-  its pages, Bino hears only the pack's name.
-- `bino` and `about` give names, states and counts. Never content, addresses or tokens.
+  its pages, agents' map (`dovre_map`) hears only the pack's name.
+- `bino` gives names, states and counts, for agents' map. Never content, addresses or tokens.
   A pack without `bino` is heard through what it shows on Today (glance, needs, pulse, the
-  last day's feed), unless it's `private`. A page without `about` is named, with the pack's
-  needs that point at it.
+  last day's feed), unless it's `private`.
 - `Investigate({ prompt, repo })` (kit) puts an Investigate button on a pack's card. It opens
-  `/investigate`, which hands the prompt to Bino or to a new agent session in plan mode. The
+  `/investigate`, which hands the prompt to a new agent session in plan mode. The
   prompt follows the same rule as `bino`.
 - Styles: give every rule a class of the pack's own (`.<id>-…`); restyle a kit component only
   inside it (`.mypack .item`). Tables go in `.table-wrap`; wide content scrolls inside the pack.
@@ -400,13 +399,14 @@ Also:
   | 2.4 | `Pack.themes`: themes as palette tokens (`PackTheme`, `THEME_TOKENS`), checked for contrast and written into the stylesheet by core, picked on Settings → Look; in tests, `assertThemes`. |
   | 2.5 | A setting's `default` (what `ctx.env[key]` reads while it's unset, shown on Settings, and what "changed" is measured against) and `kind: "number"` with `min` and `max` (a number field; a value that isn't a whole number within them isn't saved, and reads as unset). |
   | 2.6 | `forge().shipped(since)`: what shipped in the owners' repos since a day (`YYYY-MM-DD`, 92 days back at most), as a `ForgeShipped`: the PRs merged (repo, number, title, url, mergedAt, author; the 3000 newest at most, `more` when there were more), the releases published (drafts left out) and the tags with no release, each newest first and kept a few minutes. Optional like the other reads: a forge that doesn't say has none. |
-  | 2.7 | A need's `person` (`PackNeed.person`): the one person it's for, by the email they sign in with. Only they are told of it: its row in what needs me, its ring and what Bino hears of it. Without it a need is everyone's on the cockpit, as before. Read for no one (local), a need that names someone is left out, and one whose `person` isn't text is dropped, never widened. A pack that sets it declares `api: "2.7"`, or an older core would show the need to all. |
+  | 2.7 | A need's `person` (`PackNeed.person`): the one person it's for, by the email they sign in with. Only they are told of it: its row in what needs me and its ring. Without it a need is everyone's on the cockpit, as before. Read for no one (local), a need that names someone is left out, and one whose `person` isn't text is dropped, never widened. A pack that sets it declares `api: "2.7"`, or an older core would show the need to all. |
   | 2.8 | A pack declaring `manifest.rex` can use the hosted `ctx.rex` to list verified worktrees, launch a fixed agent in Rex, or focus a task pane on the viewer’s opted-in machine. The Mac validates its own checkouts and arguments. |
   | 2.9 | `manifest.pageData: "cached"` makes a pack’s own routes skip global before-page refreshes and draws the shell from the last snapshot or its empty state. The pack chooses when to load external data. |
   | 2.10 | Rex pane resume lets opted-in packs send `rex.resume` to focus a verified live coding agent pane on its paired Mac. |
   | 2.11 | `Pack.orient` (`PackOrient`: `map`, `brief`, `next`) lets non-private packs feed core's read-only MCP orientation tools (`dovre_map`, `dovre_brief`, `dovre_next`), and `PackTool.readOnly` marks tools safe for read-only external MCP tokens (#596). |
   | 2.12 | `today.capture` slot in `SlotMap` places a compact quick-capture control in Today's header strip (#601). |
   | 2.13 | `review.context` slot in `SlotMap` (`ReviewContextRef`) lets packs attach matched repo rules and architecture/design doc paths to PR reviews and auto-reviews, bounded by `MAX_CONTEXT` (#598). |
+  | 2.14 | Bino is gone: `about` and `acts` are retired (never called), `bino.face` is ignored; `bino` lines and `lookups` now feed agents (`dovre_map`) only. Nothing new to use. |
 
 ## Open questions
 
@@ -414,15 +414,3 @@ Teams and Data moved to instance packs (2026-10-26), the avatar to dovre-packs (
 2026-10-27); `test/boundary.test.ts` keeps them out of core. Pack options live in manifest
 `settings`; `src/config.ts` `KEYS` is core's only.
 
-1. **Hosted Bino proposes only cards that are forms to the app.** It runs in the Durable Object,
-   which has no packs, so packs' `acts` and dev tasks are local only. A bug report (its card
-   opens `/bug`) and a setting of Dovre's (#185: its card posts to the Worker, which sends the
-   setting's own Settings route its form) work in both, and so does a pack's setup walked through
-   in a conversation (#420: the step is drawn by the Worker from what the pack saved, its Next posts
-   there, and the object keeps only the pack's id and Bino's opening line), and the setup chat after
-   the climb (#94: the Worker sends the pack catalogue with each message as a brief the object holds
-   for that one answer, never stores; each pack card posts to the Worker, whose Add is the Packs
-   page's, and its layout card, "Today, arranged", posts there too, which sends `/settings/layout`
-   its whole form with the cards, tabs and stats it names put in, `src/arrange.ts`). It does get packs' `bino` lines through the page context, and it
-   looks up through the Worker: the instance exports a `BinoLookups` entrypoint and binds it to
-   itself as `BINO_LOOKUPS` (`src/hosted/lookups.ts`).

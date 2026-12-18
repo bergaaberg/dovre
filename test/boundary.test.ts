@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { GENERAL, PANE_IDS } from "../src/config.ts";
 import { loadEnv } from "../src/env.ts";
-import { ACTS } from "../src/packs/core/assistant/bino/context.ts";
 import { STYLE } from "../src/ui/style.ts";
 import { signedIn, snapshot } from "./helpers.ts";
 
@@ -37,7 +36,6 @@ test("Teams is a pack: core has none of its code, panes, settings, routes, style
   for (const path of ["/teams", "/teams/dock", "/outlook"]) assert.equal((await get(path)).status, 404, path);
 
   for (const cls of ["tchat", "tmsg", "treact", "tdl", "cposts", "teams-proposals"]) assert.doesNotMatch(STYLE, new RegExp(`\\.${cls}(?![a-z0-9-])`), cls);
-  assert.doesNotMatch(ACTS, /"kind": "teams"|Teams message/);
 });
 
 test("Data is a pack: core has none of its code, panes, settings, routes or styles", async () => {

@@ -30,7 +30,7 @@ type PrsDeps = {
   /** Kept forge answers (data/catalog.json), so a PR seen before draws at once after a restart. */
   kept?: Kept;
   /**
-   * A model to check my review with before I post it (Bino's route), while it's ready. `start`
+   * A model to check my review with before I post it (ASSISTANT_VIA's route), while it's ready. `start`
    * runs the job apart from the request and publishes `topic` when its cards are in; it rejects
    * only when it couldn't start.
    */

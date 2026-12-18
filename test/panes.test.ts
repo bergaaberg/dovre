@@ -10,28 +10,29 @@ import { H, assertInert, signedIn, snapshot } from "./helpers.ts";
 const all: Found = { claude: true, omp: true, pwsh: true, db: true, terminals: true };
 const none: Found = { claude: false, omp: false, pwsh: false, db: false, terminals: false };
 
-test("with everything here, every pane runs; Bino takes Claude Code", () => {
+test("with everything here, every pane runs; the review model takes Claude Code", () => {
   const p = panesOf({}, all);
   for (const id of PANE_IDS) assert.equal(p[id].on, true, id);
-  assert.equal(p.bino.via, "claude");
+  assert.equal(p.model.via, "claude");
 });
 
-test("the assistant pack's setting offers every route Bino can take but off (#417)", async () => {
-  const { assistantPack } = await import("../src/packs/core/assistant/index.ts");
-  const { VIAS } = await import("../src/packs/core/assistant/bino/route.ts");
-  const s = assistantPack().manifest.settings?.find((x) => x.key === "ASSISTANT_VIA");
-  assert.deepEqual(s?.choices?.map((c) => c.value), VIAS.filter((v) => v !== "off"));
+test("Settings → Work's Model for reviews offers every route, automatic and none", async () => {
+  const { GENERAL } = await import("../src/config.ts");
+  const { VIAS } = await import("../src/ai/route.ts");
+  const f = GENERAL.find((x) => x.key === "ASSISTANT_VIA");
+  assert.ok(f && f.kind === "choice");
+  assert.deepEqual(f.choices.map((c) => c.value).sort(), ["auto", ...VIAS].sort());
 });
 
-test("without Claude Code: Bino goes to Copilot through omp", () => {
+test("without Claude Code: the review model goes to Copilot through omp", () => {
   const p = panesOf({}, { ...all, claude: false });
-  assert.equal(p.bino.via, "omp");
+  assert.equal(p.model.via, "omp");
 });
 
 test("a pane that can't run here says why; one switched off doesn't", () => {
   const p = panesOf({}, none);
   assert.match(p.terminal.why ?? "", /launcher/);
-  assert.equal(p.bino.wanted, false, "no model at all: off");
+  assert.equal(p.model.wanted, false, "no model at all: off");
   const on = runningOf(p);
   assert.equal("summaries" in on, false, "AI summaries are the summaries pack's now (#390)");
   assert.equal("reviews" in on, false, "Agent reviews are the reviews pack's now (#389)");
@@ -45,7 +46,7 @@ test("the form: bad values refused; fixed keys left alone; keys it doesn't have 
   const worse = configFromForm({ TZ_NAME: "no where", JIRA_PROJECTS: "JSD; rm -rf", "via.bino": "omp" }, {}, new Set(), { general: true });
   assert.deepEqual(worse.bad, ["Timezone"]);
   assert.equal(worse.config.JIRA_PROJECTS, undefined, "a key Settings doesn't have isn't kept");
-  assert.equal(worse.config.BINO_VIA, undefined, "Bino's route is the assistant pack's setting now (#417)");
+  assert.equal(worse.config.BINO_VIA, undefined, "only ASSISTANT_VIA is kept");
   const empty = configFromForm({ TZ_NAME: "" }, { TZ_NAME: "Europe/Oslo" }, new Set(), { general: true });
   assert.equal(empty.config.TZ_NAME, undefined, "empty is the default");
   const work = configFromForm({ CODE_DIR: "C:\\Users\\x\\Code", TZ_NAME: "Europe/Oslo", "via.bino": "omp" }, {}, new Set(), { general: true });
@@ -75,21 +76,21 @@ test("what Settings keeps sits under the environment and .dev.vars", () => {
   }
 });
 
-test("an off pane is gone from the menu, search, Today and its pages", async () => {
-  const { get } = signedIn(snapshot(), {}, { panes: { bino: false } });
-  for (const path of ["/jira", "/bino", "/prs/agent?kind=review", "/prs/draft", "/lab"]) assert.equal((await get(path)).status, 404, path);
+test("gone pages are gone from the menu, search, Today and their routes", async () => {
+  const { get } = signedIn(snapshot(), {}, { panes: { model: false } });
+  for (const path of ["/jira", "/bino", "/bino/dock", "/prs/agent?kind=review", "/prs/draft", "/lab"]) assert.equal((await get(path)).status, 404, path);
   // Stats is the packs' (#387): offered only while one draws there.
   assert.ok(!pagesOf().some((p) => p.href === "/stats" || p.href === "/jira"));
   assert.ok(pagesOf({ stats: true }).some((p) => p.href === "/stats"));
 });
 
-test("without Claude Code, Bino and summaries talk to Copilot through omp: no tools, the system prompt as omp's", async () => {
+test("without Claude Code, reviews and summaries talk to Copilot through omp: no tools, the system prompt as omp's", async () => {
   const { mkdirSync, mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { ompAsker } = await import("../src/ai/omp.ts");
   const { copilotComplete } = await import("../src/ai/llm.ts");
-  const { routeOf, viaOf } = await import("../src/packs/core/assistant/bino/route.ts");
+  const { routeOf, viaOf } = await import("../src/ai/route.ts");
   const { summariesVia } = await import("../src/tools.ts");
   assert.equal(viaOf(undefined, false, true), "omp");
   assert.equal(viaOf(undefined, true, true), "claude");
@@ -103,7 +104,7 @@ test("without Claude Code, Bino and summaries talk to Copilot through omp: no to
   const notYet = routeOf({ via: "omp", copilot });
   assert.equal(notYet.ready, false);
   assert.match(notYet.why ?? "", /omp --profile dovre-copilot/, "says how to set the profile up");
-  assert.match(panesOf({}, { ...all, claude: false, copilot: false }).bino.why ?? "", /isn't set up/);
+  assert.match(panesOf({}, { ...all, claude: false, copilot: false }).model.why ?? "", /isn't set up/);
   mkdirSync(join(home, ".omp", "profiles", "dovre-copilot", "agent"), { recursive: true });
   const route = routeOf({ via: "omp", copilot });
   assert.equal(route.ready, true);
@@ -118,8 +119,9 @@ test("without Claude Code, Bino and summaries talk to Copilot through omp: no to
   assert.equal(routeOf({ via: "omp" }).ready, false, "no omp at all");
 });
 
-test("Bino's route off is the default route: on or off is the assistant pack's (#271)", () => {
+test("ASSISTANT_VIA=off is no review model; TERMINAL=off leaves terminal to its pack (#271)", () => {
   const p = panesOf({ BINO_VIA: "off", TERMINAL: "off" }, all);
-  assert.equal(p.bino.via, "claude", "the route is the default");
+  assert.equal(p.model.via, "off");
+  assert.equal(p.model.wanted, false);
   assert.equal(p.terminal.on, true, "can run: on or off is the pack's");
 });

@@ -1,5 +1,5 @@
 /**
- * Short model calls through GitHub's Copilot CLI (`copilot -p`), for Bino and summaries on a machine
+ * Short model calls through GitHub's Copilot CLI (`copilot -p`), for reviews and summaries on a machine
  * with Copilot CLI and no Claude Code. Nothing to act with: every tool off (`--available-tools=__none__`;
  * an empty value doesn't turn them off), no built-in MCP servers, no custom instructions, no questions,
  * no updates, in an empty folder.

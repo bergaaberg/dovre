@@ -1,5 +1,5 @@
 /**
- * An agent's first review of a PR, or its check of my own review before I post it (dovre#299 phase 3): one model call (Bino's
+ * An agent's first review of a PR, or its check of my own review before I post it (dovre#299 phase 3): one model call (ASSISTANT_VIA's
  * route, local and hosted) with the PR's diff, my summary and my pending comments, each with the
  * lines it sits on. It answers with cards: a rewrite, a nit, a contradiction, a missed issue. I keep,
  * edit or dismiss each; keeping one changes my pending review, nothing more. The agent never posts.

@@ -66,7 +66,7 @@ const tick = (t: Todo, back: string) =>
 
 const agentHref = (t: Todo, agent: AgentShare) => safeUrl(agent.start({ prompt: `${t.title}${t.notes ? `\n\n${t.notes.slice(0, 1500)}` : ""}` }));
 
-function editor(t: Todo, ctx: LinkCtx, back: string, isChild: boolean, bino = false): Html {
+function editor(t: Todo, ctx: LinkCtx, back: string, isChild: boolean): Html {
   const refs = refsOnly(t.notes, ctx);
   return html`<details class="todo-more" id="tm-${t.id}"><summary>${t.notes ? "Notes · edit" : "Edit"}</summary>
 ${t.notes ? html`<div class="todo-notes">${markdown(t.notes, { headingOffset: 3 })}</div>${refs.length ? html`<p class="todo-refs">${refs.map((r) => html`${refLink(r, ctx)} `)}</p>` : ""}` : ""}
@@ -81,19 +81,18 @@ ${t.notes ? html`<div class="todo-notes">${markdown(t.notes, { headingOffset: 3 
 <form method="post" action="/todo/${t.id}/move"><input type="hidden" name="back" value="${back}"><input type="hidden" name="dir" value="up"><button type="submit" class="sm ghost">Move up</button></form>
 <form method="post" action="/todo/${t.id}/move"><input type="hidden" name="back" value="${back}"><input type="hidden" name="dir" value="down"><button type="submit" class="sm ghost">Move down</button></form>
 ${ctx.agent ? html`<a class="btn sm ghost" href="${agentHref(t, ctx.agent)}">Start an agent on this</a>` : ""}
-${bino ? html`<form method="post" action="/bino/new"><input type="hidden" name="todo" value="${t.id}"><button type="submit" class="sm ghost" data-busy="Asking Bino">Break it down with Bino</button></form>` : ""}
 ${Confirm({ kind: "todo.delete", action: `/todo/${t.id}/delete`, fields: { back }, label: "Delete", question: isChild ? "Delete this step?" : "Delete this, and the steps under it?", danger: true })}
 </div></details>`;
 }
 
-function row(tr: Tree, ctx: LinkCtx, today: string, back: string, bino = false): Html {
+function row(tr: Tree, ctx: LinkCtx, today: string, back: string): Html {
   const t = tr.item;
   const open = tr.children.filter((c) => c.state !== "done").length;
   return html`<li class="todo-item ${t.state}" id="t-${t.id}">${tick(t, back)}<div class="todo-main">
 <p class="todo-title"><span>${linked(t.title, ctx)}</span> ${dueOf(t.due, today, t.state === "done")}${tr.children.length ? html` <span class="todo-count" title="Steps done">${tr.children.length - open}/${tr.children.length}</span>` : ""}</p>
-${tr.children.length ? html`<ul class="todo-sub">${tr.children.map((c) => html`<li class="todo-item ${c.state}" id="t-${c.id}">${tick(c, back)}<div class="todo-main"><p class="todo-title"><span>${linked(c.title, ctx)}</span> ${dueOf(c.due, today, c.state === "done")}</p>${editor(c, ctx, back, true, bino)}</div></li>`)}</ul>` : ""}
+${tr.children.length ? html`<ul class="todo-sub">${tr.children.map((c) => html`<li class="todo-item ${c.state}" id="t-${c.id}">${tick(c, back)}<div class="todo-main"><p class="todo-title"><span>${linked(c.title, ctx)}</span> ${dueOf(c.due, today, c.state === "done")}</p>${editor(c, ctx, back, true)}</div></li>`)}</ul>` : ""}
 ${t.state !== "done" ? html`<form method="post" action="/todo/add" class="todo-step"><input type="hidden" name="parent" value="${t.id}"><input type="hidden" name="back" value="${back}"><input type="text" name="q" maxlength="${MAX_TITLE + 40}" placeholder="Add a step" aria-label="Add a step to ${t.title}"><button type="submit" class="sm">Add</button></form>` : ""}
-${editor(t, ctx, back, false, bino)}
+${editor(t, ctx, back, false)}
 </div></li>`;
 }
 
@@ -105,13 +104,11 @@ const addDetails = (open: boolean) =>
 <label class="field"><span class="label">Due</span><input type="date" name="due"></label></div>
 </details>`;
 
-const quickAdd = (back: string, id: string, label = "Add to my list", bino = false, details?: { open: boolean }) =>
-  html`<form method="post" action="/todo/add" class="todo-add"><input type="hidden" name="back" value="${back}"><input type="text" id="${id}" name="q" maxlength="${MAX_TITLE + 40}" placeholder="Add something… end it with fre, i morgen, 30.10 or ! to give it a date" aria-label="${label}" required${details?.open ? html` autofocus` : ""}><button type="submit" class="primary">Add</button>${
-    bino ? html`<button type="submit" formaction="/bino/new" class="ghost" data-busy="Asking Bino" title="Think it through with Bino first: how to group it, how to break it down">Talk it through with Bino</button>` : ""
-  }${details ? addDetails(details.open) : ""}</form>`;
+const quickAdd = (back: string, id: string, label = "Add to my list", details?: { open: boolean }) =>
+  html`<form method="post" action="/todo/add" class="todo-add"><input type="hidden" name="back" value="${back}"><input type="text" id="${id}" name="q" maxlength="${MAX_TITLE + 40}" placeholder="Add something… end it with fre, i morgen, 30.10 or ! to give it a date" aria-label="${label}" required${details?.open ? html` autofocus` : ""}><button type="submit" class="primary">Add</button>${details ? addDetails(details.open) : ""}</form>`;
 
 /** The page: quick add, then Doing, Next, Waiting and recent Done; older done things folded away. */
-export function todoPage(all: Todo[], ctx: LinkCtx, opts: { now?: number; bino?: boolean; /** Proposals from elsewhere (Teams' crawler), above the list. */ proposals?: Html | ""; /** Came here to add something with details (the a key, ?add): open them. */ adding?: boolean } = {}): Html {
+export function todoPage(all: Todo[], ctx: LinkCtx, opts: { now?: number; /** Proposals from elsewhere (Teams' crawler), above the list. */ proposals?: Html | ""; /** Came here to add something with details (the a key, ?add): open them. */ adding?: boolean } = {}): Html {
   const now = opts.now ?? Date.now();
   const today = osloDate(now);
   const trees = treeOf(all);
@@ -122,9 +119,9 @@ export function todoPage(all: Todo[], ctx: LinkCtx, opts: { now?: number; bino?:
   const older = done.filter((t) => (t.item.doneAt ?? 0) <= now - DONE_SHOWN_MS);
   const open = trees.length - done.length;
   const group = (s: State, list: Tree[]) =>
-    list.length ? html`<section class="todo-group" aria-labelledby="g-${s}"><h2 id="g-${s}">${LABEL[s]} <span class="t3">${list.length}</span></h2><ul class="todo-list">${list.map((t) => row(t, ctx, today, back, opts.bino))}</ul></section>` : "";
+    list.length ? html`<section class="todo-group" aria-labelledby="g-${s}"><h2 id="g-${s}">${LABEL[s]} <span class="t3">${list.length}</span></h2><ul class="todo-list">${list.map((t) => row(t, ctx, today, back))}</ul></section>` : "";
   const body = html`${PageHeader({ title: "My list", sub: html`Small things and small initiatives that live nowhere else. Kept on this machine only.` })}
-${quickAdd(back, "todo-q", "Add to my list", opts.bino, { open: !!opts.adding })}
+${quickAdd(back, "todo-q", "Add to my list", { open: !!opts.adding })}
 <div data-live id="todo">
 ${opts.proposals ?? ""}
 ${open || recent.length ? "" : html`<div class="empty"><strong>Nothing on your list</strong><p>Write it above and press Enter. An item gets steps under it once you add them.</p></div>`}
@@ -160,13 +157,11 @@ const backTo = (form: Record<string, unknown>, id?: number) => {
 };
 const idOf = (s: string) => (/^\d{1,9}$/.test(s) ? Number(s) : undefined);
 
-/** What the routes need from the pack: where links point, Bino, and what changed. */
+/** What the routes need from the pack: where links point, and what changed. */
 type TodoRoutesDeps = {
   ctx: PackContext;
   links: () => { ghe: string; org: string };
   now?: () => number;
-  /** Bino can answer (asked each time: its pack can be switched off): offer talking a task through. */
-  bino?: () => boolean;
   changed: () => void;
 };
 
@@ -179,7 +174,7 @@ export function mountTodo(app: Hono<AppEnv>, deps: TodoRoutesDeps): void {
   const show = async (c: Context<AppEnv>) => {
     const s = await ctx.gathered();
     const proposals = html`${ctx.fill("todo.proposals", {})}`;
-    return ctx.page(c, { title: "My list · Dovre", current: "/todo", body: todoPage(await listTodos(db), linkCtxOf(deps.links(), s, ctx.refs(), ctx.required("agents", "agent")), { now: now(), bino: deps.bino?.(), adding: c.req.query("add") !== undefined, proposals }) });
+    return ctx.page(c, { title: "My list · Dovre", current: "/todo", body: todoPage(await listTodos(db), linkCtxOf(deps.links(), s, ctx.refs(), ctx.required("agents", "agent")), { now: now(), adding: c.req.query("add") !== undefined, proposals }) });
   };
 
   app.get("/todo", (c) => show(c));

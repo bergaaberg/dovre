@@ -2,13 +2,11 @@
  * The public demo (demo.dovre.dev): hosted Dovre's pages over made-up data (fixtures.ts). It is a
  * separate entry from createWorker on purpose. It reads no bindings at all (no token, no D1, no
  * Access, no hub, no bridge), so nothing real can reach it, and the open door below can't be turned
- * on in a real instance by a setting. Every write is refused before the app sees it, except asking
- * the scripted Bino (bino.ts), which answers in the same response and keeps nothing.
+ * on in a real instance by a setting. Every write is refused before the app sees it.
  */
 import { createApp, packsOf } from "../app.ts";
 import type { D1 } from "../db.ts";
 import type { App, AppEnv, Env } from "../env.ts";
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { Gatherer, Snapshot } from "../gather.ts";
 import type { Ghe } from "../sources/ghe.ts";
 import { fixedLayout, type Layout, type LayoutStore } from "../layout.ts";
@@ -17,11 +15,9 @@ import { activePacks, refresher, within } from "../packs/registry.ts";
 import { type Pack, PACK_API } from "../packs/types.ts";
 import { agentsPack } from "../packs/core/agents/index.ts";
 import { fixedHere } from "../packs/core/agents/here.ts";
-import { assistantPack } from "../packs/core/assistant/index.ts";
 import { todoPack } from "../packs/core/todo/index.ts";
 import { deploysPack } from "../packs/core/deploys/index.ts";
 import { prsPack } from "../packs/core/prs/index.ts";
-import { noMemory } from "../packs/core/assistant/bino/memory.ts";
 import { FORGE_CAN } from "../forge/types.ts";
 import { createDismissed } from "../agents/dismissed.ts";
 import { localDesk } from "../agents/desk.ts";
@@ -32,9 +28,6 @@ import { html } from "hono/html";
 import { PageHeader, Panel } from "../ui/kit.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { DEMO_HOST, DEMO_LOGIN, DEMO_ORG, demoPrFiles, demoPrNode, demoSessions, demoSnapshot, demoStats, demoTurns } from "./fixtures.ts";
-import { type DemoAnswer, demoBino, demoEngine, demoScriptRoute, demoSeedConvs } from "./bino.ts";
-export type { DemoAnswer };
-import type { Engine } from "../packs/core/assistant/bino/bino.ts";
 import type { Desk } from "../agents/desk.ts";
 import type { Stats } from "./fixtures.ts";
 import { historyPack } from "../packs/core/history/index.ts";
@@ -180,19 +173,9 @@ function whyReadOnly(path: string): string {
   if (path.startsWith("/deploys/")) return "On your own Dovre, approving or rejecting a deploy goes to GitHub after a second click to confirm. The demo's deploys are made up.";
   if (path.startsWith("/todo")) return "Your list is saved in your own Dovre. The demo keeps nothing between clicks.";
   if (path.startsWith("/settings")) return "Settings are saved in your own Dovre. The demo's are fixed, so everyone sees the same page.";
-  if (/^\/agents\/s\/[^/]+\/reply$/.test(path)) return "A reply goes to the agent's session on your machine. These agents are made up; ask Bino instead, it answers in the demo.";
+  if (/^\/agents\/s\/[^/]+\/reply$/.test(path)) return "A reply goes to the agent's session on your machine. These agents are made up.";
   return "This is a demo over made-up data, so buttons that would change something stop here.";
 }
-
-/** The only writes the demo takes: asking its scripted Bino, in a new conversation or one of your own. */
-function isAllowedDemoWrite(request: Request): boolean {
-  if (request.method !== "POST") return false;
-  const url = new URL(request.url);
-  return url.pathname === "/bino/new" || /^\/bino\/c\/[0-9a-f-]{36}\/say$/i.test(url.pathname);
-}
-
-/** A Bino conversation's page, where /bino/new and /say send you: the demo draws it in the same response. */
-const CONV_PAGE = /^\/bino\/(?:dock\/)?c\/[0-9a-f-]{36}$/i;
 
 /** Made-up data a demo repo can supply in place of core's (src/demo/fixtures.ts). */
 type DemoFixtures = {
@@ -209,7 +192,7 @@ type DemoOpts = {
   version?: string;
   /** Show a shorter briefing and up to four glance numbers on Today. */
   compactToday?: boolean;
-  /** More writes to let through, beyond asking Bino (isAllowedDemoWrite). Every other non-GET stays 403. */
+  /** Writes to let through. Every other non-GET stays 403. */
   allowWrite?: (req: Request) => boolean;
   /** The fixed layout (default: tabs PRs, Agents, Deploys). */
   layout?: LayoutStore | Layout;
@@ -218,8 +201,6 @@ type DemoOpts = {
   packs?: Pack[];
   /** Made-up values for those packs' settings (a fake API key, so a pack fed fixtures runs). Never real secrets. */
   settings?: Record<string, string>;
-  /** More scripted Bino answers, tried before the built-in ones (src/demo/bino.ts). */
-  answers?: DemoAnswer[];
 };
 
 export function createDemoWorker(opts: DemoOpts = {}) {
@@ -230,11 +211,6 @@ export function createDemoWorker(opts: DemoOpts = {}) {
   const login = fx.login ?? DEMO_LOGIN;
   const snapshotFn = fx.snapshot ?? demoSnapshot;
   const turnsFn = fx.turns ?? demoTurns;
-  /** This request's Bino (demoBino): fresh each time, so nothing a visitor asks outlives their request. */
-  const current = new AsyncLocalStorage<Engine>();
-  let freshEngine: () => Engine = () => {
-    throw new Error("demo not built");
-  };
   let app: App | undefined;
   let refresh: ReturnType<typeof refresher> | undefined;
   const build = (): App => {
@@ -266,12 +242,7 @@ export function createDemoWorker(opts: DemoOpts = {}) {
     const history = historyPack({ history: () => ({ view: () => ({ history: stats.view().history, gathering: false }), refresh: async () => {} }) });
     const spend = { days: async () => stats.view().spend ?? [], known: () => stats.view().spend };
     const ghe = makeNoGhe(host);
-    const { on, off } = activePacks([agentsPack({ desk, dismissed, here, spend }), history, assistantPack(), todoPack({ links: () => ({ ghe: host, org }) }), prsPack({ ghe, owners: () => org }), deploysPack({ ghe, owners: () => org, approve: true }), demoPack(), ...(opts.packs ?? [])], { env: settings, bindings: {}, hosted: true });
-    const snapshot = () => gatherer.peek() ?? snapshotFn();
-    const route = demoScriptRoute({ snapshot, answers: opts.answers });
-    const memory = noMemory("The demo remembers nothing.");
-    freshEngine = () => demoEngine({ route, memory, seed: () => demoSeedConvs(snapshot()) });
-    const bino = { remote: demoBino({ route, memory, engine: () => current.getStore() ?? freshEngine() }) };
+    const { on, off } = activePacks([agentsPack({ desk, dismissed, here, spend }), history, todoPack({ links: () => ({ ghe: host, org }) }), prsPack({ ghe, owners: () => org }), deploysPack({ ghe, owners: () => org, approve: true }), demoPack(), ...(opts.packs ?? [])], { env: settings, bindings: {}, hosted: true });
     app = createApp(env, {
       gatherer,
       ghe,
@@ -281,7 +252,6 @@ export function createDemoWorker(opts: DemoOpts = {}) {
       // The demo is past the first run: Today, not the climb.
       onboarding: { ready: Promise.resolve(), get: () => ({ answers: {}, done: true }), update: async () => {} },
       layout: !opts.layout ? fixedLayout({ tabs: ["/prs", "/agents", "/deploys"] }) : "get" in opts.layout ? opts.layout : fixedLayout(opts.layout),
-      bino,
       // The one open door: everyone is the demo visitor. Only this entry passes it.
       access: async () => ({ email: "visitor@demo.dovre.dev" }),
       info: { version: `${version}-demo`, startedAt: Date.now() },
@@ -301,7 +271,7 @@ export function createDemoWorker(opts: DemoOpts = {}) {
       }
       if (url.pathname === "/bridge") return new Response("Not found", { status: 404 });
       const app = build();
-      if (request.method !== "GET" && request.method !== "HEAD" && !isAllowedDemoWrite(request) && !opts.allowWrite?.(request)) {
+      if (request.method !== "GET" && request.method !== "HEAD" && !opts.allowWrite?.(request)) {
         // Refused before the app sees it: the request becomes a GET of the read-only page, still a 403.
         const q = new URLSearchParams({ did: url.pathname });
         try {
@@ -313,19 +283,7 @@ export function createDemoWorker(opts: DemoOpts = {}) {
       }
       // A pack that hangs doesn't hold the page: it shows what it had.
       if (refresh) await within(2000, () => refresh!.due());
-      const engine = freshEngine();
-      const res = await current.run(engine, async () => {
-        let req = request;
-        // A follow-up in your own conversation: nothing was kept, so it starts a new one.
-        const say = /^\/bino\/c\/([0-9a-f-]{36})\/say$/i.exec(url.pathname);
-        if (say && !engine.get(say[1]!)) req = new Request(new URL("/bino/new", url), request);
-        const r = await app.fetch(req);
-        const to = r.status === 303 ? r.headers.get("location") : null;
-        if (request.method !== "POST" || !to || !CONV_PAGE.test(to)) return r;
-        // The answer, drawn now: the next request may land on another isolate.
-        await engine.idle();
-        return app.fetch(new Request(new URL(to, url), { headers: request.headers }));
-      });
+      const res = await app.fetch(request);
       // Search engines: the demo isn't the product's page.
       const out = new Response(res.body, res);
       out.headers.set("x-robots-tag", "noindex");

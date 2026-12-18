@@ -59,7 +59,7 @@ test("every accent is 4.5:1 on every surface, in every scheme", () => {
 });
 
 test("controls take their edge from --control, not a divider's line", () => {
-  for (const sel of [".choice {", "input[type=text]", ".todo-tick {", ".chatbox-in {", "\n.bino-compose { margin"]) {
+  for (const sel of [".choice {", "input[type=text]", ".todo-tick {", ".chatbox-in {"]) {
     const at = STYLE.indexOf(sel);
     assert.ok(at >= 0, sel);
     const rule = STYLE.slice(at, STYLE.indexOf("}", at));

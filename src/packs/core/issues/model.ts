@@ -64,7 +64,7 @@ export function freshOf(sets: IssueSets | undefined, came: Map<string, number>, 
   })).sort((a, b) => b.at - a.at);
 }
 
-/** What Bino may know: counts and `repo#n`s, never titles or bodies (other people's words). */
+/** What agents may know (dovre_map): counts and `repo#n`s, never titles or bodies (other people's words). */
 export function binoLine(sets: IssueSets | undefined, fresh: { set: string; issue: Issue }[], triage: boolean): string {
   if (!sets) return "";
   const parts = [`${sets.assigned.length} assigned to me`, `${sets.mentioned.length} mentioning me`, `${sets.authored.length} opened by me`, ...(triage ? [`${sets.triage.length} waiting for triage`] : [])];

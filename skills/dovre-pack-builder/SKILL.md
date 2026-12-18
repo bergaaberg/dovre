@@ -40,8 +40,8 @@ This creates four files without overwriting existing files:
 - **Today screen:** `today` (cards), `glance` (up to 2 counts), `brief` (opening sentence bits), `lane` (24h horizon marks), `feed` (live events).
 - **Attention:** `needs` (+ manifest `rings`), `ctx.ring`, `banner`, `dock`.
 - **Search (`Ctrl+K`):** `pages`, `finds` (`kind: "agents" | "code" | "actions"`).
-- **Assistant & Memory:** `bino` (states/counts up to 1,500 chars), `about`, `acts` (proposable action cards).
-- **Named UI Slots (`SlotMap`):** `agents.new`, `pr.lead`, `pr.facts`, `work.new`, `agents.panel`, `worktree.actions`, `session.resume`, `deploy.prod`, `todo.proposals`, `actions.what`, `today.hero`, `bino.face`, `actions.where`, `span.actions`.
+- **Agents' map:** `bino` (states/counts up to 1,500 chars, read by `dovre_map`), `lookups`. `about` and `acts` are retired (API 2.14).
+- **Named UI Slots (`SlotMap`):** `agents.new`, `pr.lead`, `pr.facts`, `work.new`, `agents.panel`, `worktree.actions`, `session.resume`, `deploy.prod`, `todo.proposals`, `actions.what`, `today.hero`, `actions.where`, `span.actions`.
 
 ## 4. Register & Verify
 

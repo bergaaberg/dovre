@@ -12,7 +12,7 @@ Set these in `.dev.vars` (local) or as Worker secrets and vars (hosted). Most ca
 | `LISTEN_HOST` | Address the server listens on. Only for a container whose port is published to the host's loopback | `127.0.0.1` |
 | `CODE_DIR` | Parent directory of local repo checkouts | `~/Code` or `~/src` |
 | `AGENT_HARNESSES` | Enabled local agent CLIs (`claude,codex,omp,copilot,agy`) | all detected on `PATH` |
-| `ASSISTANT_VIA` (`BINO_VIA`) | Assistant route: `api-key`, `cf-gateway`, `openrouter`, `claude`, `codex`, `omp`, `copilot`, `agy`, or `off` | best detected harness |
+| `ASSISTANT_VIA` (`BINO_VIA`) | Review model route (Settings → Work, "Model for reviews"): `api-key`, `cf-gateway`, `openrouter`, `claude`, `codex`, `omp`, `copilot`, `agy`, or `off` | best detected harness |
 | `ASSISTANT_API_KEY` | Provider API key when `ASSISTANT_VIA=api-key` (`claude-haiku-5-5`, `gpt-4o-mini`, or `gemini-2.5-flash`) | optional |
 | `OPENROUTER_API_KEY` | OpenRouter key when `ASSISTANT_VIA=openrouter` | optional |
 | `CF_ACCOUNT_ID`, `CF_AIG_TOKEN` | Cloudflare AI Gateway account & token (`ASSISTANT_VIA=cf-gateway`) | optional |

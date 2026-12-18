@@ -86,7 +86,7 @@ ${Panel({
 
 
 /** My own review on the Files tab (dovre#106): pending comments, the form open at a line (no script), the agent's draft to start from. */
-export type MineOnFiles = { review?: MyReview; at?: { path: string; side: Side; line: number }; agent?: number; flash?: Flash; /** An agent can write a first review (Bino's route is ready). */ checker?: boolean; /** The agent's last review or check: its line cards show at their lines (dovre#316). */ check?: Check };
+export type MineOnFiles = { review?: MyReview; at?: { path: string; side: Side; line: number }; agent?: number; flash?: Flash; /** An agent can write a first review (the review model is ready). */ checker?: boolean; /** The agent's last review or check: its line cards show at their lines (dovre#316). */ check?: Check };
 
 /** The agent's cards that sit on a line: a comment it would add there, or one about my comment on that line. */
 export function lineCards(k: Check | undefined, review: MyReview | undefined, moved: boolean): { card: Card; at: Omit<LineComment, "body"> }[] {

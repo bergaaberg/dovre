@@ -9,7 +9,7 @@
  */
 import type { D1 } from "./db.ts";
 import type { Env } from "./env.ts";
-import { viaOf } from "./packs/core/assistant/bino/route.ts";
+import { VIA_CHOICES, viaOf } from "./ai/route.ts";
 
 export type Choice = { value: string; label: string };
 /**
@@ -23,7 +23,8 @@ export type Field =
   | { key: string; label: string; hint?: string; placeholder?: string; kind: "text"; pattern: RegExp }
   | { key: string; label: string; hint?: string; placeholder?: string; kind: "set"; choices: Choice[] };
 
-export const PANE_IDS = ["bino", "terminal"] as const;
+/** `model`: the model reviews and checks ask (ASSISTANT_VIA); `terminal`: the pty host. */
+export const PANE_IDS = ["model", "terminal"] as const;
 export type PaneId = (typeof PANE_IDS)[number];
 
 /** What this machine has: a pane that needs something missing can't run, whatever its switch says. */
@@ -39,7 +40,7 @@ export const GENERAL: Field[] = [
   {
     key: "AGENT_HARNESSES",
     label: "Agent CLIs to use",
-    hint: "Ticked ones are offered for agent turns, in the model pickers and as terminal programs, and their sessions are listed (those this machine has). Bino and summaries pick their own",
+    hint: "Ticked ones are offered for agent turns, in the model pickers and as terminal programs, and their sessions are listed (those this machine has). Reviews and summaries pick their own",
     kind: "set",
     choices: [{ value: "claude", label: "Claude Code" }, { value: "omp", label: "Copilot · omp" }, { value: "copilot", label: "Copilot CLI" }, { value: "agy", label: "Antigravity · agy" }, { value: "codex", label: "Codex" }],
   },
@@ -49,6 +50,13 @@ export const GENERAL: Field[] = [
     hint: "What packs ask once you allow them (Settings → Packs → the pack). Automatic: Claude Code when it's here, else Copilot through omp, else Copilot CLI. Applies on restart",
     kind: "choice",
     choices: [{ value: "auto", label: "Automatic" }, { value: "claude", label: "Claude Code" }, { value: "omp", label: "Copilot · omp" }, { value: "copilot", label: "Copilot CLI" }, { value: "agy", label: "Antigravity · agy" }, { value: "codex", label: "Codex" }, { value: "off", label: "None" }],
+  },
+  {
+    key: "ASSISTANT_VIA",
+    label: "Model for reviews",
+    hint: "What agent reviews and the check of your own review ask. Automatic: Claude Code when it's here, else Copilot. Applies on restart",
+    kind: "choice",
+    choices: [{ value: "auto", label: "Automatic" }, ...VIA_CHOICES, { value: "off", label: "None" }],
   },
   { key: "GREETING", label: "Greeting language", hint: "en (Good morning) or no (God morgen)", kind: "choice", choices: [{ value: "en", label: "English" }, { value: "no", label: "Norsk" }] },
   { key: "TZ_NAME", label: "Timezone", hint: "An IANA timezone name (e.g. Europe/Oslo). Empty or invalid: this machine's own zone (UTC when hosted)", kind: "text", pattern: /^[A-Za-z0-9_+\/-]{1,64}$/, placeholder: "this machine's zone" },
@@ -70,27 +78,26 @@ export function panesOf(env: Partial<Env> & Record<string, unknown>, f: Found): 
   const copilot = f.copilot ?? f.omp;
   const noCopilot = f.omp ? "Copilot through omp isn't set up yet: see Setup." : "Needs omp (`omp` on the PATH).";
   const cli = !!f.copilotCli;
-  // "off" is the assistant pack's switch (PACK_ASSISTANT): here it's the default route.
-  const binoRaw = v.ASSISTANT_VIA ?? v.BINO_VIA;
-  const binoVia = viaOf(isOff(binoRaw) ? undefined : binoRaw, f.claude, f.omp, cli, !!f.agy);
+  const modelRaw = v.ASSISTANT_VIA ?? v.BINO_VIA;
+  const modelVia = viaOf(isOff(modelRaw) ? "off" : modelRaw, f.claude, f.omp, cli, !!f.agy);
   const hasDirectKey = !!(v.ASSISTANT_API_KEY || v.ANTHROPIC_API_KEY || v.OPENAI_API_KEY || v.GEMINI_API_KEY);
   const hasOpenRouter = !!(v.OPENROUTER_API_KEY || v.ASSISTANT_API_KEY);
-  const binoCan =
-    binoVia === "claude"
+  const modelCan =
+    modelVia === "claude"
       ? f.claude
-      : binoVia === "omp"
+      : modelVia === "omp"
         ? copilot
-        : binoVia === "copilot"
+        : modelVia === "copilot"
           ? cli
-          : binoVia === "agy"
+          : modelVia === "agy"
             ? !!f.agy
-            : binoVia === "codex"
+            : modelVia === "codex"
               ? !!f.codex
-              : binoVia === "api-key"
+              : modelVia === "api-key"
                 ? hasDirectKey
-                : binoVia === "openrouter"
+                : modelVia === "openrouter"
                   ? hasOpenRouter
-                  : binoVia === "cf-gateway"
+                  : modelVia === "cf-gateway"
                     ? !!(v.CF_ACCOUNT_ID && v.CF_AIG_TOKEN)
                     : false;
   const noCli = "Needs Copilot CLI (`copilot` on the PATH, or COPILOT_BIN).";
@@ -100,26 +107,26 @@ export function panesOf(env: Partial<Env> & Record<string, unknown>, f: Found): 
   const noOpenRouter = "Needs OPENROUTER_API_KEY in .dev.vars.";
   const noGateway = "Needs CF_ACCOUNT_ID and CF_AIG_TOKEN in .dev.vars.";
   return {
-    bino: {
-      id: "bino",
-      wanted: binoVia !== "off",
-      on: binoCan,
-      via: binoVia,
+    model: {
+      id: "model",
+      wanted: modelVia !== "off",
+      on: modelCan,
+      via: modelVia,
       why:
-        binoVia !== "off" && !binoCan
-          ? binoVia === "claude"
+        modelVia !== "off" && !modelCan
+          ? modelVia === "claude"
             ? "Needs Claude Code (`claude` on the PATH)."
-            : binoVia === "copilot"
+            : modelVia === "copilot"
               ? noCli
-              : binoVia === "agy"
+              : modelVia === "agy"
                 ? noAgy
-                : binoVia === "codex"
+                : modelVia === "codex"
                   ? noCodex
-                  : binoVia === "api-key"
+                  : modelVia === "api-key"
                     ? noApiKey
-                    : binoVia === "openrouter"
+                    : modelVia === "openrouter"
                       ? noOpenRouter
-                      : binoVia === "cf-gateway"
+                      : modelVia === "cf-gateway"
                         ? noGateway
                         : noCopilot
           : undefined,
