@@ -45,3 +45,29 @@ test("pack new: written into an instance that links core, its own tests pass and
   assert.equal(check.status, 0, check.stderr);
   assert.deepEqual(JSON.parse(check.stdout), { on: ["fresh"], off: [], failed: [] });
 });
+
+test("pack new --app: generates AppOps-connected pack passing its own tests and loading cleanly", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dovre-app-inst-"));
+  mkdirSync(join(dir, "node_modules"));
+  symlinkSync(core, join(dir, "node_modules", "dovre"));
+  symlinkSync(join(core, "node_modules", "hono"), join(dir, "node_modules", "hono"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+  const files = scaffold("my-svc", undefined, { app: true });
+  assert.deepEqual(Object.keys(files), ["packs/my-svc/index.ts", "packs/my-svc/data.ts", "packs/my-svc/view.ts", "packs/my-svc/test/my-svc.test.ts"]);
+  assert.match(files["packs/my-svc/index.ts"]!, /"topo\/app-status"/);
+  assert.match(files["packs/my-svc/data.ts"]!, /MY_SVC_URL/);
+  writeScaffold(dir, files);
+  writeFileSync(join(dir, "packs.ts"), `import { mySvcPack } from "./packs/my-svc/index.ts";\nexport default [mySvcPack];\n`);
+  assert.equal(writeDoorsTest(dir), DOORS_TEST);
+  const own = spawnSync(process.execPath, ["--test", join(dir, "packs", "my-svc", "test", "my-svc.test.ts"), join(dir, DOORS_TEST)], { encoding: "utf8" });
+  assert.equal(own.status, 0, own.stdout + own.stderr);
+  const check = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { loadPacks } = await import(${JSON.stringify(pathToFileURL(join(core, "src/packs/load.ts")).href)});
+    const { activePacks } = await import(${JSON.stringify(pathToFileURL(join(core, "src/packs/registry.ts")).href)});
+    const { packs, failed } = await loadPacks(${JSON.stringify(dir)}, {});
+    const a = activePacks(packs, { env: {}, hosted: false });
+    console.log(JSON.stringify({ on: a.on.map((c) => c.manifest.id), off: a.off, failed }));
+  `], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.deepEqual(JSON.parse(check.stdout), { on: ["my-svc"], off: [], failed: [] });
+});
