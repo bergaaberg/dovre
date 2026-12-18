@@ -22,7 +22,7 @@ import { isDefaultKeys, type KeyPrefs } from "./keys.ts";
  * allows no inline script. It reads one localStorage key the main script writes.
  */
 export const SIDE_PATH = "/assets/side.js";
-export const SIDE_JS = `try{if(localStorage.getItem("u-side")==="slim")document.documentElement.classList.add("side-slim")}catch(e){}`;
+export const SIDE_JS = `try{localStorage.removeItem("u-side")}catch(e){}`;
 
 export { html };
 export type { Html };
@@ -164,6 +164,48 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
   return tabs.length < 2 ? [] : tabs;
 }
 
+/**
+ * The four places the rail holds (the workbench, dovre#609): Now (Today and what's beside it), Flow (work from
+ * idea to merged: tasks, issues, agents), Apps (each app's ops) and Code (PRs, deploys, checkouts). A page joins
+ * the place of its group; a group the core doesn't know (a pack's own) joins Apps. "You" is the rail's foot.
+ */
+export type PlaceId = "now" | "flow" | "apps" | "code";
+const PLACES: { id: PlaceId; label: string; icon: IconName }[] = [
+  { id: "now", label: "Now", icon: "home" },
+  { id: "flow", label: "Flow", icon: "tasks" },
+  { id: "apps", label: "Apps", icon: "contours" },
+  { id: "code", label: "Code", icon: "code" },
+];
+const PLACE_OF_GROUP: Record<string, PlaceId> = { "": "now", Work: "flow", Plan: "flow", Agents: "flow", Apps: "apps", Ops: "apps", Watch: "apps", Code: "code" };
+export const placeOfGroup = (g: string | undefined): PlaceId => PLACE_OF_GROUP[g ?? ""] ?? "apps";
+export type Place = { id: PlaceId; label: string; icon: IconName; pages: NavItem[]; href: string; count: number; hot: boolean };
+
+/** The places that hold a page, each with its pages in menu order (main ones, then More's), its first page and what waits there. */
+export function placesOf(nav: NavItem[]): Place[] {
+  const pages = nav.filter((p) => placeOf(p) !== "action" && p.group !== "You");
+  const rank = (p: NavItem) => (placeOf(p) === "more" ? 1 : 0);
+  return PLACES.flatMap((pl) => {
+    // Stable sorts: the menu's group order, then More's after the main ones, then each page's order.
+    const mine = pages
+      .filter((p) => placeOfGroup(p.group) === pl.id)
+      .sort((a, b) => rank(a) - rank(b) || groupRank(a.group ?? "") - groupRank(b.group ?? "") || (a.order ?? 50) - (b.order ?? 50));
+    if (!mine.length) return [];
+    const count = mine.reduce((n, p) => n + (p.count ?? 0), 0);
+    return [{ ...pl, pages: mine, href: mine[0]!.href, count, hot: mine.some((p) => p.hot && p.count) }];
+  });
+}
+
+/**
+ * The bar over every page (dovre#609): the place I'm in and its pages as tabs, live like the menu, so the rail stays
+ * four buttons wide. On You's pages (Settings, Packs) it's those. A page with one tab shows just its place.
+ */
+function topBar(place: Place | undefined, you: NavItem[], here: NavItem | undefined): Html {
+  const pages = place ? place.pages : you.some((p) => p === here) ? you : [];
+  const tab = (p: NavItem) =>
+    html`<a href="${p.href}"${p === here ? html` aria-current="page"` : ""}>${p.title}${p.count ? html`<b class="${p.hot ? "hot" : ""}">${p.count}</b>` : ""}</a>`;
+  return html`<header class="topbar"><div class="topbar-in" data-live id="topbar">${place ? html`<strong class="topbar-place">${place.label}</strong>` : ""}${pages.length > 1 ? html`<nav class="place-tabs" aria-label="${place?.label ?? "You"}">${pages.map(tab)}</nav>` : ""}</div></header>`;
+}
+
 function tabBar(nav: NavItem[], here: NavItem | undefined): Html | "" {
   const tabs = tabsOf(nav);
   if (!tabs.length) return "";
@@ -200,6 +242,9 @@ export function shell(opts: { title: string; frame: Frame; current?: string; bod
   more.sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
   const seenLoops = new Set<string>();
   const you = frame.nav.filter((p) => p.group === "You");
+  const places = frame.session ? [] : placesOf(frame.nav);
+  // The place I'm in: the one holding this page (none on Settings and the rest of You's pages).
+  const place = places.find((pl) => here && pl.pages.includes(here));
   return html`<!doctype html>
 <html lang="en"${frame.look?.theme ? html` data-theme="${frame.look.theme}"` : ""}${frame.look?.accent ? html` data-accent="${frame.look.accent}"` : ""}${frame.look?.font ? html` data-font="${frame.look.font}"` : ""}${frame.look?.textSize ? html` data-size="${frame.look.textSize}"` : ""}${frame.look?.lineHeight ? html` data-lh="${frame.look.lineHeight}"` : ""}${frame.look?.motion ? html` data-motion="${frame.look.motion}"` : ""}>
 <head>
@@ -229,6 +274,7 @@ ${SPRITE}
 <nav class="side" id="side" aria-label="Sections">
 <div class="side-top">${frame.session ? html`<a class="brand" href="${frame.session.home}" aria-label="${frame.session.name}">${MARK}<span>${frame.session.name}</span></a>` : html`<a class="brand" href="/" aria-label="Dovre, Today">${MARK}<span>Dovre</span></a>`}<button type="button" class="side-menu" id="side-menu" aria-controls="side-nav" aria-expanded="false" title="Menu">${icon("menu")}</button></div>
 ${frame.session ? "" : html`<a class="search-btn" id="search-btn" href="/search" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">${SEARCH_ICON}<span class="lbl">Search</span><kbd>Ctrl K</kbd></a>`}
+<div class="places" data-live id="places">${places.map((pl) => html`<a href="${pl.href}" title="${pl.label}"${pl === place ? html` aria-current="true"` : ""}>${icon(pl.icon)}<span class="lbl">${pl.label}</span>${pl.count ? html`<b class="${pl.hot ? "hot" : ""}">${pl.count > 99 ? "99+" : pl.count}</b>` : ""}</a>`)}</div>
 <div class="side-sheet" id="side-sheet">
 <div class="side-nav" id="side-nav"><div data-live id="nav">${groups.map(([g, items]) => {
   const loop = loopOf(g);
@@ -238,10 +284,11 @@ ${frame.session ? "" : html`<a class="search-btn" id="search-btn" href="/search"
 <div class="side-foot">
 ${frame.session ? "" : html`<form method="post" action="/refresh" id="refresh"><button type="submit" class="side-sync" title="Refresh: gather everything now">${icon("refresh")}<span class="lbl"><span class="live-dot" id="live-dot" aria-hidden="true"></span><span id="synced">${frame.syncing ? "Syncing…" : frame.syncedAt ? `Synced ${hm(frame.syncedAt, frame.tz)}` : "Not synced yet"}</span></span></button></form>`}
 ${you.map(link)}
-<button type="button" class="side-fold" id="side-fold" aria-pressed="false" title="Fold the menu">${icon("fold")}<span class="lbl">Fold</span></button>
 </div>
 </div>
 </nav>
+<div class="col">
+${topBar(place, you, here)}
 <div class="wrap">
 ${approvals(frame.asks ?? [], frame.banners ?? [])}
 <main class="page">
@@ -251,6 +298,7 @@ ${body}
 <svg viewBox="0 0 1400 56" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M0 55 90 30 140 42 230 12 300 36 360 26 450 48 540 20 600 31 690 6 760 34 830 24 910 44 990 16 1050 30 1130 22 1210 46 1290 28 1400 50"/><path d="M0 55 60 46 160 52 260 40 380 50 470 38 600 52 720 42 860 52 980 40 1100 50 1240 42 1400 54" opacity=".6"/></svg>
 ${frame.session ? html`<p><span>Dovre · ${frame.session.name}</span><span>A throw-away session: nothing is kept</span></p>` : html`<p><span>Dovre · <kbd>?</kbd> for keys</span><span>${frame.host ?? "github.com"} as ${frame.operator}</span></p>`}
 </footer>
+</div>
 </div>
 </div>
 ${tabBar(frame.nav, here)}

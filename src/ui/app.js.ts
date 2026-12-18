@@ -384,16 +384,8 @@ function arrived() {
 }
 addEventListener("pageshow", arrived);
 
-// ── The side menu: Fold keeps to icons (remembered; /assets/side.js applies it before the page draws),
-// and on a narrow screen the menu button opens it. ──
-function sideFold() {
-  const slim = document.documentElement.classList.toggle("side-slim");
-  try { localStorage.setItem("u-side", slim ? "slim" : "wide"); } catch {}
-  $("side-fold")?.setAttribute("aria-pressed", String(slim));
-}
-$("side-fold")?.setAttribute("aria-pressed", String(document.documentElement.classList.contains("side-slim")));
+// ── The side menu: on a narrow screen the menu button opens it. ──
 document.addEventListener("click", (e) => {
-  if (e.target.closest?.("#side-fold")) return sideFold();
   const menu = e.target.closest?.("#side-menu, #tab-more");
   const side = $("side");
   if (!side) return;
