@@ -16,7 +16,7 @@ PLAN.md. Each hook is documented in `src/packs/types.ts`.
    shell + kit, hub (live.ts), gather + snapshot, agent runner, search,
    My list, notifications, actions log, Settings
    src/pack.ts            the contract, as packs import it (`dovre/pack.ts`)
-   src/packs/types.ts     its types (PACK_API = "2.14")
+   src/packs/types.ts     its types (PACK_API = "2.15")
    src/packs/registry.ts  core's side of every hook
    src/packs/hooks.ts     every hook, as one table
    src/packs/mount.ts     each pack's ctx, and where its hooks and routes are mounted
@@ -407,6 +407,7 @@ Also:
   | 2.12 | `today.capture` slot in `SlotMap` places a compact quick-capture control in Today's header strip (#601). |
   | 2.13 | `review.context` slot in `SlotMap` (`ReviewContextRef`) lets packs attach matched repo rules and architecture/design doc paths to PR reviews and auto-reviews, bounded by `MAX_CONTEXT` (#598). |
   | 2.14 | Bino is gone: `about` and `acts` are retired (never called), `bino.face` is ignored; `bino` lines and `lookups` now feed agents (`dovre_map`) only. Nothing new to use. |
+  | 2.15 | Markup an older core simply ignores, so nothing to declare: a list marked `data-peek` opens its rows (`a.item`, `a.name`, `a[data-peek-link]`) in the inspector beside it on a wide screen, and `data-cmd="Label"` on a button or link puts it under "On this page" in Ctrl K, where choosing it presses it as a click would. `ConfirmSubmit({ cmd })` sets it (on the button, or on the first click's summary when that kind asks twice). |
 
 ## Open questions
 

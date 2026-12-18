@@ -63,8 +63,8 @@ function deployRow(d: Deploy, s: Snapshot, summary: SummaryOf, ghe: string, rule
 </details>
 ${approve ? html`<div class="quick">${
     live
-      ? Confirm({ kind: "deploy.reject", action: "/deploys/reject", fields, label: "Reject", danger: true, question: html`Already live: reject this leftover run?` })
-      : Confirm({ kind: "deploy.approve", action: "/deploys/approve", fields, label: "Approve", question: html`Ship <strong>${repo}</strong> <code>${d.sha}</code> to ${env}?` })
+      ? Confirm({ kind: "deploy.reject", action: "/deploys/reject", fields, label: "Reject", danger: true, cmd: `Reject: ${repo} to ${env}`, question: html`Already live: reject this leftover run?` })
+      : Confirm({ kind: "deploy.approve", action: "/deploys/approve", fields, label: "Approve", cmd: `Approve: ${repo} to ${env}`, question: html`Ship <strong>${repo}</strong> <code>${d.sha}</code> to ${env}?` })
   }</div>` : ""}
 </li>`;
 }

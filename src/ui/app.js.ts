@@ -820,8 +820,8 @@ const GO = ${JSON.stringify(GO_KEYS)};
 for (const k of (document.querySelector('meta[name="u-go-off"]')?.content || "").split(" ")) delete GO[k];
 const KEYS = [
   ["Hints", [["f", "Letters on everything clickable: type them to press it"], ["F", "The same, links open in a new window"], ["Backspace", "Take back a letter"], ["Esc", "Put the letters away"]]],
-  ["Moving", [["j / k", "Scroll down / up"], ["d / u", "Half a page down / up"], ["g g", "To the top"], ["G", "To the bottom, or the latest"], ["J / K", "Next / previous item: a reply, a hunk, a comment, a row"], ["] / [", "Next / previous section: your message, a file"], ["o", "The sections, to jump to one"], ["Enter", "Open the row"]]],
-  ["Going to", [["Ctrl K", "Search everything: pages, PRs, agents, worktrees, My list and what your apps add"], ["g 1–4", "Jump to Today / Work / Apps / Code & Agents"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
+  ["Moving", [["j / k", "Scroll down / up"], ["d / u", "Half a page down / up"], ["g g", "To the top"], ["G", "To the bottom, or the latest"], ["J / K", "Next / previous item: a reply, a hunk, a comment, a row"], ["] / [", "Next / previous section: your message, a file"], ["o", "The sections, to jump to one"], ["p", "Preview the row you're on beside the list (wide windows); then j / k step through the list, Enter opens it in full, Esc closes"], ["Enter", "Open the row"]]],
+  ["Going to", [["Ctrl K", "Search everything (pages, PRs, agents, worktrees, what your apps add), or do what this page offers: type > for only things to do"], ["g 1–4", "Jump to Today / Work / Apps / Code & Agents"], ["g h", "Today"], ["g d", "Deploys"], ["g a", "Agents"], ["g p", "Pull requests"], ["g m", "Moved"], ["g w", "Worktrees"], ["g n", "New agent session"], ["g c", "New work"], ["g t", "My list"], ["g r", "Report a bug, from this page"], ["H / L", "Back / forward"]]],
   ["This page", [["r", "Refresh the data"], ["y y", "Copy the page's address"], ["a", "Add to My list, with details"], ["c", "A PR's files: comment on the line under the pointer (Ctrl Enter adds it)"], ["v", "A PR's files: mark the file you're in viewed, on to the next"], [".", "An agent session: stop its turn"], ["A", "An agent asks: allow it (the top one on Agents)"], ["g i", "The first text field"], ["/", "Search this page, or everything"], ["?", "These keys"], ["Esc", "Leave a field, close a dialog"]]],
 ];
 let help = null;
@@ -990,7 +990,7 @@ const KEYPREFS = (() => {
 })();
 const STEP = Number(KEYPREFS.scroll) || 70;
 const keysOff = (group) => Array.isArray(KEYPREFS.off) && KEYPREFS.off.includes(group);
-const GROUP_OF = { f: "hints", F: "hints", j: "moving", k: "moving", d: "moving", u: "moving", G: "moving", J: "moving", K: "moving", "]": "moving", "[": "moving", o: "moving", H: "going", L: "going", r: "page", "/": "page", a: "page", c: "page", v: "page", ".": "page", A: "page" };
+const GROUP_OF = { f: "hints", F: "hints", j: "moving", k: "moving", d: "moving", u: "moving", G: "moving", J: "moving", K: "moving", "]": "moving", "[": "moving", o: "moving", p: "moving", H: "going", L: "going", r: "page", "/": "page", a: "page", c: "page", v: "page", ".": "page", A: "page" };
 function flash(text) {
   const el = document.createElement("div");
   el.className = "key-flash";
@@ -1069,6 +1069,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (was === "y" && k === "y") { if (keysOff("page")) return; e.preventDefault(); copyAddress(); return; }
   if (k === "g" || k === "y") { prefix = k; prefixTimer = setTimeout(() => (prefix = ""), 1200); return; }
+  // Previewing (the inspector beside a list): j/k step through the list it came from, the preview following;
+  // Enter on the row (or nothing focused) opens the whole page. p previews the row I'm on, or the first.
+  if (peeking() && (k === "j" || k === "k")) { if (keysOff("moving")) return; e.preventDefault(); peekStep(k === "j" ? 1 : -1); return; }
+  if (peeking() && k === "Enter" && (e.target === document.body || e.target.closest?.(".peeked"))) { e.preventDefault(); going(); location.href = $("peek-full").href; return; }
   if (GROUP_OF[k] && keysOff(GROUP_OF[k])) return;
   const act = {
     f: () => showHints(false),
@@ -1086,6 +1090,7 @@ document.addEventListener("keydown", (e) => {
     "]": () => goStop(1, 1) || move(1),
     "[": () => goStop(-1, 1) || move(-1),
     o: () => showOutline(),
+    p: () => peekHere(),
     // Add to My list with details: here when the page has the form, else on My list.
     a: () => {
       const q = document.getElementById("todo-q");
@@ -1164,7 +1169,7 @@ function palette() {
   input.maxLength = 200;
   input.autocomplete = "off";
   input.spellcheck = false;
-  input.placeholder = "Search pages, PRs, agents, My list…";
+  input.placeholder = "Search, or do something on this page…";
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-expanded", "true");
   input.setAttribute("aria-controls", "pal-list");
@@ -1244,13 +1249,79 @@ async function palFetch(remote) {
     if (!fresh || seq !== palSeq) return;
     const marked = remote ? palRows()[palAt]?.getAttribute("href") : null;
     document.getElementById("pal-list").replaceWith(document.importNode(fresh, true));
+    palLocal(q);
     const again = marked ? palRows().findIndex((r) => r.getAttribute("href") === marked) : -1;
     palMark(again >= 0 ? again : remote ? palAt : 0);
     if (!remote && q.trim().length >= 3) palRemote = setTimeout(() => palFetch(true), 450);
   } catch {}
 }
+// What this page can do (its buttons marked data-cmd, and those with a key of their own), matched on
+// what's typed: under "On this page", after the rest when nothing's typed (Enter never presses one
+// unasked), first once something is. Choosing one presses it, as a click would: a write behind a
+// Confirm still asks. A kind (pr:, a:, …) leaves them out; ">" (things to do) keeps them.
+let palCmds = [];
+function pageCmds(q) {
+  if (/^[a-z]+:/i.test(q.trim())) return [];
+  const f = (t) => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const want = f(q.replace(/^\s*>/, ""));
+  const out = [];
+  for (const el of document.querySelectorAll("[data-cmd], button[data-hotkey]")) {
+    if (el.disabled || el.closest("dialog") || !el.getClientRects().length) continue;
+    const label = (el.dataset.cmd || el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!label || (want && !f(label).includes(want))) continue;
+    out.push({ el, label, key: el.dataset.hotkey, peek: !!el.closest("#peek") });
+    if (out.length === 8) break;
+  }
+  return out;
+}
+function palLocal(q) {
+  const list = document.getElementById("pal-list");
+  palCmds = pageCmds(q);
+  if (!list || !palCmds.length) return;
+  list.querySelector(".pal-empty")?.remove();
+  const g = document.createElement("div");
+  g.setAttribute("role", "group");
+  g.setAttribute("aria-labelledby", "pal-g-here");
+  const h = document.createElement("p");
+  h.className = "pal-grp";
+  h.id = "pal-g-here";
+  h.textContent = "On this page";
+  g.append(h);
+  palCmds.forEach((c, i) => {
+    const r = document.createElement("a");
+    r.className = "pal-row";
+    r.setAttribute("role", "option");
+    r.id = "pal-c-" + i;
+    r.setAttribute("aria-selected", "false");
+    r.href = "#";
+    r.dataset.cmdAt = String(i);
+    const ic = document.createElement("span");
+    ic.className = "pal-ic";
+    ic.setAttribute("aria-hidden", "true");
+    ic.textContent = "›";
+    const t = document.createElement("span");
+    t.className = "pal-t";
+    t.textContent = c.label;
+    r.append(ic, t);
+    if (c.peek || c.key) {
+      const sub = document.createElement("span");
+      sub.className = "pal-s";
+      if (c.peek) sub.append("In the preview");
+      if (c.key) { const kbd = document.createElement("kbd"); kbd.textContent = c.key; sub.append(c.peek ? " " : "", kbd); }
+      r.append(sub);
+    }
+    g.append(r);
+  });
+  if (q.trim()) list.prepend(g);
+  else list.append(g);
+}
 function palGo(row) {
   pal.close();
+  if (row.dataset.cmdAt) {
+    const c = palCmds[Number(row.dataset.cmdAt)];
+    if (c && c.el.isConnected) { c.el.focus?.(); c.el.click(); }
+    return;
+  }
   if (row.target === "_blank") { openNew(row.href); return; }
   going();
   location.href = row.href;
@@ -1394,6 +1465,38 @@ function peekClose() {
   document.documentElement.classList.remove("peeking");
   for (const el of document.querySelectorAll(".peeked")) el.classList.remove("peeked");
   return true;
+}
+const peeking = () => document.documentElement.classList.contains("peeking");
+const peekRow = (a) => a.closest("li, tr") || a;
+/** The rows the preview can show, in order: each row's own link, once, only those drawn. */
+function peekRows() {
+  const seen = new Set();
+  const out = [];
+  for (const a of document.querySelectorAll("[data-peek] a[href]")) {
+    if (!peekable(a) || !a.getClientRects().length || seen.has(peekRow(a))) continue;
+    seen.add(peekRow(a));
+    out.push(a);
+  }
+  return out;
+}
+function peekStep(by) {
+  const all = peekRows();
+  if (!all.length) return;
+  const at = all.findIndex((a) => peekRow(a).classList.contains("peeked"));
+  const i = at < 0 ? 0 : at + by;
+  if (i < 0 || i >= all.length) { flash(by > 0 ? "That was the last one" : "That was the first one"); return; }
+  all[i].focus({ preventScroll: true });
+  all[i].scrollIntoView({ block: "nearest" });
+  peekOpen(all[i]);
+}
+function peekHere() {
+  if (innerWidth < PEEK_MIN) { flash("The preview needs a wider window"); return; }
+  const all = peekRows();
+  if (!all.length) { flash("Nothing here to preview"); return; }
+  const on = all.find((a) => peekRow(a).contains(document.activeElement));
+  const a = on || all.find((x) => x.getBoundingClientRect().top >= 0) || all[0];
+  a.focus({ preventScroll: true });
+  peekOpen(a);
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest?.("#peek-x")) return peekClose();

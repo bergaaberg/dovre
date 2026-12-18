@@ -109,9 +109,9 @@ export const KeyValues = (pairs: [Child, Child][]) => html`<dl class="kv">${pair
  * `kind` names the write (src/writes.ts): when I've set that kind to one click on Settings, it's a
  * Post instead.
  */
-export function Confirm(opts: { action: string; fields?: Record<string, string>; label: string; question: Child; danger?: boolean; kind?: string }): Html {
-  if (oneClickNow(opts.kind)) return Post({ action: opts.action, fields: opts.fields, label: opts.label, danger: opts.danger });
-  return html`<details class="confirm"><summary>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p><form method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(
+export function Confirm(opts: { action: string; fields?: Record<string, string>; label: string; question: Child; danger?: boolean; kind?: string; /** Ctrl K offers it under "On this page" by this name (API 2.15); asking twice, it opens the question. */ cmd?: string }): Html {
+  if (oneClickNow(opts.kind)) return Post({ action: opts.action, fields: opts.fields, label: opts.label, danger: opts.danger, cmd: opts.cmd });
+  return html`<details class="confirm"><summary${opts.cmd ? html` data-cmd="${opts.cmd}"` : ""}>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p><form method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(
     ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
   )}<button type="submit"${opts.danger ? html` class="danger"` : ""}>${opts.label}</button></form></div></details>`;
 }
@@ -120,10 +120,12 @@ export function Confirm(opts: { action: string; fields?: Record<string, string>;
  * The submit of a form with fields to fill (a reply): asks twice like Confirm unless its `kind` is set to one click.
  * `name`/`value`: what this button posts, when a form has more than one (Send, Send and archive).
  */
-export function ConfirmSubmit(opts: { label: string; question: Child; kind?: string; danger?: boolean; primary?: boolean; name?: string; value?: string }): Html {
+export function ConfirmSubmit(opts: { label: string; question: Child; kind?: string; danger?: boolean; primary?: boolean; name?: string; value?: string; /** Ctrl K offers it under "On this page" by this name (API 2.15); asking twice, it opens the question. */ cmd?: string }): Html {
   const cls = opts.danger ? "danger" : opts.primary ? "primary" : "";
-  const press = html`<button type="submit"${opts.name ? html` name="${opts.name}" value="${opts.value ?? ""}"` : ""}${cls ? html` class="${cls}"` : ""}>${opts.label}</button>`;
-  return oneClickNow(opts.kind) ? press : html`<details class="confirm"><summary>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p>${press}</div></details>`;
+  const one = oneClickNow(opts.kind);
+  const cmd = opts.cmd ? html` data-cmd="${opts.cmd}"` : "";
+  const press = html`<button type="submit"${opts.name ? html` name="${opts.name}" value="${opts.value ?? ""}"` : ""}${cls ? html` class="${cls}"` : ""}${one ? cmd : ""}>${opts.label}</button>`;
+  return one ? press : html`<details class="confirm"><summary${cmd}>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p>${press}</div></details>`;
 }
 
 /**
@@ -144,10 +146,10 @@ export const Pick = (o: { form: string; value: string; label: string; checked?: 
  * again (mark read, mute, re-run, rebuild). Anything that changes something for a customer or
  * can't be undone is a Confirm.
  */
-export function Post(opts: { action: string; fields?: Record<string, string>; label: Child; danger?: boolean }): Html {
+export function Post(opts: { action: string; fields?: Record<string, string>; label: Child; danger?: boolean; /** Ctrl K offers it under "On this page" by this name (API 2.15). */ cmd?: string }): Html {
   return html`<form class="post" method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(
     ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
-  )}<button type="submit"${opts.danger ? html` class="danger"` : ""}>${opts.label}</button></form>`;
+  )}<button type="submit"${opts.danger ? html` class="danger"` : ""}${opts.cmd ? html` data-cmd="${opts.cmd}"` : ""}>${opts.label}</button></form>`;
 }
 
 /**

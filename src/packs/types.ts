@@ -26,8 +26,10 @@ import type { ReviewDraft } from "../reviews/draft.ts";
  * needing a newer minor is off, saying so. docs/ARCHITECTURE.md lists each minor.
  * 2.14 retired Bino: `acts`, `about` and the `bino.face` slot are still typed, so a pack that has
  * them loads, but nothing calls them; `bino` now feeds agents' `dovre_map`.
+ * 2.15 adds markup a pack may use and an older core ignores: `data-peek` lists (the inspector) and
+ * `data-cmd` on what Ctrl K may press (`ConfirmSubmit`'s `cmd`).
  */
-export const PACK_API = "2.14";
+export const PACK_API = "2.15";
 
 /** "fun": for the fun of it, nothing Dovre needs (the avatar); the Packs page lists them apart. */
 export type PackDomain = "general" | "personal" | "work" | "fun";
