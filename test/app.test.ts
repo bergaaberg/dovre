@@ -10,7 +10,7 @@ import { historyPack } from "../src/packs/core/history/index.ts";
 import type { Run } from "../src/agents/runner.ts";
 import type { Pack } from "../src/packs/types.ts";
 
-const PAGES = ["/", "/terminal", "/code", "/compare", "/todo", "/settings", `/settings?q=${encodeURIComponent(H)}`, "/settings/look", "/settings/layout", "/settings/notifications", "/settings/writes", "/settings/keys", "/settings/agents", "/settings/about", "/settings/calls", "/settings/sent", "/agents", "/agents/new", "/issues/new", "/issues/new?repo=ACME/FORMS", "/issues/new?kind=ticket&project=DEV", "/issues/new?kind=task", "/prs", "/worktrees", "/deploys", "/stacks", "/search", "/search?q=a", "/stats"];
+const PAGES = ["/", "/terminal", "/code", "/compare", "/todo", "/settings", `/settings?q=${encodeURIComponent(H)}`, "/settings/look", "/settings/layout", "/settings/notifications", "/settings/writes", "/settings/keys", "/settings/agents", "/settings/about", "/settings/calls", "/settings/sent", "/agents", "/agents/watch", "/agents/new", "/issues/new", "/issues/new?repo=ACME/FORMS", "/issues/new?kind=ticket&project=DEV", "/issues/new?kind=task", "/prs", "/worktrees", "/deploys", "/stacks", "/search", "/search?q=a", "/stats"];
 
 test("nobody without the cookie, or on another host, learns anything is here", async () => {
   const { app, get } = signedIn(snapshot());
@@ -533,4 +533,21 @@ test("frames: https origins, and http only for this machine on a port", async ()
   assert.equal(frameOrigin("http://localhost:4849/"), "http://localhost:4849");
   assert.equal(frameOrigin("http://127.0.0.1:4849"), "http://127.0.0.1:4849");
   for (const bad of ["http://a.io", "http://localhost", "http://127.0.0.2:4849", "http://localhost.a.io:80", "javascript:alert(1)", "https://u:p@a.io", "*", 3, "https://*.a.io"]) assert.equal(frameOrigin(bad), undefined, String(bad));
+});
+
+test("Watch: the runs going now side by side, hostile prompts and what they said stay text; the one waiting on me comes first", async () => {
+  const run = (o: Partial<Run>): Run => ({ id: "r1", harness: "claude", forked: false, cwd: `/code/${H}`, repo: H, prompt: H, mode: "default", model: H, allowed: [], status: "running", startedAt: 1000, events: [{ t: "text", text: `${H} [x](javascript:alert(1))` }], partial: "", cost: 0.1, sessionId: "s1", ...o });
+  const runs = [run({}), run({ id: "r2", sessionId: "s2", startedAt: 500, prompt: "second", events: [{ t: "denied", tool: "Bash", input: {} } as never] }), run({ id: "r3", sessionId: "s3", status: "done", prompt: "finished" })];
+  const desk = { view: () => ({ here: true, online: true, harnesses: ["claude"], runs, workDir: "/w" }), repos: async () => [], run: async (id: string) => runs.find((r) => r.id === id) } as never;
+  const { get } = signedIn(snapshot(), {}, { desk });
+  const res = await get("/agents/watch");
+  assert.equal(res.status, 200);
+  const out = await res.text();
+  assertInert("/agents/watch", out);
+  assert.ok(!out.includes('href="javascript:'), "a javascript: link got through");
+  assert.equal((out.match(/class="watch-col/g) ?? []).length, 2, "only the running ones");
+  assert.match(out, /class="watch-col is-waiting"/, "the waiting one is marked");
+  assert.ok(out.indexOf("watch-col is-waiting") < out.indexOf('class="watch-col"'), "and comes first");
+  assert.doesNotMatch(out, /finished/);
+  assert.match(await (await get("/agents")).text(), /href="\/agents\/watch"/, "Agents links to it while runs go");
 });

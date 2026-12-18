@@ -731,6 +731,22 @@ button svg, .btn svg { width: 15px; height: 15px; }
 /* The new-session form's options for one harness (#236): its fields sit in the row as if loose. */
 .harness-opts { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* Two agents on one prompt, side by side (#242). */
+/* Watch (src/packs/core/agents/session.view.ts watchPage): the runs going now, a column each, what each said
+   last scrolling inside it, its reply box and buttons at its foot. One waiting for my OK is edged amber. */
+.watch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: stretch; }
+.watch-col { display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 230px); min-height: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); }
+.watch-col.is-waiting { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+.watch-h { padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
+.watch-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 6px; }
+.watch-h h2 { font: 600 var(--fs-m)/1.3 var(--sans); margin: 0 0 2px; }
+.watch-h h2 a { color: var(--text); text-decoration: none; } .watch-h h2 a:hover { text-decoration: underline; }
+.watch-h p { margin: 0; font-size: var(--fs-xs); }
+.watch-said { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px; font-size: var(--fs-s); }
+.watch-f { padding: 10px 16px 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.watch-reply { display: flex; gap: 8px; align-items: flex-end; margin: 0; }
+.watch-reply textarea { flex: 1; min-width: 0; min-height: 40px; padding: 8px 10px; font-size: var(--fs-s); }
+.watch-f .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; }
+@media (max-width: 900px) { .watch-col { height: auto; min-height: 0; } .watch-said { max-height: 50vh; } }
 .pair-prompt { margin: 0 0 14px; }
 .pair-stats { margin: 0 0 4px; }
 .pair-said { max-height: 60vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
