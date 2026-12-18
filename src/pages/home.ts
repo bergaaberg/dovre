@@ -312,7 +312,7 @@ export function homePage(frame: Frame, s: Snapshot, summary: SummaryOf, opts: { 
 ${horizon({ moves: s.moves.ok ? s.moves.value : [], deploys: s.deploys.ok ? s.deploys.value : [], lanes: apps.lanes, me: s.login, now, tz })}
 </details>`;
   const decide = decideStrip(opts.needs, { showCi, showShipping: opts.cards?.ship?.col !== "off", on });
-  const body = html`<div data-live id="today">
+  const body = html`<div data-live id="today" data-peek>
 <section class="brief" aria-labelledby="greet">
 <div><p class="eyebrow">${eyebrow(now, tz)}</p><h1 id="greet">${greeting(now, { tz, lang })}${name ? html`, ${name}` : ""}.</h1><p class="lede">${lede(s, apps.brief, { reviews: !noForge, compact: opts.compact, showCi, showShipping: opts.cards?.ship?.col !== "off" }).map((sentence, i) => html`${i ? " " : ""}${bits(sentence, on)}`)}</p>${noForge ? "" : guestLine({ guest: opts.guest, whose: s.login, forge: opts.forge?.name })}</div>
 ${opts.hero ?? ""}${lead.length ? "" : counters}${opts.capture ? html`<div class="today-capture">${opts.capture}</div>` : ""}

@@ -278,6 +278,20 @@ details > summary { cursor: pointer; }
 .place-tabs b.hot { color: var(--warn); }
 .topbar-in:empty { display: none; }
 .topbar:has(.topbar-in:empty) { display: none; }
+/* The inspector (src/html.ts PEEK): a row's page beside its list, from the top of the window to the foot; the
+   page column steps aside for it and the row it shows is marked. Only on a wide screen: narrower, rows just go. */
+.peek { position: fixed; top: 0; right: 0; bottom: 0; z-index: 36; width: min(640px, 44vw); display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px -32px rgb(0 0 0 / .35); }
+.peek[hidden] { display: none; }
+.peek-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; padding: 0 10px 0 20px; border-bottom: 1px solid var(--line); background: var(--sky); font-size: var(--fs-s); }
+.peek-full { color: var(--ink-2); text-decoration: none; } .peek-full::after { content: " ↗"; } .peek-full:hover { color: var(--ink); }
+.peek-x { border: 0; background: none; width: 34px; height: 34px; border-radius: 8px; font-size: 22px; line-height: 1; color: var(--ink-2); cursor: pointer; } .peek-x:hover { background: var(--hover); color: var(--ink); }
+.peek-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 40px; }
+.peek-body .page-head h1 { font-size: 21px; }
+.peek-body .grid-2, .peek-body .grid-3 { grid-template-columns: minmax(0, 1fr); }
+.peek[aria-busy="true"] .peek-body { opacity: .45; transition: opacity .15s .1s; }
+html.peeking .col { margin-right: min(640px, 44vw); }
+li.peeked > .item, li.peeked > details > .item, a.item.peeked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-width: 1099px) { .peek { display: none; } html.peeking .col { margin-right: 0; } }
 .wrap { max-width: 1680px; margin: 0 auto; padding: 0 32px; min-width: 0; width: 100%; }
 @media (max-width: 900px) {
   /* Two rows, bar and page: on a short page the spare height goes to the page, never to the bar. */
@@ -726,8 +740,12 @@ label.check { display: inline-flex; gap: .4rem; align-items: center; margin: .15
 .fields > .field { flex: 1 1 11rem; min-width: 0; }
 /* Label, input and hint forms: the three parts of each field share rows with its neighbours, so inputs line up whatever the label or hint length. */
 .pr-views { margin: 0 0 16px; }
-.pr-filter { margin: 0 0 .4rem; }
-.pr-filter .fields > .field { flex: 1 1 9rem; margin-bottom: .6rem; }
+/* The PR list's filters: one row of small dropdowns that apply as they change (app.js data-autofilter); Apply only without script. */
+.pr-filter { margin: 0 0 .6rem; }
+.pr-filter .fields { gap: 6px 14px; align-items: center; }
+.pr-filter .fields > .field { flex: 0 1 auto; flex-direction: row; align-items: center; gap: 6px; margin: 0; min-width: 0; }
+.pr-filter .field > .label { letter-spacing: .06em; color: var(--ink-3); }
+.pr-filter select { min-height: 32px; padding: 4px 30px 4px 11px; font-size: var(--fs-s); border-radius: 999px; max-width: 14rem; }
 .pr-filter .field.buttons { flex: 0 0 auto; flex-direction: row; }
 .fields.aligned { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); align-items: start; }
 .fields.aligned > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: .3rem; }
