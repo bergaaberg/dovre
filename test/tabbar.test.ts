@@ -67,7 +67,7 @@ test("on the phone a dock is a sheet that fits above the keyboard, and opening i
 test("on the phone the bar never takes a short page's spare height, and a bare row's end keeps its words", async () => {
   const { STYLE } = await import("../src/ui/style.ts");
   const narrow = STYLE.slice(STYLE.indexOf("@media (max-width: 900px) {\n  /* Two rows"));
-  assert.match(narrow, /\.shell, \.side-slim \.shell \{ grid-template-columns: minmax\(0, 1fr\); grid-template-rows: auto minmax\(0, 1fr\); \}/);
+  assert.match(narrow, /\.shell \{ grid-template-columns: minmax\(0, 1fr\); grid-template-rows: auto minmax\(0, 1fr\); \}/);
   assert.match(STYLE, /\.item\.bare \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/, "no empty lead column squeezing the end");
   assert.doesNotMatch(STYLE, /\.item\.bare > \.end \{[^}]*overflow-wrap: anywhere/, "an end wrapped letter by letter");
 });
@@ -85,7 +85,9 @@ test("4-loop nav order, data-loop landmarks, More disclosure, and g 1-4 loop sho
     { href: "/settings", title: "Settings", icon: "gear", group: "You" },
   ];
   const home = page("/", loopNav);
-  const pos = (needle: string) => home.indexOf(needle);
+  // The full menu (the phone's sheet), after the rail's places.
+  const menu = home.slice(home.indexOf('id="side-nav"'));
+  const pos = (needle: string) => menu.indexOf(needle);
   assert.ok(pos('data-loop="1"') > 0);
   assert.ok(pos('data-loop="1"') < pos('data-loop="2"'), "Loop 1 (Today) precedes Loop 2 (Work/Plan)");
   assert.ok(pos('data-loop="2"') < pos('data-loop="3"'), "Loop 2 precedes Loop 3 (Apps/Ops)");
@@ -100,4 +102,41 @@ test("4-loop nav order, data-loop landmarks, More disclosure, and g 1-4 loop sho
   assert.ok(SCRIPT.includes(`["g 1–4", `), "help lists g 1-4 loop shortcuts");
   assert.match(SCRIPT, /\^\[1-4\]\$\/\.test\(k\)/);
   assert.match(SCRIPT, /u-fold:/);
+});
+
+test("the rail holds four places, each the first of its pages, and the top bar the place's pages as tabs", async () => {
+  const { placesOf } = await import("../src/html.ts");
+  const nav: NavItem[] = [
+    { href: "/", title: "Today", icon: "home" },
+    { href: "/prs", title: "Pull requests", icon: "pr", group: "Code", order: 10, count: 3, hot: true },
+    { href: "/deploys", title: "Deploys", icon: "rocket", group: "Code", order: 20 },
+    { href: "/agents", title: "Agents", icon: "spark", group: "Agents", count: 2 },
+    { href: "/tasks", title: "Tasks", icon: "tasks", group: "Plan" },
+    { href: "/shop", title: "Shop", icon: "layers", group: "Shop's own" },
+    { href: "/stats", title: "Stats", icon: "chart", place: "more", order: 10 },
+    { href: "/settings", title: "Settings", icon: "gear", group: "You" },
+  ];
+  const places = placesOf(nav);
+  assert.deepEqual(places.map((p) => [p.id, p.href, p.pages.map((x) => x.href)]), [
+    ["now", "/", ["/", "/stats"]],
+    ["flow", "/tasks", ["/tasks", "/agents"]],
+    ["apps", "/shop", ["/shop"]],
+    ["code", "/prs", ["/prs", "/deploys"]],
+  ]);
+  assert.equal(places[3]!.count, 3);
+  assert.equal(places[3]!.hot, true);
+  assert.equal(places[1]!.hot, false, "a count without hot isn't waiting on me");
+
+  const onPr = page("/prs/acme/web/1", nav);
+  assert.match(onPr, /<div class="places" data-live id="places"><a href="\/" title="Now">/);
+  assert.match(onPr, /<a href="\/prs" title="Code" aria-current="true">[\s\S]*?<b class="hot">3<\/b><\/a>/);
+  assert.match(onPr, /<strong class="topbar-place">Code<\/strong><nav class="place-tabs" aria-label="Code"><a href="\/prs" aria-current="page">Pull requests<b class="hot">3<\/b><\/a><a href="\/deploys">Deploys<\/a><\/nav>/);
+  // Settings is in no place: the bar shows You's pages, the rail marks none.
+  const onSettings = page("/settings", nav);
+  assert.doesNotMatch(onSettings.slice(onSettings.indexOf('id="places"'), onSettings.indexOf("</div>", onSettings.indexOf('id="places"'))), /aria-current/);
+  assert.doesNotMatch(onSettings, /class="topbar-place"/);
+  // A pack's page title is escaped in the bar like everywhere else.
+  const hostile = page("/x", [...nav, { href: "/x", title: '<img src=x onerror=alert(1)>', group: "Ops" }, { href: "/y", title: "Y", group: "Ops" }]);
+  assert.doesNotMatch(hostile, /<img src=x/);
+  assert.match(hostile, /&lt;img src=x onerror=alert\(1\)&gt;<\/a>/);
 });
