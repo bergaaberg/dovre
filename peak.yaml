@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bergaaberg/peak/main/peak.schema.json
+name: Dovre
+description: Personal and team cockpit for apps, PRs, reviews, tasks, and coding agents.
+url: https://dovre.andreasberg.dev
+tier: active
+domain: platform
+owner: "@bergaaberg"
+components:
+  - name: core
+    owns: [src/, migrations/]
+    rules: CLAUDE.md
+  - name: ui
+    owns: [src/ui/, src/home/, src/pages/, src/routes/]
+  - name: packs-sdk
+    owns: [src/packs/, src/pack.ts, src/pack-testing.ts]
+  - name: hosted
+    owns: [src/hosted/, src/worker.ts]
+  - name: launcher
+    owns: [launcher/]
+  - name: site
+    owns: [site/]
+docs:
+  architecture: docs/ARCHITECTURE.md
+  rules: CLAUDE.md
+  config: docs/CONFIG.md
+  self-host: docs/SELF-HOST.md
