@@ -99,3 +99,9 @@ test("writes: a pack's own kinds (dovre#104) are on Settings under its name and 
   const preview = await (await app.request("http://localhost/shop/preview", { method: "POST", headers: { cookie: "u_tk=test-token", origin: "http://localhost" } })).text();
   assert.match(preview, /<details class="confirm"><summary>Wipe it…/, "a page a POST answers with asks twice too");
 });
+
+test("writes: a cmd names the write for Ctrl K (API 2.15), escaped, on whatever is pressed first", () => {
+  assert.equal(String(ConfirmSubmit({ label: "Go", question: "Q", cmd: "Go: T-1" })), '<button type="submit" data-cmd="Go: T-1">Go</button>');
+  assert.match(String(Confirm({ action: "/x", label: "Approve", question: "Q", cmd: '"><x>' })), /<button type="submit" data-cmd="&quot;&gt;&lt;x&gt;">Approve<\/button>/);
+  assert.equal(String(Confirm({ action: "/x", label: "Approve", question: "Q" })).includes("data-cmd"), false);
+});

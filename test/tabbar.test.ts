@@ -145,7 +145,7 @@ test("the inspector: lists opt in, the shell holds it, and the script only opens
   const { SCRIPT } = await import("../src/ui/app.js.ts");
   const out = page("/agents");
   assert.match(out, /<aside class="peek" id="peek" aria-label="Preview" hidden>/);
-  assert.match(out, /<button type="button" class="peek-x" id="peek-x"[^>]*aria-label="Close the preview">/);
+  assert.match(out, /<button type="button" class="peek-x" id="peek-x"[^>]*aria-label="Close the preview"[^>]*>/);
   // A pack session has no inspector (nor search or sync).
   const session = String(shell({ title: "t", frame: { operator: "me", nav, session: { name: "Pack", home: "/p" } }, current: "/p", body: "" }));
   assert.doesNotMatch(session, /id="peek"/);

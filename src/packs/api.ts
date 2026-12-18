@@ -139,4 +139,5 @@ export const API_ADDED: Record<string, ApiUse[]> = {
   "2.12": [text("today.capture", /["']today\.capture["']\s*:/)],
   "2.13": [slot("review.context"), ...door("ReviewContextRef")],
   "2.14": [],
+  "2.15": [],
 };

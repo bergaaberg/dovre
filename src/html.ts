@@ -108,7 +108,7 @@ import { MARK } from "./ui/splash.ts";
  * was. A list opts in with `data-peek`; its rows' own links (a.item, a.name, a[data-peek-link]) open here, and
  * app.js fills it with that page's main. Without script, or narrower than 1100px, the links just go there.
  */
-const PEEK = html`<aside class="peek" id="peek" aria-label="Preview" hidden><div class="peek-bar"><a class="peek-full" id="peek-full" href="/">Open the full page</a><button type="button" class="peek-x" id="peek-x" title="Close (Esc)" aria-label="Close the preview">×</button></div><div class="peek-body" id="peek-body"></div></aside>`;
+const PEEK = html`<aside class="peek" id="peek" aria-label="Preview" hidden><div class="peek-bar"><a class="peek-full" id="peek-full" href="/" data-cmd="Open the preview as a full page">Open the full page</a><button type="button" class="peek-x" id="peek-x" title="Close (Esc)" aria-label="Close the preview" data-cmd="Close the preview">×</button></div><div class="peek-body" id="peek-body"></div></aside>`;
 
 const SEARCH_ICON = html`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>`;
 

@@ -48,3 +48,14 @@ test("the agents' keys (#244): . stops a turn and A allows, from a plain button 
   assert.match(SCRIPT, /querySelectorAll\("button\[data-hotkey\]"\)/);
   assert.match(SCRIPT, /"\.": "page", A: "page"/, "switched off with This page");
 });
+
+test("the preview's keys: p previews, j / k step it, Enter opens in full; Ctrl K presses what the page offers", () => {
+  assert.ok(SCRIPT.includes(`["p", `), "the help lists p");
+  assert.match(SCRIPT, /p: "moving"/, "switched off with Moving");
+  assert.match(SCRIPT, /if \(peeking\(\) && \(k === "j" \|\| k === "k"\)\)/, "j / k step only while previewing");
+  // On this page: buttons marked data-cmd and those with a key, never one in a dialog or not drawn; a kind leaves them out.
+  assert.match(SCRIPT, /querySelectorAll\("\[data-cmd\], button\[data-hotkey\]"\)/);
+  assert.match(SCRIPT, /el\.closest\("dialog"\) \|\| !el\.getClientRects\(\)\.length/);
+  assert.match(SCRIPT, /if \(q\.trim\(\)\) list\.prepend\(g\);\s+else list\.append\(g\);/, "with nothing typed they come last, so Enter never presses one unasked");
+  assert.match(SCRIPT, /t\.textContent = c\.label;/, "labels go in as text");
+});
