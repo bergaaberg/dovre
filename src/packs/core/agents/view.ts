@@ -63,9 +63,9 @@ export function agentsPage(s: Snapshot, sessions: Sessions, all: Run[] = [], o: 
   const ended = runs.filter((r) => r.status !== "running");
   const endedSids = new Set(ended.map((r) => r.sessionId));
   const clearable = ended.length + sessions.recent.filter((a) => here(a) && !endedSids.has(a.sessionId)).length;
-  const body = html`${PageHeader({ title: "Agents", sub: `${sessions.live.filter((a) => a.kind !== "headless").length} in terminals · ${waiting} waiting · ${runs.filter((r) => r.status === "running").length} working here`, actions: html`<a class="btn primary" href="/agents/new">New session</a>` })}
+  const body = html`${PageHeader({ title: "Agents", sub: `${sessions.live.filter((a) => a.kind !== "headless").length} in terminals · ${waiting} waiting · ${runs.filter((r) => r.status === "running").length} working here`, actions: html`${runs.some((r) => r.status === "running") ? html`<a class="btn" href="/agents/watch">Watch them work</a>` : ""}<a class="btn primary" href="/agents/new">New session</a>` })}
 ${macNotice(o.mac)}
-<div data-live id="agents">
+<div data-live id="agents" data-peek>
 ${runs.length || clearable ? Panel({ title: "Started here", meta: String(runs.length), actions: clearable ? clearAll(clearable) : undefined, flush: true, children: runs.length ? List(runs.map((r) => runItem(r, all))) : Empty({ title: "Nothing working here", children: html`<p class="t2">Ended sessions from Dovre's folder are under Recent.</p>` }) }) : ""}
 ${o.alone ?? ""}
 ${o.panels ?? ""}

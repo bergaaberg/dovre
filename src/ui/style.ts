@@ -278,6 +278,20 @@ details > summary { cursor: pointer; }
 .place-tabs b.hot { color: var(--warn); }
 .topbar-in:empty { display: none; }
 .topbar:has(.topbar-in:empty) { display: none; }
+/* The inspector (src/html.ts PEEK): a row's page beside its list, from the top of the window to the foot; the
+   page column steps aside for it and the row it shows is marked. Only on a wide screen: narrower, rows just go. */
+.peek { position: fixed; top: 0; right: 0; bottom: 0; z-index: 36; width: min(640px, 44vw); display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px -32px rgb(0 0 0 / .35); }
+.peek[hidden] { display: none; }
+.peek-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; padding: 0 10px 0 20px; border-bottom: 1px solid var(--line); background: var(--sky); font-size: var(--fs-s); }
+.peek-full { color: var(--ink-2); text-decoration: none; } .peek-full::after { content: " ↗"; } .peek-full:hover { color: var(--ink); }
+.peek-x { border: 0; background: none; width: 34px; height: 34px; border-radius: 8px; font-size: 22px; line-height: 1; color: var(--ink-2); cursor: pointer; } .peek-x:hover { background: var(--hover); color: var(--ink); }
+.peek-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 40px; }
+.peek-body .page-head h1 { font-size: 21px; }
+.peek-body .grid-2, .peek-body .grid-3 { grid-template-columns: minmax(0, 1fr); }
+.peek[aria-busy="true"] .peek-body { opacity: .45; transition: opacity .15s .1s; }
+html.peeking .col { margin-right: min(640px, 44vw); }
+li.peeked > .item, li.peeked > details > .item, a.item.peeked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-width: 1099px) { .peek { display: none; } html.peeking .col { margin-right: 0; } }
 .wrap { max-width: 1680px; margin: 0 auto; padding: 0 32px; min-width: 0; width: 100%; }
 @media (max-width: 900px) {
   /* Two rows, bar and page: on a short page the spare height goes to the page, never to the bar. */
@@ -717,6 +731,22 @@ button svg, .btn svg { width: 15px; height: 15px; }
 /* The new-session form's options for one harness (#236): its fields sit in the row as if loose. */
 .harness-opts { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* Two agents on one prompt, side by side (#242). */
+/* Watch (src/packs/core/agents/session.view.ts watchPage): the runs going now, a column each, what each said
+   last scrolling inside it, its reply box and buttons at its foot. One waiting for my OK is edged amber. */
+.watch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: stretch; }
+.watch-col { display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 230px); min-height: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); }
+.watch-col.is-waiting { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+.watch-h { padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
+.watch-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 6px; }
+.watch-h h2 { font: 600 var(--fs-m)/1.3 var(--sans); margin: 0 0 2px; }
+.watch-h h2 a { color: var(--text); text-decoration: none; } .watch-h h2 a:hover { text-decoration: underline; }
+.watch-h p { margin: 0; font-size: var(--fs-xs); }
+.watch-said { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px; font-size: var(--fs-s); }
+.watch-f { padding: 10px 16px 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.watch-reply { display: flex; gap: 8px; align-items: flex-end; margin: 0; }
+.watch-reply textarea { flex: 1; min-width: 0; min-height: 40px; padding: 8px 10px; font-size: var(--fs-s); }
+.watch-f .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; }
+@media (max-width: 900px) { .watch-col { height: auto; min-height: 0; } .watch-said { max-height: 50vh; } }
 .pair-prompt { margin: 0 0 14px; }
 .pair-stats { margin: 0 0 4px; }
 .pair-said { max-height: 60vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
@@ -726,8 +756,12 @@ label.check { display: inline-flex; gap: .4rem; align-items: center; margin: .15
 .fields > .field { flex: 1 1 11rem; min-width: 0; }
 /* Label, input and hint forms: the three parts of each field share rows with its neighbours, so inputs line up whatever the label or hint length. */
 .pr-views { margin: 0 0 16px; }
-.pr-filter { margin: 0 0 .4rem; }
-.pr-filter .fields > .field { flex: 1 1 9rem; margin-bottom: .6rem; }
+/* The PR list's filters: one row of small dropdowns that apply as they change (app.js data-autofilter); Apply only without script. */
+.pr-filter { margin: 0 0 .6rem; }
+.pr-filter .fields { gap: 6px 14px; align-items: center; }
+.pr-filter .fields > .field { flex: 0 1 auto; flex-direction: row; align-items: center; gap: 6px; margin: 0; min-width: 0; }
+.pr-filter .field > .label { letter-spacing: .06em; color: var(--ink-3); }
+.pr-filter select { min-height: 32px; padding: 4px 30px 4px 11px; font-size: var(--fs-s); border-radius: 999px; max-width: 14rem; }
 .pr-filter .field.buttons { flex: 0 0 auto; flex-direction: row; }
 .fields.aligned { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); align-items: start; }
 .fields.aligned > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: .3rem; }

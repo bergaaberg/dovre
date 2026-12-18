@@ -397,3 +397,33 @@ ${macNotice(opts.mac)}
 <div data-live id="pair">${Grid2(sides.map(col))}</div>`;
   return { title: "Side by side · Agents", current: "/agents", body, head: html`<meta name="u-topics" content="snapshot agents ${sides.map((s) => `run:${s.run.id}${s.run.sessionId ? ` run:${s.run.sessionId}` : ""}`).join(" ")}">` };
 }
+
+/**
+ * Watch (the workbench): the runs going now, side by side, each with what it said last, a reply box and Stop,
+ * filled in over the hub as they work. A run waiting for my OK on a tool says so first.
+ */
+export type WatchSide = PairSide & { waiting?: boolean };
+const firstLine = (s: string, n: number) => trunc(s.split("\n")[0]!, n);
+export function watchPage(sides: WatchSide[], opts: { mac?: MacStatus } = {}): PageOpts {
+  const col = ({ run, said, diff, waiting }: WatchSide) => {
+    const st = RUN_STATE[run.status];
+    const href = run.sessionId ? `/agents/s/${run.sessionId}` : `/agents/r/${run.id}`;
+    const time = (run.endedAt ?? Date.now()) - run.startedAt;
+    const reply = run.sessionId
+      ? html`<form method="post" action="/agents/s/${run.sessionId}/reply" class="watch-reply"><input type="hidden" name="back" value="1"><textarea name="prompt" rows="2" required aria-label="Reply to this agent" placeholder="Reply…"></textarea><button type="submit" class="primary sm" data-busy="Sending">Send</button></form>`
+      : "";
+    const stop = run.status === "running" ? html`<form method="post" action="/agents/r/${run.id}/stop" class="post"><button type="submit" class="sm danger" data-busy="Stopping">Stop</button></form>` : "";
+    return html`<section class="${`watch-col${waiting ? " is-waiting" : ""}`}" aria-label="${firstLine(run.prompt, 80)}">
+<header class="watch-h"><div class="watch-top">${harnessTag(run.harness, run.model)}${waiting ? Pill({ tone: "warn", children: "needs your OK" }) : Pill({ tone: st.tone, children: st.label })}</div>
+<h2><a href="${href}">${firstLine(run.prompt, 140)}</a></h2>
+<p class="t3">${run.repo} · ${duration(time)}${run.cost ? ` · $${run.cost.toFixed(2)}` : ""}</p></header>
+<div class="watch-said">${said ? markdown(trunc(said, 6000), { headingOffset: 3 }) : html`<p class="t3">${run.status === "running" ? "Working…" : "Nothing said."}</p>`}</div>
+<footer class="watch-f">${reply}<div class="buttons"><a class="btn sm" href="${href}">Open</a>${diff ? html`<a class="btn sm ghost" href="${diff}">Diff</a>` : ""}${stop}</div></footer>
+</section>`;
+  };
+  const working = sides.filter((s) => s.run.status === "running").length;
+  const body = html`${PageHeader({ title: "Watch", crumbs: [{ href: "/agents", label: "Agents" }], sub: sides.length ? `${working} working · ${sides.filter((s) => s.waiting).length} need your OK` : "Nothing working now", actions: html`<a class="btn primary" href="/agents/new">New session</a>` })}
+${macNotice(opts.mac)}
+<div data-live id="watch">${sides.length ? html`<div class="watch-grid">${sides.map(col)}</div>` : Empty({ title: "No agent is working", children: html`<p class="t2">Start one from a task on <a href="/tasks/flow">Flow</a>, or <a href="/agents/new">a new session</a>.</p>` })}</div>`;
+  return { title: "Watch · Agents", current: "/agents", body, head: html`<meta name="u-topics" content="snapshot agents ${sides.map((s) => `run:${s.run.id}${s.run.sessionId ? ` run:${s.run.sessionId}` : ""}`).join(" ")}">` };
+}

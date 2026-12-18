@@ -1338,6 +1338,76 @@ document.addEventListener("change", async (e) => {
   }
 });
 
+// ── The inspector (the workbench): in a list marked data-peek, a row's own link opens its page beside the list
+// on a wide screen. Its main is fetched (same origin only), its ids and live regions made its own, its scripts
+// left out; a form in it posts as it would on its page. A modified click, a narrow screen or a failed fetch goes there. ──
+const PEEK_MIN = 1100;
+const PEEK_REFS = ["for", "form", "aria-labelledby", "aria-describedby", "aria-controls", "list"];
+let peekCtl = null;
+function peekable(a) {
+  if (!a.closest("[data-peek]") || a.closest("#peek")) return false;
+  if (!a.matches("a.item, a.name, a[data-peek-link]") || a.target === "_blank" || a.hasAttribute("download")) return false;
+  const u = new URL(a.href, location.href);
+  return u.origin === location.origin && u.pathname !== location.pathname;
+}
+function peekOwn(root) {
+  const own = (v) => v.split(/\s+/).filter(Boolean).map((x) => "peek-" + x).join(" ");
+  for (const el of root.querySelectorAll("[data-live]")) el.removeAttribute("data-live");
+  for (const el of root.querySelectorAll("script")) el.remove();
+  for (const el of root.querySelectorAll("[id]")) el.id = "peek-" + el.id;
+  for (const attr of PEEK_REFS) for (const el of root.querySelectorAll("[" + attr + "]")) el.setAttribute(attr, own(el.getAttribute(attr)));
+  for (const el of root.querySelectorAll('a[href^="#"]')) if (el.getAttribute("href").length > 1) el.setAttribute("href", "#peek-" + el.getAttribute("href").slice(1));
+}
+async function peekOpen(a) {
+  const peek = $("peek"), body = $("peek-body");
+  if (!peek || !body) return location.assign(a.href);
+  peekCtl?.abort();
+  const ctl = (peekCtl = new AbortController());
+  for (const el of document.querySelectorAll(".peeked")) el.classList.remove("peeked");
+  (a.closest("li, tr") || a).classList.add("peeked");
+  $("peek-full").href = a.href;
+  peek.hidden = false;
+  peek.setAttribute("aria-busy", "true");
+  document.documentElement.classList.add("peeking");
+  try {
+    const res = await fetch(a.href, { credentials: "same-origin", signal: ctl.signal, headers: { accept: "text/html" } });
+    if (!res.ok || new URL(res.url).origin !== location.origin) throw new Error("not here");
+    const main = new DOMParser().parseFromString(await res.text(), "text/html").querySelector("main.page");
+    if (!main) throw new Error("no page");
+    peekOwn(main);
+    if (ctl.signal.aborted) return;
+    body.replaceChildren(...[...main.childNodes].map((n) => document.adoptNode(n)));
+    body.scrollTop = 0;
+    foldDetails(body);
+  } catch (err) {
+    if (err?.name !== "AbortError") location.assign(a.href);
+  } finally {
+    if (peekCtl === ctl) peek.removeAttribute("aria-busy");
+  }
+}
+function peekClose() {
+  peekCtl?.abort();
+  const peek = $("peek");
+  if (!peek || peek.hidden) return false;
+  peek.hidden = true;
+  $("peek-body")?.replaceChildren();
+  document.documentElement.classList.remove("peeking");
+  for (const el of document.querySelectorAll(".peeked")) el.classList.remove("peeked");
+  return true;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("#peek-x")) return peekClose();
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || innerWidth < PEEK_MIN) return;
+  const a = e.target.closest?.("a[href]");
+  if (!a || !peekable(a)) return;
+  e.preventDefault();
+  arrived(); // not going anywhere: no bar at the top
+  peekOpen(a);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest?.("input, textarea, select, dialog") && peekClose()) e.preventDefault();
+});
+
 // ── A filter form (form[data-autofilter], the PR list) goes as soon as a choice changes ──
 document.addEventListener("change", (e) => {
   const form = e.target.closest && e.target.closest("form[data-autofilter]");

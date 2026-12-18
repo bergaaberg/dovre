@@ -140,3 +140,17 @@ test("the rail holds four places, each the first of its pages, and the top bar t
   assert.doesNotMatch(hostile, /<img src=x/);
   assert.match(hostile, /&lt;img src=x onerror=alert\(1\)&gt;<\/a>/);
 });
+
+test("the inspector: lists opt in, the shell holds it, and the script only opens this app's own pages in it", async () => {
+  const { SCRIPT } = await import("../src/ui/app.js.ts");
+  const out = page("/agents");
+  assert.match(out, /<aside class="peek" id="peek" aria-label="Preview" hidden>/);
+  assert.match(out, /<button type="button" class="peek-x" id="peek-x"[^>]*aria-label="Close the preview">/);
+  // A pack session has no inspector (nor search or sync).
+  const session = String(shell({ title: "t", frame: { operator: "me", nav, session: { name: "Pack", home: "/p" } }, current: "/p", body: "" }));
+  assert.doesNotMatch(session, /id="peek"/);
+  assert.match(SCRIPT, /u\.origin === location\.origin && u\.pathname !== location\.pathname/, "only this app's pages, never the one I'm on");
+  assert.match(SCRIPT, /new URL\(res\.url\)\.origin !== location\.origin/, "a redirect elsewhere goes there instead");
+  assert.match(SCRIPT, /for \(const el of root\.querySelectorAll\("script"\)\) el\.remove\(\);/, "the peeked page's scripts are left out");
+  assert.match(SCRIPT, /el\.removeAttribute\("data-live"\)/, "its live regions don't fight the page's");
+});

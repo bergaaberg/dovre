@@ -25,8 +25,9 @@ import { needsOf } from "../../../home/needs.ts";
 import { MODES } from "../../../agents/runner.ts";
 import { WORK } from "../../../agents/workdir.ts";
 import { type Picks, issuePrompt, needPicks } from "./picks.ts";
-import { type PicksView, agentPage, goneAgentPage, newAgentPage, pairPage } from "./session.view.ts";
+import { type PicksView, agentPage, goneAgentPage, newAgentPage, pairPage, watchPage } from "./session.view.ts";
 import { PAIR_ID, lastSaid } from "../../../agents/pair.ts";
+import { latestRuns } from "../../../agents/latest.ts";
 import { agentsPage, pairOf, worktreesPage } from "./view.ts";
 
 type C = Context<AppEnv>;
@@ -56,7 +57,7 @@ function backTo(c: C, to: string): string {
   try {
     const ref = c.req.header("referer");
     const u = ref ? new URL(ref) : undefined;
-    if (u && u.host === new URL(c.req.url).host && (u.pathname === "/" || u.pathname === "/agents")) return u.pathname;
+    if (u && u.host === new URL(c.req.url).host && (u.pathname === "/" || u.pathname === "/agents" || u.pathname === "/agents/watch")) return u.pathname;
   } catch {}
   return to;
 }
@@ -225,6 +226,18 @@ export function agentRoutes(app: Hono<AppEnv>, ctx: PackContext, { desk, dismiss
       return { run, said: full[i] ? lastSaid(run) : undefined, diff: ctx.hosted ? undefined : diffOf(ctx.env.CODE_DIR, run.cwd) };
     });
     return ctx.page(c, pairPage(id, sides, { mac: macOf(runs[0]!.id) }));
+  });
+  /** Watch: the runs going now, side by side (the newest of each session; those waiting on my OK first). */
+  app.get("/agents/watch", async (c) => {
+    const going = latestRuns(desk.view().runs).filter((r) => r.status === "running").slice(0, 6);
+    const full = await Promise.all(going.map((r) => desk.run(r.id).catch(() => undefined)));
+    const sides = going
+      .map((r, i) => {
+        const run = full[i] ?? r;
+        return { run, said: full[i] ? lastSaid(run) : undefined, diff: ctx.hosted ? undefined : diffOf(ctx.env.CODE_DIR, run.cwd), waiting: run.events.some((e) => e.t === "denied") };
+      })
+      .sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.run.startedAt - a.run.startedAt);
+    return ctx.page(c, watchPage(sides, { mac: macOf() }));
   });
   /** Answers to the agent's newest question (AskUserQuestion), as its next message. Only offered choices count. */
   app.post("/agents/s/:sid/answer", async (c) => {

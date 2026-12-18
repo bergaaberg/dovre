@@ -25,7 +25,7 @@ ${select("repo", "Repo", [...c.repos, ...keepRepo].map((r) => [r, r.replace(`${s
 ${select("author", "Author", [...c.authors, ...keepAuthor].map((a) => [a, a]), q.author, "Anyone")}
 ${select("state", "State", Object.entries(STATES), q.state, "Any state")}
 ${select("ci", "CI", Object.entries(CIS), q.ci, "Any")}
-<div class="field buttons"><button type="submit" class="sm">Apply</button>${filtered || q.view !== "all" || q.sort !== "attention" ? html`<a class="btn sm" href="/prs?reset=1">Reset</a>` : ""}</div>
+<div class="field buttons"><noscript><button type="submit" class="sm">Apply</button></noscript>${filtered || q.view !== "all" || q.sort !== "attention" ? html`<a class="btn sm" href="/prs?reset=1">Reset</a>` : ""}</div>
 </div></form>`;
   // A list the forge cut short says so: these are the ones last touched, and how many there are in all (#540).
   const cutFoot = (which: "mine" | "review") => {
