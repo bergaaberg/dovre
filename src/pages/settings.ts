@@ -16,7 +16,8 @@ import { lookWith, STATS_RANGES, statsRange } from "./layout.ts";
 import type { ThemeDef } from "../ui/themes.ts";
 import type { Reg, ToolsHarness } from "../agents/mcpsetup.ts";
 import type { McpScopeName, McpToken } from "../mcp-tokens.ts";
-import { Confirm, Empty, type Html, Item, List, Notice, PageHeader, Panel, Pill, Tabs } from "../ui/kit.ts";
+import type { PushSubscriptionRow } from "../push.ts";
+import { Confirm, Empty, type Html, Item, List, Notice, PageHeader, Panel, Pill, Post, Tabs } from "../ui/kit.ts";
 import { Ago, forgeName, quietFields } from "./parts.ts";
 
 /** What this machine has, for the Setup panel: each a line saying what it does, and how to turn it on when it's off. */
@@ -255,7 +256,7 @@ export function longTurnPanel(p: Policy) {
   });
 }
 
-export function notifyPanels(p: Policy, log: Rung[], rings: { kind: string; label: string; hint?: string; off?: boolean }[] = [], o: { hosted?: boolean } = {}) {
+export function notifyPanels(p: Policy, log: Rung[], rings: { kind: string; label: string; hint?: string; off?: boolean }[] = [], o: { hosted?: boolean; push?: { configured: boolean; subscriptions: PushSubscriptionRow[]; report?: string } } = {}) {
   const form = html`<form method="post" action="/settings/notify">
 <div class="field" id="ring-for"><span class="label">Ring for</span><fieldset>${[...RING_KINDS, ...rings].map(
     (k) => html`<label class="check"><input type="checkbox" name="kind" value="${k.kind}"${ringOn(p, k) ? html` checked` : ""}> ${k.label}${k.hint ? html` <span class="t3">· ${k.hint}</span>` : ""}</label><br>`,
@@ -279,7 +280,33 @@ ${quietFields(p.quiet, "Nothing rings then; Dovre still shows it. Auto runs star
         ),
       )
     : Empty({ title: o.hosted ? "Nothing has rung yet" : "Nothing has rung since Dovre started" });
-  return html`${Panel({ title: "Notifications", id: "notifications", children: html`<p class="notes">${o.hosted ? "An open Dovre page shows them, in a browser that allows them, only when you're not looking at it. With no Dovre page open, nothing rings." : "They come as Windows toasts. Allow them in this window instead and it shows them itself, only when you're not looking at it."} <span id="bell-note"></span></p><p><button id="bell" class="sm" type="button" hidden>${o.hosted ? "Allow them in this browser" : "Show them from this window"}</button></p>${form}` })}
+  const pushPanel = o.push
+    ? Panel({
+        title: "Push notifications",
+        id: "push-devices",
+        meta: String(o.push.subscriptions.length),
+        children: html`<p class="notes">Receive Web Push notifications even when no Dovre tab is open.</p>
+${o.push.configured ? "" : Notice({ tone: "warn", children: "Web Push isn't set up: set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY." })}
+${o.push.report ? Notice({ tone: "neutral", children: o.push.report }) : ""}
+<div class="buttons">
+<button type="button" class="sm" data-push-subscribe="/settings/push"${o.push.configured ? "" : html` disabled`}>Subscribe this device</button>
+${o.push.configured ? Post({ action: "/settings/push/test", label: "Send a test push" }) : html`<button type="button" class="sm" disabled>Send a test push</button>`}
+</div>
+${o.push.subscriptions.length
+  ? List(
+      o.push.subscriptions.map((s) =>
+        Item({
+          title: s.user_agent?.trim() || "Browser device",
+          line: s.created_at ? html`Added ${Ago(Date.parse(s.created_at))}` : undefined,
+          trail: Post({ action: "/settings/push/unsubscribe", fields: { id: s.id }, label: "Remove" }),
+        }),
+      ),
+    )
+  : Empty({ title: "No subscribed devices yet" })}`,
+      })
+    : "";
+  return html`${Panel({ title: "Notifications", id: "notifications", children: html`<p class="notes">${o.hosted ? "An open Dovre page shows them, in a browser that allows them, only when you're not looking at it. With no Dovre page open, Web Push delivers to subscribed devices when VAPID keys are configured." : "They come as Windows toasts. Allow them in this window instead and it shows them itself, only when you're not looking at it."} <span id="bell-note"></span></p><p><button id="bell" class="sm" type="button" hidden>${o.hosted ? "Allow them in this browser" : "Show them from this window"}</button></p>${form}` })}
+${pushPanel}
 ${Panel({
   title: "Rang lately",
   id: "rang-lately",
