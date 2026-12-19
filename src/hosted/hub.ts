@@ -38,6 +38,7 @@ import type { D1 } from "../db.ts";
 import { type CheckJob, runCheck } from "../reviews/check.ts";
 import { DAY_MS, frameKind, KEEP_DAYS } from "../sent.ts";
 import { bundle, type Note, type Rung } from "../notify.ts";
+import { pushNotes, vapidOf } from "../push.ts";
 import { type Call, type Channel, channel, type Down, helloOk, keyOk, LEGACY_MACHINE, machineKey, machineOk, type MacState, nonce, parseUp, sessionKey } from "../bridge/wire.ts";
 
 /** A hibernatable WebSocket, as much of one as this uses. */
@@ -59,6 +60,7 @@ export type HubState = {
   acceptWebSocket?(ws: HubSocket, tags?: string[]): void;
   getWebSockets?(tag?: string): HubSocket[];
   setWebSocketAutoResponse?(pair?: unknown): void;
+  waitUntil?(p: Promise<unknown>): void;
 };
 
 /** What a socket keeps across hibernation: its machine and challenge, and once the hello passed, its key and counters. */
@@ -174,6 +176,11 @@ export type HubEnv = {
   BINO_REFLECT_MODEL?: string;
   /** The bridge's shared key (WP-N10): without one, /bridge is closed. */
   BRIDGE_KEY?: string;
+  /** Web Push VAPID keys (RFC 8292) and optional contact URI. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+  ALLOWED_EMAILS?: string;
   [k: string]: unknown;
 };
 
@@ -337,6 +344,8 @@ export class DovreHub {
   private checking = 0;
   /** For tests: the last check's run, to wait on. */
   lastCheck?: Promise<void>;
+  /** For tests: the last Web Push delivery, to wait on. */
+  lastPush?: Promise<void>;
 
   /** The agent's check of my review: answered here, kept on the review in D1, and its page told. */
   private async reviewCheck(job: CheckJob, topic: string): Promise<boolean> {
@@ -464,6 +473,15 @@ export class DovreHub {
       try {
         ws.send(data);
       } catch {}
+    }
+    const vapid = this.env.DB ? vapidOf(this.env) : null;
+    if (vapid && this.env.DB) {
+      const p = pushNotes({ db: this.env.DB, vapid, fetchFn: this.fetchFn }, notes, to).then(
+        () => undefined,
+        (e) => console.error(`push: ${(e as Error)?.message ?? e}`),
+      );
+      this.lastPush = p;
+      this.state.waitUntil?.(p);
     }
   }
 

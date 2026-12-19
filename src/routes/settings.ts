@@ -7,6 +7,7 @@ import { type Frame, html, tabsOf } from "../html.ts";
 import { DEFAULT_KEYS, KEY_GROUPS } from "../keys.ts";
 import { type Layout, layoutFromForm } from "../layout.ts";
 import { policyOf, RING_KINDS } from "../notify.ts";
+import { listSubscriptions, NO_VAPID, removeSubscription, saveSubscription, sendPush, subscriptionInput, vapidOf } from "../push.ts";
 import { noCodeHost } from "../onboarding.ts";
 import { createToken, listTokens, revokeToken, sourceOk, tokensPanel } from "../packs/ingest.ts";
 import { createMcpToken, listMcpTokens, type McpScopeName, nameOk, revokeMcpToken, scopeOk } from "../mcp-tokens.ts";
@@ -389,15 +390,27 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
     const mcpPanel = !hosted && !deps.session ? mcpTokensPanel(await listMcpTokens(env.DB).catch(() => []), { made }) : "";
     return html`${!hosted && deps.agentTools ? agentToolsPanel({ ...deps.agentTools.view(), said: takeToolsSaid() }) : ""}${mcpPanel}${deps.notify ? longTurnPanel(deps.notify.policy()) : ""}${auto ? Panel({ title: "Auto runs", id: "auto", children: auto }) : ""}`;
   };
+  let pushReport: string | undefined;
+  const takePushReport = () => {
+    const r = pushReport;
+    pushReport = undefined;
+    return r;
+  };
+  const pushPerson = (c?: Context<AppEnv>) => (hosted ? ((c?.get("who") ?? currentViewer()) ?? "").trim().toLowerCase() : "");
   const areaBody = async (area: AreaId, frame: Frame): Promise<Html> => {
     switch (area) {
       case "look":
         return lookPanel(layout.get(), packThemes());
       case "layout":
         return layoutPanel(await layoutView(frame));
-      case "notifications":
+      case "notifications": {
         await deps.notify?.fresh?.();
-        return notifyPanels(deps.notify?.policy() ?? policyOf(undefined), deps.notify?.log() ?? [], packRings, { hosted });
+        const subscriptions = await listSubscriptions(env.DB, hosted ? pushPerson() || "__none__" : undefined).catch(() => []);
+        return notifyPanels(deps.notify?.policy() ?? policyOf(undefined), deps.notify?.log() ?? [], packRings, {
+          hosted,
+          push: { configured: !!vapidOf(env), subscriptions, report: takePushReport() },
+        });
+      }
       case "writes":
         return writesPanel(await clicks.get().catch(() => new Map()), writeKinds(packs.on));
       case "keys":
@@ -627,6 +640,47 @@ export function settingsRoutes(app: App, s: Pick<AppScope, "packThemes" | "publi
   app.post("/settings/notify/test", (c) => {
     deps.notify?.test();
     return c.redirect("/settings/notifications#rang-lately", 303);
+  });
+  // ── Core Web Push (/settings/push/*) ──
+  app.get("/settings/push/public-key", (c) => {
+    const v = vapidOf(env);
+    c.header("Cache-Control", "no-store");
+    return v ? c.json({ publicKey: v.publicKey }) : c.json({ error: NO_VAPID }, 503);
+  });
+  app.post("/settings/push/subscribe", strictOrigin, async (c) => {
+    const who = pushPerson(c);
+    if (hosted && !who) return c.json({ ok: false, error: "No verified operator." }, 403);
+    const jsonReq = (c.req.header("content-type") ?? "").includes("application/json");
+    const body = jsonReq ? await c.req.json().catch(() => ({})) : await c.req.parseBody();
+    const input = subscriptionInput(body as Record<string, unknown>);
+    if (!input) return jsonReq ? c.json({ ok: false, error: "Invalid push subscription." }, 400) : c.text("Invalid push subscription.", 400);
+    const row = await saveSubscription(env.DB, { ...input, person: who, userAgent: input.userAgent ?? c.req.header("user-agent")?.slice(0, 300) ?? null });
+    await logAction(env.DB, { kind: "push-subscribe", target: `push/${row.id}`, detail: new URL(input.endpoint).host, ok: true }).catch(() => {});
+    pushReport = "This device is subscribed to Web Push.";
+    return jsonReq ? c.json({ ok: true }) : c.redirect("/settings/notifications#push-devices", 303);
+  });
+  app.post("/settings/push/unsubscribe", strictOrigin, async (c) => {
+    const who = pushPerson(c);
+    if (hosted && !who) return c.text("No verified operator.", 403);
+    const form = await c.req.parseBody();
+    const id = typeof form.id === "string" ? form.id.slice(0, 200) : "";
+    if (!id) return c.text("Missing subscription id.", 400);
+    const removed = await removeSubscription(env.DB, id, who || undefined);
+    await logAction(env.DB, { kind: "push-unsubscribe", target: `push/${id}`, ok: removed, error: removed ? undefined : "not subscribed" }).catch(() => {});
+    pushReport = removed ? "Device removed." : "That device wasn't subscribed.";
+    return c.redirect("/settings/notifications#push-devices", 303);
+  });
+  app.post("/settings/push/test", strictOrigin, async (c) => {
+    const who = pushPerson(c);
+    if (hosted && !who) return c.text("No verified operator.", 403);
+    const report = await sendPush(
+      { db: env.DB, vapid: vapidOf(env) },
+      { title: "Dovre test push", body: "Web Push reaches this device.", href: "/settings/notifications", tag: "test", tone: "ok" },
+      { person: who || undefined },
+    );
+    await logAction(env.DB, { kind: "push-test", target: "push", detail: `sent ${report.sent}, dropped ${report.dropped}, failed ${report.failed}`, ok: !report.problem, error: report.problem }).catch(() => {});
+    pushReport = report.problem ?? `Test push: sent to ${report.sent} device${report.sent === 1 ? "" : "s"}, ${report.dropped} removed, ${report.failed} failed.`;
+    return c.redirect("/settings/notifications#push-devices", 303);
   });
   /**
    * One setting changed by itself (#185), through its own route: its page's whole form with this

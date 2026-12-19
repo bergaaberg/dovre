@@ -100,6 +100,10 @@ export type Env = {
   CF_GATEWAY_NAME?: string;
   CF_AIG_TOKEN?: string;
   ALLOWED_EMAILS?: string;
+  /** Web Push VAPID keys (RFC 8292) and optional contact URI (`mailto:...`). */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   /** Set when the first-run page was answered (src/pages/welcome.ts). */
   SETUP_DONE?: string;
 };
@@ -189,6 +193,9 @@ export function loadEnv(stored: Record<string, string> = {}): Omit<Env, "DB"> {
     ALLOWED_EMAILS: v.ALLOWED_EMAILS || undefined,
     CF_GATEWAY_NAME: v.CF_GATEWAY_NAME || undefined,
     CF_AIG_TOKEN: v.CF_AIG_TOKEN || undefined,
+    VAPID_PUBLIC_KEY: v.VAPID_PUBLIC_KEY || undefined,
+    VAPID_PRIVATE_KEY: v.VAPID_PRIVATE_KEY || undefined,
+    VAPID_SUBJECT: v.VAPID_SUBJECT || undefined,
     COPILOT_PROFILE: v.COPILOT_PROFILE || undefined,
     COPILOT_MODEL: v.COPILOT_MODEL || undefined,
     REVIEW_SKILL: v.REVIEW_SKILL || undefined,

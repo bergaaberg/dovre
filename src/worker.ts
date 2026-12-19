@@ -83,6 +83,10 @@ interface WorkerBindings {
   AUTH_AUD?: string;
   AUTH_JWKS_URL?: string;
   ALLOWED_EMAILS?: string;
+  /** Web Push VAPID keys (RFC 8292) and optional contact URI (`mailto:...`). */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   /** An instance served at workers.dev with Access on that host (#98): the host. */
   WORKERS_DEV_HOST?: string;
   /** "passkey": the built-in login (#522, src/hosted/login/) instead of Cloudflare Access. */
@@ -493,6 +497,10 @@ export function createWorker(opts: { packs?: Pack[]; version?: string; /** Hide 
       CLAUDE_DIR: "/claude",
       IS_HOSTED: "1",
       CF_ACCOUNT_ID: bindings.CF_ACCOUNT_ID,
+      ALLOWED_EMAILS: bindings.ALLOWED_EMAILS,
+      VAPID_PUBLIC_KEY: bindings.VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: bindings.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: bindings.VAPID_SUBJECT,
       // Unset: times follow the browser's zone (src/app.ts, the u-tz cookie).
       TZ_NAME: bindings.TZ_NAME,
       GREETING: bindings.GREETING,

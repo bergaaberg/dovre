@@ -12,7 +12,7 @@
  * The policy is the cockpit's, in D1 as locally (src/notify.ts), read again before every ring and
  * before Settings shows it. Quiet hours hold what's new (it's logged, not sent); several new at
  * once go as one note when bundling is on. A page shows a note only when it may notify and
- * nobody is looking at it; with no page open, nothing rings (no Web Push).
+ * nobody is looking at it; with no page open, Web Push delivers when VAPID keys are configured.
  */
 import type { D1 } from "../db.ts";
 import type { Snapshot } from "../gather.ts";
