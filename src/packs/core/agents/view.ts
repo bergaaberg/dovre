@@ -55,6 +55,122 @@ function clearAll(n: number) {
   return Confirm({ kind: "agents.clear", action: "/agents/clear", label: "Clear finished", question: html`Clear away ${n} finished ${n === 1 ? "session" : "sessions"} started here, those waiting for your OK included? Their transcripts stay; replying to one brings it back.` });
 }
 
+/** Short live snippet for a run tile: partial stream, latest meaningful event, or running fallback. */
+function runSnippet(r: Run): string {
+  const lastLine = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
+  if (r.partial.trim()) return lastLine(r.partial).slice(0, 140);
+  for (let i = r.events.length - 1; i >= 0; i--) {
+    const e = r.events[i]!;
+    if (e.t === "denied") return `Needs OK: ${e.detail || e.tool}`.slice(0, 140);
+    if (e.t === "ask") return `Question: ${e.questions[0]?.question || "Waiting for answer"}`.slice(0, 140);
+    if (e.t === "tool") return `${e.name}${e.detail ? `: ${e.detail}` : ""}`.slice(0, 140);
+    if (e.t === "text") {
+      const line = lastLine(e.text);
+      if (line) return line.slice(0, 140);
+    }
+    if (e.t === "error" || e.t === "result") {
+      const line = lastLine(e.text);
+      if (line) return line.slice(0, 140);
+    }
+  }
+  return r.status === "running" ? "Working…" : "";
+}
+
+type TrayEntry = {
+  waiting: boolean;
+  tone: "ok" | "warn";
+  statusLabel: string;
+  harness?: Session["harness"];
+  model?: string;
+  at: number;
+  href: string;
+  title: string;
+  meta: string;
+  snippet: string;
+  cost: number;
+  action: Html;
+};
+
+/** Live run tray at the top of /agents: active runs and live terminal sessions, waiting-for-you first. */
+function liveTray(runs: Run[], all: Run[], live: Session[]): Html | "" {
+  const activeRuns = runs.filter((r) => r.status === "running" || r.events.some((e) => e.t === "denied" || e.t === "ask"));
+  const runSids = new Set(activeRuns.map((r) => r.sessionId).filter((id): id is string => !!id));
+  const liveSessions = live.filter((a) => !runSids.has(a.sessionId));
+  if (!activeRuns.length && !liveSessions.length) return "";
+
+  const entries: TrayEntry[] = [
+    ...activeRuns.map((r): TrayEntry => {
+      const waiting = r.events.some((e) => e.t === "denied" || e.t === "ask");
+      const href = r.sessionId ? `/agents/s/${encodeURIComponent(r.sessionId)}` : `/agents/r/${encodeURIComponent(r.id)}`;
+      const cost = sessionCost(r, all);
+      return {
+        waiting,
+        tone: waiting ? "warn" : "ok",
+        statusLabel: r.status === "running" ? "working" : waiting ? "needs your OK" : r.status,
+        harness: r.harness,
+        model: r.model,
+        at: r.startedAt,
+        href,
+        title: (r.prompt.split("\n")[0] ?? "").slice(0, 120) || "Agent run",
+        meta: [r.machine, r.repo, r.mode].filter(Boolean).join(" · "),
+        snippet: runSnippet(r),
+        cost,
+        action:
+          r.status === "running"
+            ? html`<form method="post" action="/agents/r/${encodeURIComponent(r.id)}/stop"><button type="submit" class="sm danger" data-busy="Stopping">Stop</button></form>`
+            : html`<a class="btn sm ghost" href="${href}">Review</a>`,
+      };
+    }),
+    ...liveSessions.map((a): TrayEntry => {
+      const waiting = a.status === "waiting" || a.status === "idle";
+      const href = `/agents/s/${encodeURIComponent(a.sessionId)}`;
+      const at = a.statusSince ?? (a.lastAt ? Date.parse(a.lastAt) || 0 : 0);
+      const snippet = a.waitingFor ? `Waiting: ${a.waitingFor}`.slice(0, 140) : (a.summary || a.lastPrompt || "").trim().slice(0, 140);
+      return {
+        waiting,
+        tone: waiting ? "warn" : "ok",
+        statusLabel: waiting ? "waiting for you" : "working",
+        harness: a.harness,
+        model: a.model,
+        at,
+        href,
+        title: (a.title || a.name || a.lastPrompt || a.sessionId).slice(0, 120),
+        meta: [a.machine, a.repo, a.branch].filter(Boolean).join(" · "),
+        snippet,
+        cost: a.cost ?? 0,
+        action: html`<a class="btn sm ghost" href="${href}">Open</a>`,
+      };
+    }),
+  ].sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at);
+
+  return html`<section class="run-tray" id="agents-tray" aria-label="Live runs">
+<div class="run-tray-h">
+<h2>Live now</h2>
+<span class="meta">${entries.length}</span>
+${activeRuns.length >= 2 ? html`<a class="t2 sm" href="/agents/watch">Watch side by side →</a>` : ""}
+</div>
+<div class="run-tray-grid">
+${entries.map(
+  (e) => html`<article class="tray-card${e.waiting ? " is-waiting" : ""}">
+<div class="tray-top">
+<span class="dot ${e.tone}" aria-hidden="true"></span>
+${Pill({ tone: e.tone, children: e.statusLabel })}
+${harnessTag(e.harness, e.model)}
+<span class="tray-age">${e.at ? Ago(e.at) : ""}</span>
+</div>
+<div class="tray-title"><a class="name" href="${e.href}">${e.title}</a></div>
+${e.meta ? html`<div class="tray-meta">${e.meta}</div>` : ""}
+${e.snippet ? html`<p class="tray-snip">${e.snippet}</p>` : ""}
+<div class="tray-foot">
+<span>${e.cost ? `$${e.cost.toFixed(2)}` : ""}</span>
+<span class="tray-act">${e.action}</span>
+</div>
+</article>`,
+)}
+</div>
+</section>`;
+}
+
 export function agentsPage(s: Snapshot, sessions: Sessions, all: Run[] = [], o: { workDir?: string; /** Hosted: the machines' agents, online or not. */ mac?: MacStatus; /** Packs' panels after "Started here" ("agents.panel"). */ panels?: (Html | "")[]; /** Auto runs' "Working alone" (#209), after "Started here". */ alone?: Html | ""; /** Packs' ways to pick an ended session up ("session.resume"). */ resume?: (s: Session) => (Html | "")[] } = {}): PageOpts {
   const runs = latestRuns(all);
   const here = (a: { cwd?: string }) => !!o.workDir && inWorkDir(o.workDir, a.cwd);
@@ -66,6 +182,7 @@ export function agentsPage(s: Snapshot, sessions: Sessions, all: Run[] = [], o: 
   const body = html`${PageHeader({ title: "Agents", sub: `${sessions.live.filter((a) => a.kind !== "headless").length} in terminals · ${waiting} waiting · ${runs.filter((r) => r.status === "running").length} working here`, actions: html`${runs.some((r) => r.status === "running") ? html`<a class="btn" href="/agents/watch">Watch them work</a>` : ""}<a class="btn primary" href="/agents/new">New session</a>` })}
 ${macNotice(o.mac)}
 <div data-live id="agents" data-peek>
+${liveTray(runs, all, sessions.live)}
 ${runs.length || clearable ? Panel({ title: "Started here", meta: String(runs.length), actions: clearable ? clearAll(clearable) : undefined, flush: true, children: runs.length ? List(runs.map((r) => runItem(r, all))) : Empty({ title: "Nothing working here", children: html`<p class="t2">Ended sessions from Dovre's folder are under Recent.</p>` }) }) : ""}
 ${o.alone ?? ""}
 ${o.panels ?? ""}
