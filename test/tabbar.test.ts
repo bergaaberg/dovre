@@ -70,6 +70,11 @@ test("on the phone the bar never takes a short page's spare height, and a bare r
   assert.match(narrow, /\.shell \{ grid-template-columns: minmax\(0, 1fr\); grid-template-rows: auto minmax\(0, 1fr\); \}/);
   assert.match(STYLE, /\.item\.bare \{ grid-template-columns: minmax\(0, 1fr\) fit-content\(50%\); \}/, "no empty lead column squeezing the end");
   assert.doesNotMatch(STYLE, /\.item\.bare > \.end \{[^}]*overflow-wrap: anywhere/, "an end wrapped letter by letter");
+  assert.match(narrow, /\.topbar-in:has\(\.place-tabs\) \.topbar-place \{ display: none; \}/, "no duplicate place name beside tabs on phones");
+  const phone = STYLE.slice(STYLE.indexOf("@media (max-width: 600px) {"));
+  assert.match(phone, /\.glance \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(phone, /\.brief h1 \{ font-size: 24px;/);
+  assert.match(phone, /\.card \{ padding: 12px 14px; \}/);
 });
 
 test("4-loop nav order, data-loop landmarks, More disclosure, and g 1-4 loop shortcuts", async () => {
