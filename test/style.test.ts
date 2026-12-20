@@ -52,3 +52,24 @@ test("the stylesheet parses: braces balance and no rule is cut in half", () => {
   // A selector glued to an at-rule ("ul.list > @media …") is what a half-deleted rule leaves behind.
   assert.doesNotMatch(STYLE, /[>+~,]\s*@/);
 });
+
+test("every custom property used without a fallback is defined", () => {
+  const defd = new Set([...STYLE.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!));
+  const missing = new Set<string>();
+  for (const m of STYLE.matchAll(/var\((--[a-z0-9-]+)(\s*,)?/g)) {
+    if (!m[2] && !defd.has(m[1]!)) missing.add(m[1]!);
+  }
+  assert.deepEqual([...missing].sort(), []);
+});
+
+test("core CSS uses canonical tokens instead of legacy pack aliases", () => {
+  const aliases = ["text", "text-2", "text-3", "border", "border-2", "fs-sm", "fs-md", "fs-lg", "r-lg", "r-sm", "font"];
+  const re = new RegExp(`var\\(--(?:${aliases.join("|")})(?=[\\s,)])`, "g");
+  const hits = [...STYLE.matchAll(re)].map((m) => m[0]);
+  assert.deepEqual(hits, []);
+});
+
+test("bare item end column caps on the grid track, not a cyclic percentage max-width", () => {
+  assert.match(STYLE, /\.item\.bare\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+fit-content\(50%\)/);
+  assert.doesNotMatch(STYLE, /\.item\.bare\s*>\s*\.end\s*\{[^}]*max-width:\s*\d+%/);
+});

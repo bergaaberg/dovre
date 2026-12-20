@@ -24,34 +24,34 @@ const READING_CSS = String.raw`
 /** Numbers and charts (src/ui/kit.ts Stat…Gauge, src/ui/charts.view.ts). */
 const CHARTS_CSS = String.raw`
 .viz svg.wide { display: block; } .viz.wide-only { display: block; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; margin: 0 0 1.1rem; }
-.stat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 0.75rem 0.95rem; text-decoration: none; box-shadow: var(--shadow); min-width: 0; transition: border-color 0.15s ease, transform 0.15s ease; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 12px; margin: 0 0 16px; }
+.stat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; text-decoration: none; box-shadow: var(--shadow); min-width: 0; transition: border-color 0.15s ease, transform 0.15s ease; }
 a.stat:hover { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent-soft) 22%, var(--surface)); }
-.stat .label { color: var(--text-2); font-size: var(--fs-sm); font-weight: 500; }
-.stat .value { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.25; margin-top: 0.15rem; }
-.stat .foot { color: var(--text-2); font-size: var(--fs-sm); display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; margin-top: 0.15rem; }
-.stat .stat-viz { margin-top: 0.45rem; }
-.stat.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); background: color-mix(in srgb, var(--bad-soft) 28%, var(--surface)); } .stat.bad .value { color: var(--bad); }
-.stat.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn-soft) 28%, var(--surface)); } .stat.warn .value { color: var(--warn); }
-.stat.ok { border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); } .stat.ok .value { color: var(--ok); }
+.stat .label { color: var(--ink-2); font-size: var(--fs-s); font-weight: 500; }
+.stat .value { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.25; margin-top: 2px; }
+.stat .foot { color: var(--ink-2); font-size: var(--fs-s); display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 2px; }
+.stat .stat-viz { margin-top: 7px; }
+.stat.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad-soft) 28%, var(--surface)); } .stat.bad .value { color: var(--bad); }
+.stat.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 28%, var(--surface)); } .stat.warn .value { color: var(--warn); }
+.stat.ok { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); } .stat.ok .value { color: var(--ok); }
 .stat.accent { border-color: var(--accent-line); } .stat.accent .value { color: var(--accent); }
-.delta { font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0; color: var(--text-2); white-space: nowrap; vertical-align: 0.2em; }
+.delta { font-size: var(--fs-s); font-weight: 600; letter-spacing: 0; color: var(--ink-2); white-space: nowrap; vertical-align: 0.2em; }
 .delta.ok { color: var(--ok); } .delta.bad { color: var(--bad); }
 .stat .value { font-variant-numeric: proportional-nums; }
 svg.sparkline { display: block; width: 100%; height: 28px; overflow: visible; }
-svg.sparkline .spark-line { fill: none; stroke: var(--text-2); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-svg.sparkline .spark-area { fill: var(--text-2); opacity: 0.08; }
+svg.sparkline .spark-line { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+svg.sparkline .spark-area { fill: var(--ink-2); opacity: 0.08; }
 svg.sparkline.accent .spark-line { stroke: var(--accent); } svg.sparkline.accent .spark-area { fill: var(--accent); }
 svg.sparkline.ok .spark-line { stroke: var(--ok); } svg.sparkline.ok .spark-area { fill: var(--ok); }
 svg.sparkline.warn .spark-line { stroke: var(--warn); } svg.sparkline.warn .spark-area { fill: var(--warn); }
 svg.sparkline.bad .spark-line { stroke: var(--bad); } svg.sparkline.bad .spark-area { fill: var(--bad); }
 svg.pulse { display: block; width: 100%; height: 28px; }
 svg.pulse .pulse-hit { fill: transparent; }
-svg.pulse .pulse-bar { fill: color-mix(in srgb, var(--text-3) 55%, transparent); }
-svg.pulse .pulse-col.none .pulse-bar { fill: var(--border); }
+svg.pulse .pulse-bar { fill: color-mix(in srgb, var(--ink-3) 55%, transparent); }
+svg.pulse .pulse-col.none .pulse-bar { fill: var(--line); }
 svg.pulse .pulse-col.warn .pulse-bar { fill: var(--warn); }
 svg.pulse .pulse-col.bad .pulse-bar { fill: var(--bad); }
-svg.pulse .pulse-col:hover .pulse-bar { fill: var(--text); }
+svg.pulse .pulse-col:hover .pulse-bar { fill: var(--ink); }
 svg.pulse .pulse-mark rect { fill: var(--accent); }
 .gauge { position: relative; display: block; height: 6px; width: 100%; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .gauge-fill { display: block; height: 100%; background: var(--s1); border-radius: 999px; }
@@ -59,25 +59,27 @@ svg.pulse .pulse-mark rect { fill: var(--accent); }
 .gauge.ok .gauge-fill { background: var(--ok); }
 .gauge.warn .gauge-fill { background: var(--warn); }
 .gauge.bad .gauge-fill { background: var(--bad); }
-.gauge-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: 0.65; }
+.gauge-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: 0.65; }
 /* A bare item has no lead: the text takes the room, the end keeps its words whole (at most half the row). On the phone the end goes under the text. */
-.item.bare { grid-template-columns: minmax(0, 1fr) auto; }
-.item.bare > .end { text-align: right; color: var(--text-2); font-size: var(--fs-sm); max-width: 50%; justify-self: end; overflow-wrap: break-word; padding-top: 0.1rem; }
+.item.bare { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+.item.bare > .end { text-align: right; color: var(--ink-2); font-size: var(--fs-s); justify-self: end; overflow-wrap: break-word; padding-top: 2px; }
+.item.bare > .below { grid-column: 1 / -1; min-width: 0; margin-top: 6px; }
+.item.bare .main > .dot { margin-right: 8px; }
 @media (max-width: 40rem) {
   .item.bare { grid-template-columns: minmax(0, 1fr); }
-  .item.bare > .end { max-width: none; justify-self: start; text-align: left; padding-top: 0.25rem; }
+  .item.bare > .end { justify-self: start; text-align: left; padding-top: 4px; }
 }
 .item.bare > .main > form, .item.bare > .end > form { margin: 0; }
 .panel-head svg.sparkline, .panel-head .meta svg.sparkline { display: inline-block; width: 120px; height: 24px; vertical-align: middle; }
 .item .line svg.pulse { height: 18px; margin-top: 0.35rem; }
 /* Issues (src/packs/core/issues/): labels are neutral pills; the trail holds linked PRs, sub-issue progress and stale. */
-.issue-ref { font: 600 var(--fs-xs)/1.4 var(--mono); color: var(--text-2); white-space: nowrap; }
+.issue-ref { font: 600 var(--fs-xs)/1.4 var(--mono); color: var(--ink-2); white-space: nowrap; }
 .issue-labels { display: inline-flex; flex-wrap: wrap; gap: .25rem; vertical-align: middle; margin-right: .35rem; }
 .issue-trail { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .35rem; }
-.issue-subs { display: inline-flex; align-items: center; gap: .3rem; font-size: var(--fs-xs); color: var(--text-2); }
+.issue-subs { display: inline-flex; align-items: center; gap: .3rem; font-size: var(--fs-xs); color: var(--ink-2); }
 .issue-subs .gauge { width: 3rem; }
 .issue-acts { margin-top: .4rem; }
-.issue-acts > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--text-2); }
+.issue-acts > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--ink-2); }
 .issue-acts-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; padding-top: .5rem; }
 .issue-comment { display: flex; flex-wrap: wrap; gap: .4rem; flex: 1 1 18rem; margin: 0; }
 .issue-comment textarea { flex: 1 1 14rem; min-height: 2.4rem; }
@@ -86,20 +88,20 @@ svg.pulse .pulse-mark rect { fill: var(--accent); }
 /* On a phone the narrow drawing replaces the wide one (its text stays readable instead of shrinking). */
 @media (max-width: 40rem) { .viz svg.wide { display: none; } .viz svg.narrow { display: block; } }
 .viz > * { min-width: 0; }
-.viz svg text { fill: var(--text-2); font: 11px var(--mono); font-variant-numeric: tabular-nums; }
+.viz svg text { fill: var(--ink-2); font: 11px var(--mono); font-variant-numeric: tabular-nums; }
 .viz .grid { stroke: var(--line); stroke-width: 1; }
 .viz .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .viz circle.dot { stroke: var(--surface); stroke-width: 2; box-shadow: none; }
-.viz svg text.end { fill: var(--text); font-size: 12px; font-weight: 500; }
+.viz svg text.end { fill: var(--ink); font-size: 12px; font-weight: 500; }
 /* A chart's day table: headers as written (they're often paths), and how many empty days it left out. */
 table.data.days th { text-transform: none; letter-spacing: 0; } table.data.days td:first-child { white-space: nowrap; }
-.viz .table-note { margin: .4rem 0 0; font-size: var(--fs-xs); color: var(--text-2); }
+.viz .table-note { margin: .4rem 0 0; font-size: var(--fs-xs); color: var(--ink-2); }
 .viz .base { stroke: var(--axis); stroke-width: 1; }
 .viz .limit { stroke: var(--warn); stroke-width: 1.25; stroke-dasharray: 4 3; }
 .viz svg text.limit-label { fill: var(--warn); font-weight: 600; }
-.viz .cross { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 3 3; visibility: hidden; }
+.viz .cross { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; visibility: hidden; }
 .viz .col:hover .cross, .viz .col.picked .cross { visibility: visible; }
-.viz rect.cell.picked { stroke: var(--text); stroke-width: 1.5; }
+.viz rect.cell.picked { stroke: var(--ink); stroke-width: 1.5; }
 .viz .hit { fill: transparent; }
 .viz .bar:hover, .viz .cell:hover { opacity: 0.78; }
 .viz .zero { fill: var(--surface-2); }
@@ -109,8 +111,8 @@ table.data.days th { text-transform: none; letter-spacing: 0; } table.data.days 
 ol.funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
 ol.funnel > li { display: grid; grid-template-columns: minmax(7rem, 14rem) minmax(0, 1fr) minmax(6.5rem, auto); gap: 0.75rem; align-items: center; }
 ol.funnel .f-label { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-ol.funnel .f-track { position: relative; display: block; height: 20px; background: var(--surface-2); border-radius: var(--r-sm); overflow: hidden; }
-ol.funnel .f-ghost, ol.funnel .f-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-sm); }
+ol.funnel .f-track { position: relative; display: block; height: 20px; background: var(--surface-2); border-radius: var(--r-s); overflow: hidden; }
+ol.funnel .f-ghost, ol.funnel .f-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-s); }
 ol.funnel .f-ghost { background: color-mix(in srgb, var(--s1) 16%, transparent); }
 ol.funnel .f-bar { background: var(--s1); }
 ol.funnel .f-bar.s2 { background: var(--s2); } ol.funnel .f-bar.s3 { background: var(--s3); }
@@ -134,7 +136,7 @@ ul.hbars .num { text-align: right; font-variant-numeric: tabular-nums; white-spa
   ul.hbars li { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; padding: 0.35rem 0; }
   ul.hbars .num { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 }
-.stack-wrap { padding: 0.65rem 1rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 35%, var(--surface)); }
+.stack-wrap { padding: 10px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 35%, var(--surface)); }
 .panel-body:not(.flush) > .stack-wrap { padding: 0 0 0.65rem; margin-bottom: 0.65rem; background: transparent; }
 .stack-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--surface-2); gap: 2px; margin-bottom: 0.4rem; }
 .stack-seg { display: block; height: 100%; min-width: 3px; flex: 0 1 0; }
@@ -145,7 +147,7 @@ ul.hbars .num { text-align: right; font-variant-numeric: tabular-nums; white-spa
 .div-neg > span { display: block; height: 100%; background: var(--s2); border-radius: 999px 0 0 999px; }
 .div-pos > span { display: block; height: 100%; background: var(--s1); border-radius: 0 999px 999px 0; }
 .div-mid { height: 14px; background: var(--axis); }
-.legend.div-key { margin: 0; font-size: var(--fs-sm); }
+.legend.div-key { margin: 0; font-size: var(--fs-s); }
 .swatch.div-l { background: var(--s2); } .swatch.div-r { background: var(--s1); }
 `;
 
@@ -180,7 +182,7 @@ export const STYLE = String.raw`
   /* the palette: morning in the cabin (src/ui/themes.ts) */
   ${MORNING_CSS}
 
-  /* the kit's token aliases, on these values */
+  /* Aliases kept for external packs; core rules use --ink*, --line*, --fs-s/m/l, --r, --r-s and --sans. */
   --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --border: var(--line); --border-2: var(--line-2);
   --fs-sm: var(--fs-s); --fs: calc(14px * var(--zoom)); --fs-md: var(--fs-m); --fs-lg: var(--fs-l); --r-lg: var(--r); --r-sm: 6px; --font: var(--sans);
   /* the charts' (src/ui/charts.view.ts): series are identity, not status */
@@ -267,7 +269,7 @@ details > summary { cursor: pointer; }
   .side .side-sheet { display: contents; } .side .side-nav { display: none; }
 }
 /* The top bar: the place, then its pages as tabs; it stays at the top as the page scrolls. */
-.topbar { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.topbar { position: sticky; top: 0; z-index: 30; background: var(--bg); border-bottom: 1px solid var(--line); }
 .topbar-in { max-width: 1680px; margin: 0 auto; padding: 0 32px; min-height: 50px; display: flex; align-items: center; gap: 20px; }
 .topbar-place { font: 600 var(--fs-m)/1 var(--sans); color: var(--ink); white-space: nowrap; }
 .place-tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; }
@@ -591,7 +593,7 @@ form.settings-find input { flex: 1; min-width: 0; }
 .ingest-new { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
 code.secret { user-select: all; overflow-wrap: anywhere; }
 /* A panel's description line. */
-.panel-note { padding: .75rem 1rem; margin: 0; color: var(--ink-2); font-size: var(--fs-s); }
+.panel-note { padding: 0 0 10px; margin: 0; color: var(--ink-2); font-size: var(--fs-s); }
 
 /* ── The kit, in the morning view's language ────────────────────────────── */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin: 0 0 14px; }
@@ -642,7 +644,7 @@ code.secret { user-select: all; overflow-wrap: anywhere; }
 .dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
 .dot.accent { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.notice { display: flex; gap: .7rem; align-items: flex-start; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 16px; color: var(--ink-2); }
+.notice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 16px; color: var(--ink-2); }
 .notice > div { min-width: 0; } .notice p:first-child { margin-top: 0; } .notice p:last-child { margin-bottom: 0; }
 .notice svg { width: 18px; height: 18px; color: var(--ink-3); margin-top: 2px; }
 .notice.ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); } .notice.ok svg { color: var(--ok); }
@@ -734,15 +736,15 @@ button svg, .btn svg { width: 15px; height: 15px; }
 /* Watch (src/packs/core/agents/session.view.ts watchPage): the runs going now, a column each, what each said
    last scrolling inside it, its reply box and buttons at its foot. One waiting for my OK is edged amber. */
 .watch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: stretch; }
-.watch-col { display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 230px); min-height: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); }
+.watch-col { display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 230px); min-height: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 .watch-col.is-waiting { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
-.watch-h { padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
+.watch-h { padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
 .watch-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 6px; }
 .watch-h h2 { font: 600 var(--fs-m)/1.3 var(--sans); margin: 0 0 2px; }
-.watch-h h2 a { color: var(--text); text-decoration: none; } .watch-h h2 a:hover { text-decoration: underline; }
+.watch-h h2 a { color: var(--ink); text-decoration: none; } .watch-h h2 a:hover { text-decoration: underline; }
 .watch-h p { margin: 0; font-size: var(--fs-xs); }
 .watch-said { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px; font-size: var(--fs-s); }
-.watch-f { padding: 10px 16px 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.watch-f { padding: 10px 16px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .watch-reply { display: flex; gap: 8px; align-items: flex-end; margin: 0; }
 .watch-reply textarea { flex: 1; min-width: 0; min-height: 40px; padding: 8px 10px; font-size: var(--fs-s); }
 .watch-f .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; }
