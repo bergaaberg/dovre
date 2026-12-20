@@ -298,14 +298,15 @@ li.peeked > .item, li.peeked > details > .item, a.item.peeked { background: var(
 @media (max-width: 900px) {
   /* Two rows, bar and page: on a short page the spare height goes to the page, never to the bar. */
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .side { z-index: 40; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .side { z-index: 40; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line); background: var(--bg); }
   .side-top { margin: 0; flex: 1; justify-content: space-between; } .side-menu { display: inline-grid; }
   .side .brand > span { display: revert; }
   .side .search-btn { width: auto; margin: 0; } .side .search-btn .lbl, .side .search-btn kbd { display: none; }
   .places { display: none; }
   .side-nav, .side-foot { display: none; width: 100%; } .side.open .side-nav { display: flex; } .side.open .side-foot { display: grid; }
   .topbar { position: static; }
-  .topbar-in { padding: 0 16px; min-height: 42px; gap: 12px; }
+  .topbar-in:has(.place-tabs) .topbar-place { display: none; }
+  .topbar-in { padding: 0 12px; min-height: 38px; gap: 10px; }
 }
 @media (max-width: 720px) { .wrap { padding: 0 16px; } }
 /* The phone's tab bar (src/html.ts tabBar): fixed at the foot; More opens the menu in the header, which then scrolls on its own. */
@@ -964,6 +965,23 @@ button.link:hover { color: var(--ink); }
   .brief h1 { font-size: 28px; } .page-head h1 { font-size: 22px; }
   ul.changes { columns: 1; }
   .row.has-quick > details > summary { padding-right: 30px; } .quick { position: static; margin: -4px 0 10px; }
+}
+@media (max-width: 600px) {
+  .brief { gap: 10px; padding: 0; margin: 0 0 12px; }
+  .eyebrow { margin: 0 0 4px; font-size: 11px; }
+  .brief h1 { font-size: 24px; line-height: 1.15; margin: 0 0 4px; }
+  .lede { font-size: var(--fs-s); line-height: 1.45; }
+  .glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .glance dd { font-size: 19px; }
+  .glance dt { font-size: 10px; }
+  .today-decide { margin-top: 12px; }
+  .today-main, .today-priority, .today-cols, .today-col, .grid { gap: 12px; }
+  .today-main, .today-priority, .grid { margin-top: 12px; }
+  .card { padding: 12px 14px; }
+  .quick-capture input, .quick-capture button { min-height: 38px; }
+  .page-head { margin: 0 0 10px; gap: 8px; }
+  .page-head h1 { font-size: 21px; }
+  .toolbar { margin: -4px 0 12px; }
 }
 /* ── An agent's question (AskUserQuestion) with its choices, answerable on the session page ── */
 .ask-card { border: 1px solid var(--accent-line); border-radius: var(--r); background: var(--accent-soft); padding: 12px 16px; display: grid; gap: 12px; }
