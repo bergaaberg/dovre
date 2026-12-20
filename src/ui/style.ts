@@ -750,6 +750,29 @@ button svg, .btn svg { width: 15px; height: 15px; }
 .watch-reply textarea { flex: 1; min-width: 0; min-height: 40px; padding: 8px 10px; font-size: var(--fs-s); }
 .watch-f .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; }
 @media (max-width: 900px) { .watch-col { height: auto; min-height: 0; } .watch-said { max-height: 50vh; } }
+/* Live run tray on Agents (src/packs/core/agents/view.ts liveTray): waiting tiles first, snap-scroll on phones. */
+.run-tray { margin: 0 0 16px; }
+.run-tray-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0 0 10px; }
+.run-tray-h h2 { font: 600 var(--fs-m)/1.25 var(--sans); }
+.run-tray-h .meta { font-size: var(--fs-s); color: var(--ink-3); }
+.run-tray-h a { margin-left: auto; text-decoration: none; }
+.run-tray-h a:hover { text-decoration: underline; }
+.run-tray-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.tray-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.tray-card.is-waiting { border-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 30%, var(--surface)); }
+.tray-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tray-age { margin-left: auto; font: var(--fs-xs)/1 var(--mono); color: var(--ink-3); white-space: nowrap; }
+.tray-title { font: 600 var(--fs-m)/1.3 var(--sans); overflow-wrap: anywhere; }
+.tray-title a { color: var(--ink); text-decoration: none; }
+.tray-title a:hover { color: var(--accent); text-decoration: underline; }
+.tray-meta { font: var(--fs-xs)/1.35 var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
+.tray-snip { margin: 0; font: var(--fs-s)/1.4 var(--mono); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tray-foot { margin-top: auto; padding-top: 6px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; font: var(--fs-xs)/1 var(--mono); color: var(--ink-3); }
+.tray-act form { margin: 0; }
+@media (max-width: 720px) {
+  .run-tray-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; padding-bottom: 4px; }
+  .tray-card { flex: 0 0 min(86vw, 310px); scroll-snap-align: start; }
+}
 .pair-prompt { margin: 0 0 14px; }
 .pair-stats { margin: 0 0 4px; }
 .pair-said { max-height: 60vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }

@@ -10,6 +10,7 @@ import type { PackContext } from "../../../types.ts";
 import { fixedHere } from "../here.ts";
 import { agentsPack } from "../index.ts";
 import { agentNeeds } from "../needs.ts";
+import { agentsPage } from "../view.ts";
 import { H, assertInert, session, signedIn, snapshot } from "../../../../../test/helpers.ts";
 
 type Live = ReturnType<typeof session>[];
@@ -104,4 +105,73 @@ test("a turn started here that ends rings: refused a tool, or a long one done or
     ["agent-done", "Agent finished in shop-api", "/agents/s/sid-b", "run:b"],
     ["agent-done", "Agent failed in shop-api", "/agents/s/sid-c", "run:c"],
   ], "each once; a turn never seen running (from before a restart) doesn't ring");
+});
+
+test("live run tray: waiting tiles first, deduplicates active runs with matching sessions, omits when idle, escapes hostile text", () => {
+  const empty = String(agentsPage(snapshot(), { live: [], recent: [] }, []).body);
+  assert.doesNotMatch(empty, /id="agents-tray"/);
+
+  const now = Date.now();
+  const runs = [
+    {
+      id: "r-busy",
+      harness: "claude",
+      sessionId: "s-run",
+      forked: false,
+      cwd: "/w",
+      repo: "ACME/web",
+      prompt: `Run tests\nmore`,
+      mode: "acceptEdits",
+      model: "sonnet",
+      allowed: [],
+      status: "running",
+      startedAt: now - 10_000,
+      events: [{ t: "tool", name: "Bash", detail: "pnpm test" }],
+      partial: "",
+      cost: 0.25,
+    },
+    {
+      id: "r-denied",
+      harness: "codex",
+      sessionId: "s-deny",
+      forked: false,
+      cwd: "/w",
+      repo: "ACME/api",
+      prompt: H,
+      mode: "default",
+      model: "gpt",
+      allowed: [],
+      status: "done",
+      startedAt: now - 60_000,
+      events: [{ t: "denied", tool: "Bash", spec: "Bash(rm)", detail: H }],
+      partial: "",
+      cost: 0.12,
+    },
+  ] as never;
+  const live = [
+    session({ sessionId: "s-run", status: "busy", title: "duplicate of active run", statusSince: now - 5_000 }),
+    session({ sessionId: "s-wait", status: "waiting", title: "Check migration", waitingFor: "Bash(ls)", statusSince: now - 20_000 }),
+    session({ sessionId: "s-work", status: "busy", title: "Refactor CSS", summary: "Tightening tokens", statusSince: now - 1_000 }),
+  ];
+
+  const html = String(agentsPage(snapshot(), { live, recent: [] }, runs).body);
+  assertInert("agents tray", html);
+  assert.match(html, /id="agents-tray"/);
+  assert.match(html, /href="\/agents\/watch">Watch side by side →/);
+  const tray = html.slice(html.indexOf('id="agents-tray"'), html.indexOf("</section>", html.indexOf('id="agents-tray"')));
+  // Deduplicated: s-run appears once (as the run tile, not twice).
+  assert.equal((tray.match(/href="\/agents\/s\/s-run"/g) ?? []).length, 1);
+  // Waiting/denied tiles come before busy tiles.
+  const idxDeny = tray.indexOf('href="/agents/s/s-deny"');
+  const idxWait = tray.indexOf('href="/agents/s/s-wait"');
+  const idxRun = tray.indexOf('href="/agents/s/s-run"');
+  const idxWork = tray.indexOf('href="/agents/s/s-work"');
+  assert.ok(idxDeny > -1 && idxWait > -1 && idxRun > -1 && idxWork > -1);
+  assert.ok(idxWait < idxWork && idxDeny < idxWork && idxDeny < idxRun && idxWait < idxRun, "waiting tiles precede busy tiles");
+  // Live snippet + Stop button for running run; Review for denied run.
+  assert.match(tray, /Bash: pnpm test/);
+  assert.match(tray, /action="\/agents\/r\/r-busy\/stop"/);
+  assert.match(tray, /Review<\/a>/);
+  assert.match(tray, /Waiting: Bash\(ls\)/);
+  assert.match(tray, /Tightening tokens/);
 });
