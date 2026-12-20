@@ -68,7 +68,7 @@ test("on the phone the bar never takes a short page's spare height, and a bare r
   const { STYLE } = await import("../src/ui/style.ts");
   const narrow = STYLE.slice(STYLE.indexOf("@media (max-width: 900px) {\n  /* Two rows"));
   assert.match(narrow, /\.shell \{ grid-template-columns: minmax\(0, 1fr\); grid-template-rows: auto minmax\(0, 1fr\); \}/);
-  assert.match(STYLE, /\.item\.bare \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/, "no empty lead column squeezing the end");
+  assert.match(STYLE, /\.item\.bare \{ grid-template-columns: minmax\(0, 1fr\) fit-content\(50%\); \}/, "no empty lead column squeezing the end");
   assert.doesNotMatch(STYLE, /\.item\.bare > \.end \{[^}]*overflow-wrap: anywhere/, "an end wrapped letter by letter");
 });
 

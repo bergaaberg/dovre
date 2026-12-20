@@ -91,7 +91,7 @@ test("day table leaves out days where every column is 0, and counts them", () =>
 
 test("charts on a phone: the narrow drawing replaces the wide one, and text is themed", () => {
   assert.match(STYLE, /@media \(max-width: 40rem\) \{ \.viz svg\.wide \{ display: none; \} \.viz svg\.narrow \{ display: block; \} \}/);
-  assert.match(STYLE, /\.viz svg text \{ fill: var\(--text-2\)/);
+  assert.match(STYLE, /\.viz svg text \{ fill: var\(--ink-2\)/);
   assert.match(STYLE, /\.viz \.line \{ fill: none;/);
   assert.match(STYLE, /\.table-wrap \{ overflow-x: auto; \}/);
 });
