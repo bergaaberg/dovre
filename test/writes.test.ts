@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Pack, PACK_API } from "../src/packs/types.ts";
-import { Confirm, ConfirmSubmit, html } from "../src/ui/kit.ts";
+import { BulkBar, Confirm, ConfirmSubmit, html } from "../src/ui/kit.ts";
+import { SCRIPT } from "../src/ui/app.js.ts";
 import { WRITES, writeKinds } from "../src/writes.ts";
 import { signedIn, snapshot } from "./helpers.ts";
 
@@ -52,7 +53,7 @@ test("writes: outside a request (no choices), Confirm is one click", () => {
 });
 
 test("writes: ConfirmSubmit posts its own name and value, so a form can have two", () => {
-  assert.equal(String(ConfirmSubmit({ kind: "x.send", label: "Send", question: "Q", name: "then", value: "stay", primary: true })), '<button type="submit" name="then" value="stay" class="primary">Send</button>');
+  assert.equal(String(ConfirmSubmit({ kind: "x.send", label: "Send", question: "Q", name: "then", value: "stay", primary: true })), '<button type="submit" name="then" value="stay" class="primary" data-undo>Send</button>');
   assert.equal(String(ConfirmSubmit({ label: "Go", question: "Q" })), '<button type="submit">Go</button>');
   assert.match(String(ConfirmSubmit({ label: "Go", question: "Q", name: "a", value: '"><x>' })), /value="&quot;&gt;&lt;x&gt;"/);
 });
@@ -104,4 +105,36 @@ test("writes: a cmd names the write for Ctrl K (API 2.15), escaped, on whatever 
   assert.equal(String(ConfirmSubmit({ label: "Go", question: "Q", cmd: "Go: T-1" })), '<button type="submit" data-cmd="Go: T-1">Go</button>');
   assert.match(String(Confirm({ action: "/x", label: "Approve", question: "Q", cmd: '"><x>' })), /<button type="submit" data-cmd="&quot;&gt;&lt;x&gt;">Approve<\/button>/);
   assert.equal(String(Confirm({ action: "/x", label: "Approve", question: "Q" })).includes("data-cmd"), false);
+});
+
+test("writes: one-click verified writes emit data-undo; unnamed and ask-twice writes do not", async () => {
+  assert.match(String(Confirm({ kind: "deploy.approve", action: "/a", label: "Approve", question: "Q" })), /data-undo/);
+  assert.doesNotMatch(String(Confirm({ action: "/a", label: "Approve", question: "Q" })), /data-undo/);
+  assert.doesNotMatch(String(ConfirmSubmit({ label: "Go", question: "Q" })), /data-undo/);
+  const bulk = String(BulkBar({
+    id: "b",
+    action: "/b",
+    label: "Bulk",
+    buttons: [
+      { name: "op", value: "ok", label: "Apply", question: "Apply?", kind: "x.apply" },
+      { name: "op", value: "plain", label: "Plain", question: "Plain?" },
+    ],
+  }));
+  assert.match(bulk, /name="op" value="ok" data-undo>Apply<\/button>/);
+  assert.match(bulk, /name="op" value="plain">Plain<\/button>/);
+
+  const { app, get } = signedIn(snapshot(), {}, { packs: [probe] });
+  await app.request("http://localhost/settings/writes", {
+    method: "POST",
+    headers: { cookie: "u_tk=test-token", origin: "http://localhost", "content-type": "application/x-www-form-urlencoded" },
+    body: "twice=todo.delete",
+  });
+  const page = await (await get("/probe")).text();
+  assert.match(page, /action="\/a"><button type="submit" data-undo>Approve<\/button>/);
+  assert.match(page, /<details class="confirm"><summary>Delete…<\/summary>[\s\S]*?<button type="submit">Delete<\/button>/);
+  assert.doesNotMatch(page, /action="\/n"><button type="submit"[^>]*data-undo/);
+
+  assert.match(SCRIPT, /data-undo/);
+  assert.match(SCRIPT, /function holdWrite\(/);
+  new Function(SCRIPT.replace(/^/, "return;\n"));
 });

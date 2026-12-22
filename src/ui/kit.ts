@@ -110,7 +110,7 @@ export const KeyValues = (pairs: [Child, Child][]) => html`<dl class="kv">${pair
  * Post instead.
  */
 export function Confirm(opts: { action: string; fields?: Record<string, string>; label: string; question: Child; danger?: boolean; kind?: string; /** Ctrl K offers it under "On this page" by this name (API 2.15); asking twice, it opens the question. */ cmd?: string }): Html {
-  if (oneClickNow(opts.kind)) return Post({ action: opts.action, fields: opts.fields, label: opts.label, danger: opts.danger, cmd: opts.cmd });
+  if (oneClickNow(opts.kind)) return Post({ action: opts.action, fields: opts.fields, label: opts.label, danger: opts.danger, cmd: opts.cmd, undo: !!opts.kind });
   return html`<details class="confirm"><summary${opts.cmd ? html` data-cmd="${opts.cmd}"` : ""}>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p><form method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(
     ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
   )}<button type="submit"${opts.danger ? html` class="danger"` : ""}>${opts.label}</button></form></div></details>`;
@@ -124,7 +124,7 @@ export function ConfirmSubmit(opts: { label: string; question: Child; kind?: str
   const cls = opts.danger ? "danger" : opts.primary ? "primary" : "";
   const one = oneClickNow(opts.kind);
   const cmd = opts.cmd ? html` data-cmd="${opts.cmd}"` : "";
-  const press = html`<button type="submit"${opts.name ? html` name="${opts.name}" value="${opts.value ?? ""}"` : ""}${cls ? html` class="${cls}"` : ""}${one ? cmd : ""}>${opts.label}</button>`;
+  const press = html`<button type="submit"${opts.name ? html` name="${opts.name}" value="${opts.value ?? ""}"` : ""}${cls ? html` class="${cls}"` : ""}${one ? cmd : ""}${one && opts.kind ? html` data-undo` : ""}>${opts.label}</button>`;
   return one ? press : html`<details class="confirm"><summary${cmd}>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p>${press}</div></details>`;
 }
 
@@ -134,9 +134,9 @@ export function ConfirmSubmit(opts: { label: string; question: Child; kind?: str
  * and logs every picked row on its own.
  */
 export function BulkBar(opts: { id: string; action: string; label: Child; fields?: Record<string, string>; buttons: { name: string; value: string; label: string; question: Child; kind?: string; danger?: boolean }[] }): Html {
-  const press = (b: (typeof opts.buttons)[number]) => html`<button type="submit" form="${opts.id}" name="${b.name}" value="${b.value}"${b.danger ? html` class="danger"` : ""}>${b.label}</button>`;
+  const press = (b: (typeof opts.buttons)[number], undo: boolean) => html`<button type="submit" form="${opts.id}" name="${b.name}" value="${b.value}"${b.danger ? html` class="danger"` : ""}${undo ? html` data-undo` : ""}>${b.label}</button>`;
   return html`<div class="bulk"><form id="${opts.id}" method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(([n, v]) => html`<input type="hidden" name="${n}" value="${v}">`)}</form><span class="t3">${opts.label}</span>${opts.buttons.map((b) =>
-    oneClickNow(b.kind) ? press(b) : html`<details class="confirm"><summary>${b.label}…</summary><div class="confirm-body"><p>${b.question}</p>${press(b)}</div></details>`,
+    oneClickNow(b.kind) ? press(b, !!b.kind) : html`<details class="confirm"><summary>${b.label}…</summary><div class="confirm-body"><p>${b.question}</p>${press(b, false)}</div></details>`,
   )}</div>`;
 }
 export const Pick = (o: { form: string; value: string; label: string; checked?: boolean }) => html`<input type="checkbox" class="pick" form="${o.form}" name="pick" value="${o.value}" aria-label="${o.label}"${o.checked ? " checked" : ""}>`;
@@ -146,10 +146,10 @@ export const Pick = (o: { form: string; value: string; label: string; checked?: 
  * again (mark read, mute, re-run, rebuild). Anything that changes something for a customer or
  * can't be undone is a Confirm.
  */
-export function Post(opts: { action: string; fields?: Record<string, string>; label: Child; danger?: boolean; /** Ctrl K offers it under "On this page" by this name (API 2.15). */ cmd?: string }): Html {
+export function Post(opts: { action: string; fields?: Record<string, string>; label: Child; danger?: boolean; /** Ctrl K offers it under "On this page" by this name (API 2.15). */ cmd?: string; /** Hold submit behind a 5-second Undo toast when JS is running. */ undo?: boolean }): Html {
   return html`<form class="post" method="post" action="${opts.action}">${Object.entries(opts.fields ?? {}).map(
     ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
-  )}<button type="submit"${opts.danger ? html` class="danger"` : ""}${opts.cmd ? html` data-cmd="${opts.cmd}"` : ""}>${opts.label}</button></form>`;
+  )}<button type="submit"${opts.danger ? html` class="danger"` : ""}${opts.cmd ? html` data-cmd="${opts.cmd}"` : ""}${opts.undo ? html` data-undo` : ""}>${opts.label}</button></form>`;
 }
 
 /**

@@ -871,6 +871,15 @@ dialog.outline::backdrop { background: rgb(0 0 0 / .18); }
 .key-hint { position: absolute; padding: 0 3px; border: 1px solid var(--hint-line); border-radius: 3px; background: var(--hint); color: var(--hint-ink); font: 700 11px/1.35 var(--mono); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
 .key-hint-typed { opacity: .4; }
 .key-flash { position: fixed; z-index: 2147483000; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 7px 14px; border-radius: var(--r-s); background: var(--ink); color: var(--bg); font-size: var(--fs-s); box-shadow: var(--shadow); pointer-events: none; }
+/* 5-second Undo toast for one-click verified writes (src/ui/app.js.ts holdWrite). */
+.undo-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 70; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow); color: var(--ink); font-size: var(--fs-s); overflow: hidden; }
+.undo-msg { min-width: 0; overflow-wrap: anywhere; }
+.undo-sec { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.undo-btn, .undo-now { flex: none; }
+.undo-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: undo-drain 5s linear forwards; }
+@keyframes undo-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 900px) { body:has(.tabbar) .undo-bar { bottom: calc(68px + var(--sab)); } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="always"]) .undo-prog { animation: none; } }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
 
