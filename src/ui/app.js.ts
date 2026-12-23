@@ -429,14 +429,86 @@ document.addEventListener("submit", (e) => {
   if (e.defaultPrevented || form.target) return;
   if (form.id === "refresh") return refresh(e);
   if (form.matches("form[data-send]")) return sendQuiet(e, form);
-  going();
   const b = e.submitter;
+  if (b && b.hasAttribute("data-undo") && !form.dataset.undoSend) return holdWrite(e, form, b);
+  going();
   if (!b || b.tagName !== "BUTTON") return;
   b.classList.add("busy");
   b.setAttribute("aria-busy", "true");
   if (b.dataset.busy) { b.dataset.idle = b.textContent; b.textContent = b.dataset.busy; }
   // After the form has taken the button's name and value: a second press does nothing.
   setTimeout(() => (b.disabled = true), 0);
+});
+
+// ── 5-second Undo toast for one-click verified writes (button[data-undo]). ──
+const UNDO_MS = 5000;
+let pendingUndo = null;
+function holdWrite(e, form, btn) {
+  if (pendingUndo) pendingUndo.flush();
+  e.preventDefault();
+  btn.disabled = true;
+  btn.classList.add("busy");
+  const label = (btn.textContent || "Action").trim();
+  const el = document.createElement("div");
+  el.className = "undo-bar";
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
+  const msg = document.createElement("span");
+  msg.className = "undo-msg";
+  const sec = document.createElement("b");
+  sec.className = "undo-sec";
+  sec.textContent = String(Math.ceil(UNDO_MS / 1000));
+  msg.append(label + " · sending in ", sec, " s");
+  const undoBtn = document.createElement("button");
+  undoBtn.type = "button";
+  undoBtn.className = "sm primary undo-btn";
+  undoBtn.textContent = "Undo";
+  const nowBtn = document.createElement("button");
+  nowBtn.type = "button";
+  nowBtn.className = "sm ghost undo-now";
+  nowBtn.textContent = "Send now";
+  const prog = document.createElement("span");
+  prog.className = "undo-prog";
+  prog.setAttribute("aria-hidden", "true");
+  el.append(msg, undoBtn, nowBtn, prog);
+  document.body.append(el);
+  const end = Date.now() + UNDO_MS;
+  let timer = 0;
+  let tick = 0;
+  const clear = () => {
+    clearTimeout(timer);
+    clearInterval(tick);
+    el.remove();
+    pendingUndo = null;
+  };
+  const cancel = () => {
+    if (!pendingUndo) return;
+    clear();
+    btn.disabled = false;
+    btn.classList.remove("busy");
+    btn.focus();
+  };
+  const flush = () => {
+    if (!pendingUndo) return;
+    clear();
+    btn.disabled = false;
+    form.dataset.undoSend = "1";
+    if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
+    else form.submit();
+  };
+  undoBtn.addEventListener("click", cancel);
+  nowBtn.addEventListener("click", flush);
+  tick = setInterval(() => {
+    sec.textContent = String(Math.max(1, Math.ceil((end - Date.now()) / 1000)));
+  }, 250);
+  timer = setTimeout(flush, UNDO_MS);
+  pendingUndo = { form, cancel, flush };
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && pendingUndo) {
+    e.preventDefault();
+    pendingUndo.cancel();
+  }
 });
 
 // ── A chat's box (form[data-send], a pack's chat page: Teams): a message goes out in the background.
@@ -511,6 +583,7 @@ if (document.querySelector('meta[name="u-tz-auto"]')) {
 const clock = (at) => new Intl.DateTimeFormat("en-GB", { timeZone: tzOf(document), hour: "2-digit", minute: "2-digit" }).format(at);
 
 function busyWith(region) {
+  if (pendingUndo && region.contains(pendingUndo.form)) return true;
   if (region.contains(document.activeElement) && typing(document.activeElement)) return true;
   if (region.querySelector("details.confirm[open]")) return true;
   for (const f of region.querySelectorAll("textarea, input[type=text], input:not([type])")) if (f.value !== f.defaultValue) return true;

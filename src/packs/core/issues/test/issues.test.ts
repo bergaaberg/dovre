@@ -409,7 +409,7 @@ test("bulk (dovre#104): tick several, close or take them at once; each re-checke
   const page = await (await app.request("http://localhost/tracker")).text();
   assert.match(page, /<form id="issues-bulk" method="post" action="\/tracker\/bulk"><input type="hidden" name="set" value="assigned"><\/form>/);
   assert.match(page, /<input type="checkbox" class="pick" form="issues-bulk" name="pick" value="bergaaberg\/dovre#1"/);
-  assert.match(page, /value="not-planned" class="danger">Close as not planned/);
+  assert.match(page, /value="not-planned" class="danger" data-undo>Close as not planned/);
 
   const bulk = (body: string) => app.request("http://localhost/tracker/bulk", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
   const r = await bulk("set=assigned&do=done&pick=bergaaberg/dovre%231&pick=bergaaberg/dovre%232&pick=bergaaberg/dovre%233&pick=evil/repo%239&pick=junk");
