@@ -63,3 +63,29 @@ test("command search follows sidebar order, preserves mode and only offers catal
   assert.match(script.headers.get("content-type")!, /javascript/);
   assert.ok((await script.text()).includes("keydown"));
 });
+
+test("inspector uses source order across packs, including mode changes and the return anchor", async () => {
+  const page = async (url: string) => (await app.request(url.replaceAll("&amp;", "&"), { headers })).text();
+  const today = await page("/?q=today");
+  const task = await page(today.match(/id="record-packs-tasks-show-FJ-81" href="([^"]+)"/)![1]);
+  assert.match(task, /data-return href="\/\?q=today&amp;mode=workspace#record-packs-tasks-show-FJ-81"/);
+  assert.match(task, /data-step="-1" href="[^"]*FJ-82/);
+  const next = task.match(/data-step="1" href="([^"]+)"/)![1];
+  assert.match(next, /packs\+prs\+show\+checkout-415&amp;mode=workspace&amp;from=today/);
+  const pr = await page(next);
+  const terminal = await page(pr.match(/href="([^"]+)">Terminal<\/a>/)![1]);
+  assert.match(terminal, /data-terminal="true"/);
+  assert.match(terminal, /data-step="-1" href="[^"]*FJ-81&amp;mode=terminal&amp;from=today"/);
+  assert.match(terminal, /href="[^"]*mode=workspace&amp;from=today">Workspace/);
+});
+
+test("inspector rejects unrelated or unsafe return hints and never wraps at a pack boundary", async () => {
+  for (const from of ["", "packs prs", "https://untrusted.example/", "javascript:alert(1)", "<script>alert(1)</script>"]) {
+    const out = await (await app.request("/?" + new URLSearchParams({ q: "packs tasks show FJ-82", from }), { headers })).text();
+    assert.match(out, /data-return href="\/\?q=packs\+tasks&amp;mode=workspace#record-packs-tasks-show-FJ-82"/);
+    assert.doesNotMatch(out, /data-step="-1"|untrusted\.example|javascript:alert|<script>alert/);
+    assert.match(out, /class="cx-board"/);
+  }
+  const last = await (await app.request("/?q=packs+tasks+show+FJ-79", { headers })).text();
+  assert.doesNotMatch(last, /data-step="1"/);
+});

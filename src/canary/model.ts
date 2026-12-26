@@ -111,3 +111,24 @@ export function plain(v: View) {
   return [v.title, v.summary, ...v.sections.flatMap(s => ["", s.title.toUpperCase(),
     ...s.rows.map(r => "  " + r.title + (r.note ? " · " + r.note : "") + (r.command ? "\n    → " + r.command : ""))])].join("\n");
 }
+
+/** A source is a catalog command containing this record, never a caller-supplied return URL. */
+export function inspection(views: Map<string, View>, record: View, from?: string) {
+  if (record.layout !== "detail") return;
+  for (const key of [from, "packs " + record.pack]) {
+    const source = key && views.get(key);
+    if (!source || source.layout === "detail" || source.command === "help") continue;
+    const seen = new Set<string>();
+    const sections = source.sections.flatMap(section => {
+      const rows = section.rows.filter(({ command }) => {
+        if (!command || seen.has(command) || views.get(command)?.layout !== "detail") return false;
+        seen.add(command);
+        return true;
+      });
+      return rows.length ? [{ title: section.title, rows }] : [];
+    });
+    const commands = [...seen];
+    const index = commands.indexOf(record.command);
+    if (index >= 0) return { source, sections, commands, index };
+  }
+}
