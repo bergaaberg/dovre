@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { viewFor } from "../src/canary/pack.ts";
@@ -10,7 +10,12 @@ import { createCanary } from "../src/canary/app.ts";
 
 const [mode, ...args] = process.argv.slice(2);
 const wasm = "dist/canary/resolve.wasm";
-if (mode === "build" || !existsSync(wasm) || statSync("src/canary/resolve.rs").mtimeMs > statSync(wasm).mtimeMs) {
+const rustSources = [
+  "src/canary/resolve.rs",
+  ...readdirSync("src/canary/resolve").filter(f => f.endsWith(".rs")).map(f => `src/canary/resolve/${f}`),
+];
+const newestRust = Math.max(...rustSources.map(f => statSync(f).mtimeMs));
+if (mode === "build" || !existsSync(wasm) || newestRust > statSync(wasm).mtimeMs) {
   mkdirSync("dist/canary", { recursive: true });
   execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--target", "wasm32-unknown-unknown",
     "--crate-type", "cdylib", "-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=symbols",

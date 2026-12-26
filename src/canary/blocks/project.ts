@@ -1,0 +1,151 @@
+import type { Block, BlockSection, LeafBlock, TableColumn, TableRow } from "./types.ts";
+
+function rowText(col: TableColumn[], row: TableRow): string {
+  if (row.summary) return row.summary;
+  const primary = col.filter((c) => c.priority !== "secondary");
+  const chosen = primary.length > 0 ? primary : col;
+  return chosen
+    .map((c) => row.cells[c.key])
+    .filter((v): v is string => !!v)
+    .join(" · ");
+}
+
+function leafToText(block: LeafBlock, out: string[]): void {
+  switch (block.kind) {
+    case "metrics":
+      if (block.title) out.push(block.title.toUpperCase());
+      for (const item of block.items) {
+        out.push(`  ${item.label}: ${item.value}${item.note ? ` (${item.note})` : ""}`);
+        if (item.command) out.push(`    → ${item.command}`);
+      }
+      return;
+    case "bar": {
+      if (block.title) out.push(block.title.toUpperCase());
+      const total = block.segments.reduce((s, seg) => s + seg.value, 0);
+      for (const seg of block.segments) {
+        const pct = total > 0 ? ` (${Math.round((seg.value / total) * 100)}%)` : "";
+        out.push(`  ${seg.label}: ${seg.value}${pct}`);
+        if (seg.command) out.push(`    → ${seg.command}`);
+      }
+      return;
+    }
+    case "table":
+      if (block.title) out.push(block.title.toUpperCase());
+      if (block.rows.length === 0) {
+        out.push(`  ${block.empty ?? "No items."}`);
+        return;
+      }
+      for (const row of block.rows) {
+        out.push(`  ${rowText(block.columns, row)}`);
+        if (row.command) out.push(`    → ${row.command}`);
+      }
+      return;
+    case "properties":
+      if (block.title) out.push(block.title.toUpperCase());
+      for (const f of block.fields) {
+        out.push(`  ${f.label}: ${f.value}`);
+        if (f.command) out.push(`    → ${f.command}`);
+      }
+      return;
+    case "columns":
+      if (block.title) out.push(block.title.toUpperCase());
+      for (const group of block.columns) {
+        out.push(`  ${group.title} (${group.items.length})`);
+        if (group.items.length === 0) {
+          out.push(`    ${group.empty ?? "Empty"}`);
+          continue;
+        }
+        for (const item of group.items) {
+          const tail = [item.note, ...(item.meta ?? [])].filter(Boolean).join(" · ");
+          out.push(`    ${item.title}${tail ? ` · ${tail}` : ""}`);
+          if (item.command) out.push(`      → ${item.command}`);
+        }
+      }
+      return;
+  }
+}
+
+/** Deterministic reading-order text representation for compact screens, Terminal, and CLI. */
+export function blocksToText(blocks: readonly Block[]): string[] {
+  const out: string[] = [];
+  for (const block of blocks) {
+    if (out.length > 0) out.push("");
+    if (block.kind === "section") {
+      out.push(block.title.toUpperCase());
+      if (block.note) out.push(`  ${block.note}`);
+      for (const child of block.blocks) leafToText(child, out);
+    } else {
+      leafToText(block, out);
+    }
+  }
+  return out;
+}
+
+function leafToSections(block: LeafBlock): BlockSection[] {
+  switch (block.kind) {
+    case "metrics":
+      return [{
+        title: block.title ?? "Metrics",
+        rows: block.items.map((item) => ({
+          title: `${item.label}: ${item.value}`,
+          note: item.note ?? "",
+          ...(item.command ? { command: item.command } : {}),
+        })),
+      }];
+    case "bar": {
+      const total = block.segments.reduce((s, seg) => s + seg.value, 0);
+      return [{
+        title: block.title ?? "Distribution",
+        rows: block.segments.map((seg) => ({
+          title: seg.label,
+          note: total > 0 ? `${seg.value} (${Math.round((seg.value / total) * 100)}%)` : String(seg.value),
+          ...(seg.command ? { command: seg.command } : {}),
+        })),
+      }];
+    }
+    case "table":
+      return [{
+        title: block.title ?? "Items",
+        rows: block.rows.length > 0
+          ? block.rows.map((row) => {
+              const primary = block.columns.find((c) => c.priority !== "secondary") ?? block.columns[0];
+              const secondary = block.columns.filter((c) => c !== primary);
+              return {
+                title: row.cells[primary.key] || row.id,
+                note: row.summary ?? secondary.map((c) => row.cells[c.key]).filter(Boolean).join(" · "),
+                ...(row.command ? { command: row.command } : {}),
+              };
+            })
+          : [{ title: block.empty ?? "No items.", note: "" }],
+      }];
+    case "properties":
+      return [{
+        title: block.title ?? "Details",
+        rows: block.fields.map((f) => ({
+          title: f.label,
+          note: f.value,
+          ...(f.command ? { command: f.command } : {}),
+        })),
+      }];
+    case "columns":
+      return block.columns.map((group) => ({
+        title: group.title,
+        rows: group.items.length > 0
+          ? group.items.map((item) => ({
+              title: item.title,
+              note: [item.note, ...(item.meta ?? [])].filter(Boolean).join(" · "),
+              ...(item.command ? { command: item.command } : {}),
+            }))
+          : [{ title: group.empty ?? "Empty", note: "" }],
+      }));
+  }
+}
+
+/** Fallback projection into legacy Section[] so existing renderers stay compatible before #644. */
+export function blocksToSections(blocks: readonly Block[]): BlockSection[] {
+  return blocks.flatMap((block) =>
+    block.kind === "section"
+      ? block.blocks.flatMap((child) => leafToSections(child))
+      : leafToSections(block),
+  );
+}
