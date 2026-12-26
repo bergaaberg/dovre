@@ -3,6 +3,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { isLocal, sameSecret } from "../access.ts";
 import { CANARY_STYLE } from "../ui/style.ts";
 import { navigation } from "./navigation.ts";
+import { viewFor } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { resolver } from "./resolve.ts";
 import { canaryPage } from "./view.ts";
@@ -10,7 +11,6 @@ import { canaryPage } from "./view.ts";
 /** Local only, including when testing via workerd. Never uses the production login cookie. */
 export function createCanary(resolve: ReturnType<typeof resolver>, token: string, views = catalog()) {
   const app = new Hono();
-  const commands = [...views.keys()];
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
@@ -27,9 +27,10 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   for (const path of ["/", "/api/view"]) {
     app.get(path, c => {
-      const command = resolve(commands, c.req.query("q") ?? "now");
-      if (path === "/api/view") return command ? c.json(views.get(command)!) : c.json({ error: "Unknown command" }, 400);
-      return c.html(canaryPage(views, views.get(command ?? "help")!, !command || c.req.query("mode") === "terminal", !command, c.req.query("from")), command ? 200 : 400);
+      const command = resolve(views.routes, c.req.query("q") ?? "now");
+      const view = command ? viewFor(views, command) : undefined;
+      if (path === "/api/view") return view ? c.json(view) : c.json({ error: "Unknown command" }, 400);
+      return c.html(canaryPage(views, view ?? views.get("help")!, !view || c.req.query("mode") === "terminal", !view, c.req.query("from")), view ? 200 : 400);
     });
   }
   return app;

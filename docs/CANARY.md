@@ -63,6 +63,17 @@ Up to 30 blocks stay in the current page. Reloading or switching modes discards 
 The tab remembers up to 30 successful catalog commands for recall. Use `clear` to clear the screen
 without deleting command history. The base command form and result links work without scripting.
 
+### Limit a result
+
+Enter `packs tasks list --limit 2` or, in checkout mode, `packs commits list --limit 5`.
+Type `packs commits list --l` and press Tab to fill the flag. The limit accepts whole numbers
+from 1 to 100, applied once across groups in display order. Inspecting a result keeps that
+subset for Previous, Next, return and mode switching. Omit the limit to see the full pack.
+
+```sh
+pnpm canary:cli --checkout packs commits list --limit 5 --json
+```
+
 ## Inspect a record
 
 Open a task, session, deployment or pull request. Wide screens keep the related records beside the
@@ -111,9 +122,11 @@ The terminal prompt accepts normal typing. Press Escape to leave it before using
   previews, detail views, navigation and command help. Its callback composes Now and Today from
   those views. See `checkout.ts` for one pack and `model.ts` for the multi-pack demo.
   Invalid IDs, conflicting shortcuts and oversized catalogs fail at startup.
-- `resolve.rs` matches a command against that catalog. Rust sees the command names only.
-  The host rejects multiline input and caps the command at 256 characters. The experimental
-  Wasm interface has an 8 KiB buffer for the command and catalog together.
+- `resolve.rs` matches commands against route schemas, including `show <id>` and
+  `list --limit <limit>`. Rust validates argument syntax. The host checks record membership
+  in this workspace and slices lists per request. It rejects multiline input and caps commands
+  at 256 characters. The 8 KiB Wasm buffer holds the input and route schemas. The host still
+  builds the record catalog and renders the complete search palette at startup or page load.
 - The CLI, local Hono server and Worker test use the same precompiled module.
   `GET /api/view?q=packs+tasks` with the canary cookie returns the same view as the CLI's JSON.
   Both browser modes are server-rendered. No browser Wasm, shell execution or model calls are needed.
@@ -133,4 +146,4 @@ The normal gate needs no Rust installation. The second command builds both Rust 
 command parity. The third needs a recent `workerd` on PATH or an absolute executable path in
 `WORKERD`. It bundles a local test Worker with esbuild and exercises the precompiled module inside
 workerd without listening on a socket or publishing anything. Generated files live in dist/canary.
-Run `pnpm canary:build` after editing Rust if using the CLI on its own.
+The CLI rebuilds the Wasm file if the Rust source is newer.

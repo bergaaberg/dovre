@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
 import { checkout } from "../src/canary/checkout.ts";
 import { createCanary } from "../src/canary/app.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 
-const app = createCanary((commands, q) => commands.find(x => x === q), "demo-token");
+// The real parser runs in canary:test and workerd. Here exercise the host with canonical commands.
+const app = createCanary((_, q) => q, "demo-token");
 const headers = { cookie: "dovre_canary=demo-token" };
 
 test("canary is local, needs a dedicated cookie and refuses all writes", async () => {
@@ -179,5 +180,33 @@ test("pack registration refuses duplicate destinations, ambiguous shortcuts and 
   assert.throws(() => build({ ...pack, shortcut: "x" }), /shortcut/);
   assert.throws(() => build({ ...pack, id: "nested pack" }), /pack id/);
   assert.throws(() => build({ ...pack, entries: [{ ...entry, id: "a\nb" }] }), /record id/);
-  assert.throws(() => build({ ...pack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) }), /too large/);
+  const many = build({ ...pack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) });
+  assert.deepEqual(many.routes, build(pack).routes);
+  assert.equal(viewFor(many, "packs changes show 499")?.title, entry.title);
+  assert.throws(() => build(...Array.from({ length: 150 }, (_, i) => ({ ...pack, id: "pack" + i }))), /too large/);
+});
+
+test("limited pack lists keep group order and inspector context without mutating the workspace", async () => {
+  const q = "packs tasks list --limit 3";
+  const json = async (q: string) => app.request("/api/view?" + new URLSearchParams({ q }), { headers });
+  const result = await (await json(q)).json();
+  assert.equal(result.command, q);
+  assert.equal(result.summary, "Showing 3 of 4");
+  assert.deepEqual(result.sections.map((s: { rows: unknown[] }) => s.rows.length), [2, 1]);
+  const full = await (await json("packs tasks")).json();
+  assert.equal(full.sections.length, 3);
+  assert.deepEqual((await (await json("packs tasks list")).json()).sections, full.sections);
+  for (const bad of ["packs tasks show missing", "packs tasks list --limit 0", "packs unknown list", "packs tasks list --limit 101"]) {
+    assert.equal((await json(bad)).status, 400);
+  }
+  for (const mode of ["workspace", "terminal"]) {
+    const page = async (id: string) => (await app.request("/?" + new URLSearchParams({
+      q: "packs tasks show " + id, from: q, mode,
+    }), { headers })).text();
+    const last = await page("FJ-80");
+    assert.match(last, /data-return href="[^"]*packs\+tasks\+list\+--limit\+3/);
+    assert.match(last, /3 \/ 3/);
+    assert.doesNotMatch(last, /data-step="1"/);
+    assert.match(await page("FJ-79"), /4 \/ 4/);
+  }
 });
