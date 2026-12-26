@@ -5,7 +5,7 @@ const day = (d: Date) => [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate(
 const time = (d: Date) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 
 /** Git supplies NUL-separated hash, committer timestamp and subject triples. */
-export function checkout(log: string, now = new Date()) {
+export function checkout(log: string, now = new Date(), extra: CanaryPack[] = []) {
   const fields = log.split("\0");
   if (fields.pop() !== "" || fields.length % 3) throw new Error("Invalid checkout log");
   const entries = [];
@@ -27,13 +27,16 @@ export function checkout(log: string, now = new Date()) {
     summary: entries.length + (entries.length === 1 ? " commit" : " commits") + " · Snapshot at " + time(now),
     entries,
   } satisfies CanaryPack;
-  return workspace("Local checkout", [pack], views => {
+  return workspace("Local checkout", [...extra, pack], views => {
+    const agents = views.get("packs agents");
+    const active = agents?.sections.flatMap(s => s.rows).slice(0, 6) ?? [];
     const groups = views.get("packs commits")!.sections;
     const today = groups.find(g => g.title === day(now))?.rows ?? [];
     const more = { title: "Browse commits", command: "packs commits", note: pack.summary };
     return [
       { command: "now", title: "Right now", layout: "overview", summary: "Local checkout · " + day(now) + " at " + time(now),
         sections: [
+          ...(agents ? [{ title: "Agents in Rex", rows: [...active, { title: "Open Agents", note: agents.summary, command: agents.command }] }] : []),
           { title: "At HEAD", rows: groups[0]?.rows.slice(0, 1) ?? [] },
           { title: "History", rows: [more] },
           { title: "Previously", rows: groups.flatMap(g => g.rows).slice(1, 6) },

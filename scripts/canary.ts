@@ -20,13 +20,17 @@ if (mode !== "build") {
   const resolve = resolver(new WebAssembly.Module(readFileSync(wasm)));
   const local = args[0] === "--checkout";
   if (local) args.shift();
-  const views = local ? checkout(execFileSync("git", [
+  const log = local ? execFileSync("git", [
     "--no-lazy-fetch", "log", "--no-show-signature", "--no-notes", "--no-patch", "-30", "-z",
     "--format=%H%x00%ct%x00%s", "HEAD",
-  ], { encoding: "utf8", timeout: 5000 })) : catalog();
+  ], { encoding: "utf8", timeout: 5000 }) : "";
+  const useRex = local && args[0] === "--rex";
+  if (useRex) args.shift();
+  const desk = useRex ? await (await import("./canary-rex.ts")).localRex(log, mode === "serve") : undefined;
+  const views = desk?.current() ?? (local ? checkout(log) : catalog());
   if (mode === "serve") {
     const token = randomUUID();
-    const app = createCanary(resolve, token, views);
+    const app = createCanary(resolve, token, views, desk);
     serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 4849 }, ({ port }) => {
       console.log("Dovre canary · " + views.label + "\nhttp://127.0.0.1:" + port + "/login?tk=" + token);
     });

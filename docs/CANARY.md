@@ -1,8 +1,7 @@
 # Workspace canary
 
 This experiment runs alongside Dovre. By default it uses Northwind demo fixtures and a small fictional task board.
-It reads no instance settings, pack code, credentials, local sessions or databases. There are no writes.
-The data stays fixed while the server is running.
+The demo reads no instance settings, pack code, credentials, local sessions or databases. The demo is read-only and stays fixed while the server is running.
 
 ## Try it
 
@@ -51,7 +50,44 @@ date. Press **g c** or use **Jump → Commits** to browse the timeline. In Termi
 The Node launcher runs a fixed Git log command once per invocation. It reads only commit
 hashes, committer timestamps and subjects. Subjects can contain private information. Only
 use this with a trusted local checkout and keep the login link private. Restart to refresh.
-HTTP requests cannot select a repository or invoke Git. The Worker always uses the demo.
+In this mode HTTP requests cannot select a repository or invoke Git. The Worker always uses the demo.
+
+## Interactive agents in Rex
+
+On a Mac with Rex running, choose an existing Rex session by unique name or ID. Use a trusted
+GitHub checkout directly under `CODE_DIR` (defaults to the parent of the Dovre directory) or
+a registered worktree under that folder. Export these variables in your shell.
+
+```sh
+export DOVRE_REX_SESSION='Your Rex session'
+export REPO_OWNERS='your-github-owner'
+pnpm canary --checkout --rex
+```
+
+- Press **g a** to browse Agents, select an agent and confirm **Start in Rex**. Existing live
+  sessions for this repository in that Rex session appear in Now, with requests for input first.
+  **Resume in Rex** rechecks the pane and focuses it. Closing the browser leaves the process
+  running. Exited processes cannot be resumed. A matching live pane is reused on repeated starts.
+- If `GITHUB_TOKEN` is set, the host reads recent open issues (**g i**) and pull requests (**g p**)
+  from GitHub. Use a token with read access. The agent receives a numbered link and, for reviews,
+  the checked head SHA. It needs its own access to read the issue or diff. A closed issue or
+  changed PR head blocks a stale launch. Reload to review the new revision.
+- Try `packs agents`, `packs issues show 42` or `packs prs list --limit 5` in Terminal.
+  CLI reads also work, e.g. `pnpm canary:cli --checkout --rex packs agents --json`.
+  Only the authenticated browser offers confirmed actions. The server refreshes session and
+  GitHub snapshots every 30 seconds. Reload the page for updated results.
+- `AGENT_HARNESSES` can limit the choices to a subset of `codex,claude,agy`. Install those
+  programs on the Rex server's PATH. Set `DOVRE_REX_CLIENT` to select a specific Rex app client
+  if multiple clients are connected.
+
+These are native interactive sessions with the agent's normal permissions. They start in this
+checkout, including any local modifications. Dovre does not switch branches, create a worktree,
+or publish a review. Review instructions ask the agent to leave files and GitHub untouched.
+They do not provide isolation. Use the existing sandbox for autonomous or untrusted work.
+
+The dedicated local POST checks origin and session, revalidates targets and logs outcomes
+in the actions table in `dist/canary/rex.sqlite`. The bridge reads session metadata, without
+capturing terminal output. The Worker and the other canary modes have no Rex action route.
 
 ## Work in Terminal
 

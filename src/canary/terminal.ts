@@ -100,6 +100,11 @@ if (prompt) {
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       const output = page.querySelector(".cx-output");
       const cmd = output?.dataset.command;
+      // An agent or PR can appear after this terminal opened.
+      if (cmd && !known(cmd) && [...page.querySelectorAll("#cx-results [data-command]")].some(o => o.dataset.command === cmd)) {
+        allowed.push(cmd);
+        completions.push(cmd);
+      }
       if (!known(cmd)) throw Error("Unexpected response");
       const target = new URL(url, location.href);
       target.searchParams.set("q", cmd);

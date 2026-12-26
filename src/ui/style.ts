@@ -1337,6 +1337,17 @@ body > svg:first-child { display: none; }
 .cx-board .cx-rows a { background: var(--paper); border-radius: 10px; margin: 10px 0; padding: 16px; }
 .cx-board .cx-rows a:hover { background: var(--wash); }
 .cx-list { max-width: 72ch; }
+.cx-rex { margin: 18px 0; padding: 16px; background: var(--side); border-radius: 12px; }
+.cx-rex form { flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.cx .cx-rex label { border: 0; padding: 0; color: var(--mut); font: 14px var(--sans); }
+.cx-rex select, .cx-rex summary, .cx .cx-rex button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 8px; color: inherit; background: var(--paper); font: 500 16px/1.4 var(--sans); cursor: pointer; }
+.cx-rex select { margin-left: 5px; }
+.cx .cx-rex summary, .cx .cx-rex button { background: var(--sea); color: var(--paper); }
+.cx-rex details { max-width: 52ch; min-width: 0; }
+.cx-rex details[open] summary { background: transparent; color: var(--sea); }
+.cx .cx-rex p { display: block; font: 15px/1.5 var(--sans); color: inherit; margin: 0 0 12px; }
+.cx-rex .confirm-body { margin-top: 12px; }
+.cx-term .cx-rex { background: var(--wash); }
 .cx-timeline { max-width: 84ch; }
 .cx-timeline section h2 { font: 500 14px ui-monospace,monospace; color: var(--mut); border: 0; padding: 0 0 8px; }
 .cx-timeline .cx-rows { position: relative; }

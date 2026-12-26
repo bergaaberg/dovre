@@ -10,6 +10,7 @@ export type View = {
   layout: "overview" | "directory" | PackLayout | "detail";
   sections: Section[];
   pack?: string;
+  rex?: { kind: "session" | "issue" | "review" | "resume"; repo: string; version: string; agents: string[] };
 };
 type PackLayout = "list" | "board" | "timeline";
 export type Entry = { id: string; title: string; note: string; detail: string; detailNote?: string; group: string };
