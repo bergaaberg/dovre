@@ -226,7 +226,7 @@ export function shell(opts: { title: string; frame: Frame; current?: string; bod
   const { title, frame, current = "/", body, head = "" } = opts;
   // The isolated canary owns its navigation and has no live hub, service worker or production scripts.
   if (opts.canary) return html`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>${title}</title><link rel="stylesheet" href="/canary.css">${head}</head>
 <body><svg aria-hidden="true">${SYMBOLS}</svg>${body}</body></html>`;
   // The current page: the longest href it's within (so /prs/agent is Pull requests, /issues/new New work).

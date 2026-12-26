@@ -53,6 +53,17 @@ the owning pack. Use the return link or Escape to focus the selected row again.
 Mode switches preserve this context through the optional `from` query parameter. It must name a
 catalog view containing the selected record. The CLI and JSON view are independent of this hint.
 
+## On a phone
+
+At widths up to 760 pixels the bottom bar has Now, Today, Jump, Packs and a mode switch.
+Tap **Jump** to go straight to a pack. Tap the search field to find an individual record or command.
+The search icon at the top opens the keyboard immediately.
+
+A workspace record opens in a bottom sheet. Previous and Next change records within the sheet.
+Swipe down from its heading, tap the backdrop or tap the close button to return to the selected
+row. **Open in Terminal** carries the record and its source into Terminal. Use **Workspace** in
+the bottom bar to return to the latest command’s visual view.
+
 ## Keyboard navigation
 
 Open the **?** menu for shortcuts or to disable single-key shortcuts in this browser.

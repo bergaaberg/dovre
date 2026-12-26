@@ -120,3 +120,24 @@ test("an invalid terminal command is not reflected in output or offered for reca
   assert.match(out, /role="alert">Unknown command/);
   assert.match(out, /<form [^>]*data-command=""/);
 });
+
+test("mobile tabs and switcher use catalog destinations and the mode link retains inspector context", async () => {
+  for (const mode of ["workspace", "terminal"]) {
+    const out = await (await app.request("/?q=packs+tasks+show+FJ-81&from=today&mode=" + mode, { headers })).text();
+    const tabs = out.match(/<nav class="cx-tabs"[^>]*>([\s\S]*?)<\/nav>/)![1];
+    const hrefs = (s: string) => [...s.matchAll(/href="(\/\?[^"]+)"/g)].map(m => new URL(m[1].replaceAll("&amp;", "&"), "http://localhost"));
+    const links = hrefs(tabs);
+    assert.deepEqual(links.map(x => x.searchParams.get("q")), ["now", "today", "packs", "packs tasks show FJ-81"]);
+    assert.ok(links.slice(0, 3).every(x => x.searchParams.get("mode") === "workspace"));
+    assert.equal(links[3].searchParams.get("mode"), mode === "terminal" ? "workspace" : "terminal");
+    assert.equal(links[3].searchParams.get("from"), "today");
+    assert.match(tabs, /id="cx-switch" aria-haspopup="dialog" aria-controls="cx-jump"/);
+    const switcher = out.match(/<div class="cx-pack-links" hidden>([\s\S]*?)<\/div>/)![1];
+    assert.deepEqual(hrefs(switcher).map(x => x.searchParams.get("q")), ["packs agents", "packs prs", "packs deploys", "packs tasks"]);
+    assert.equal(out.includes('id="cx-sheet"'), mode === "workspace");
+    if (mode === "workspace") {
+      assert.match(out, /class="cx-open-term" href="\/\?q=packs\+tasks\+show\+FJ-81&amp;mode=terminal&amp;from=today"/);
+      assert.equal(out.match(/id="cx-title"/g)?.length, 1);
+    }
+  }
+});

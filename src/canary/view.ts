@@ -23,12 +23,27 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
   const link = (command: string, label: Child, active = false, cli = terminal) =>
     html`<a href="${href(command, cli, command === v.command ? inspect?.source.command : undefined)}"${active ? html` aria-current="page"` : ""}>${label}</a>`;
   const destinations = [...new Set([...jumps.keys(), ...views.keys()])].map(cmd => views.get(cmd)!);
+  const directory = views.get("packs")!.sections[0].rows;
+  const packs = [...views.values()].filter(x => x.pack && x.command === "packs " + x.pack);
+  const current = inspect?.source ?? v;
+  const tab = current.command === "today" ? "today" : current.pack || current.layout === "directory" ? "packs" : "now";
+  const mobile = html`<nav class="cx-tabs" aria-label="Mobile navigation">
+    ${link("now", html`${icon("health")} Now`, !terminal && tab === "now", false)}
+    ${link("today", html`${icon("home")} Today`, !terminal && tab === "today", false)}
+    <button type="button" id="cx-switch" aria-haspopup="dialog" aria-controls="cx-jump">${icon("compass")} Jump</button>
+    ${link("packs", html`${icon("layers")} Packs`, !terminal && tab === "packs", false)}
+    <a data-mode href="${href(v.command, !terminal, inspect?.source.command)}">${terminal ? html`${icon("box")} Workspace` : html`${icon("agents")} Terminal`}</a>
+  </nav>`;
   const jumpKeys = [...jumps].map(([cmd, key]) => html`<span><kbd>${key}</kbd> ${views.get(cmd)?.title}</span>`);
   const dialogs = html`
     <dialog id="cx-jump" aria-label="Go to a page or command"><div>
+      <h2 class="cx-switch-title">Jump to</h2>
       <div class="cx-tools">${icon("search")}<input type="search" aria-label="Find a page or command" role="combobox"
         aria-controls="cx-results" aria-expanded="true" placeholder="Find a page or command…" autocomplete="off" autofocus>
-        <button type="button" aria-label="Close search">Esc</button></div>
+        <button type="button" aria-label="Close search"><span>Esc</span><span>✕</span></button></div>
+      <div class="cx-pack-links" hidden>
+        ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}<span>${p.title}<small>${p.summary}</small></span>`, false, false))}
+      </div>
       <div id="cx-results" role="listbox" aria-label="Destinations">
         ${destinations.map(({ title, command }, i) => html`<a role="option" tabindex="-1" id="cx-opt-${i}" data-command="${command}"
           data-jump="${jumps.get(command) ?? ""}" href="${href(command)}"><span>${title}<small>dovre ${command}</small></span>
@@ -73,8 +88,6 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
       ${step(-1, "Previous")}<small>${index + 1} / ${commands.length}</small>${step(1, "Next")}
     </nav>`;
   };
-  const directory = views.get("packs")!.sections[0].rows;
-  const packs = [...views.values()].filter(x => x.pack && x.command === "packs " + x.pack);
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : "cx-list"}">${groups}</div>
@@ -83,6 +96,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
+        <a class="cx-open-term" href="${href(v.command, true, inspect.source.command)}">${icon("agents")} Open in Terminal</a>
       </article>
     </div>`;
     switch (v.layout) {
@@ -114,6 +128,9 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
     ${dialogs}
+    ${inspect && !terminal ? html`<dialog id="cx-sheet" aria-labelledby="cx-title"><div>
+      <div class="cx-tools"><h2>${inspect.source.title}</h2><button type="button" aria-label="Close record">✕</button></div>
+    </div></dialog>` : ""}
     ${terminal ? html`<main class="cx-term">
       <div id="cx-log" role="log" aria-label="Command output" tabindex="0">
         ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
@@ -149,6 +166,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
         <p>${v.layout === "directory" ? directory.length + " packs in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
       </div>`}${layout()}</main></div>`}
+    ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: "demo" }, title: v.title + " · Dovre canary", body,
     head: html`<script type="module" src="/canary.js"></script>` });
