@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { serve } from "@hono/node-server";
+import { checkout } from "../src/canary/checkout.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { createCanary } from "../src/canary/app.ts";
@@ -16,14 +17,19 @@ if (mode === "build" || !existsSync(wasm)) {
 }
 if (mode !== "build") {
   const resolve = resolver(new WebAssembly.Module(readFileSync(wasm)));
+  const local = args[0] === "--checkout";
+  if (local) args.shift();
+  const views = local ? checkout(execFileSync("git", [
+    "--no-lazy-fetch", "log", "--no-show-signature", "--no-notes", "--no-patch", "-30", "-z",
+    "--format=%H%x00%ct%x00%s", "HEAD",
+  ], { encoding: "utf8", timeout: 5000 })) : catalog();
   if (mode === "serve") {
     const token = randomUUID();
-    const app = createCanary(resolve, token);
+    const app = createCanary(resolve, token, views);
     serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 4849 }, ({ port }) => {
-      console.log("Dovre canary · fictional data only\nhttp://127.0.0.1:" + port + "/login?tk=" + token);
+      console.log("Dovre canary · " + views.label + "\nhttp://127.0.0.1:" + port + "/login?tk=" + token);
     });
   } else {
-    const views = catalog();
     const input = args.filter(x => x !== "--json").join(" ") || "now";
     const command = resolve([...views.keys()], input);
     if (!command) {

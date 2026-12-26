@@ -556,6 +556,13 @@ test("canary escapes hostile fixture values in every layout and terminal output"
   const { catalog } = await import("../src/canary/model.ts");
   const { canaryPage } = await import("../src/canary/view.ts");
   const hostile = H + "<script>alert(1)</script>javascript:alert(1)";
+  const { checkout } = await import("../src/canary/checkout.ts");
+  const local = checkout(["a".repeat(40), "12345", hostile, ""].join("\0"));
+  for (const v of local.values()) for (const terminal of [false, true]) {
+    const out = String(await canaryPage(local, v, terminal));
+    assertInert(v.command, out);
+    assert.doesNotMatch(out, /<script>|href="javascript:| style="/i);
+  }
   const views = catalog();
   for (const v of views.values()) {
     v.title = hostile;

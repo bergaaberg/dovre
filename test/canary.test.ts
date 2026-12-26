@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { checkout } from "../src/canary/checkout.ts";
 import { createCanary } from "../src/canary/app.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 
@@ -140,4 +142,42 @@ test("mobile tabs and switcher use catalog destinations and the mode link retain
       assert.equal(out.match(/id="cx-title"/g)?.length, 1);
     }
   }
+});
+
+test("checkout discovers commands and shortcuts without leaking into demo or other snapshots", async () => {
+  const now = new Date(2026, 2, 9, 0, 1);
+  const hash = "a".repeat(40);
+  const log = [hash, +now / 1000, "First\x1b[2J", "b".repeat(40), +now / 1000 - 120, "Earlier", ""].join("\0");
+  const views = checkout(log, now);
+  const local = createCanary((commands, q) => commands.find(x => x === q), "demo-token", views);
+  const command = "packs commits show aaaaaaaaaaaa";
+  assert.equal(views.get("now")!.sections[0].rows[0].command, command);
+  assert.deepEqual(views.get("today")!.sections[0].rows.map(r => r.command), [command]);
+  assert.equal(views.get(command)!.title, "First[2J");
+  assert.equal(views.get("packs commits")!.sections.length, 2);
+  assert.equal(views.get("packs info commits")!.sections[0].rows.length, 2);
+  assert.ok(!checkout("", now).has(command));
+  assert.throws(() => checkout("broken"));
+  const url = "/api/view?q=packs+commits";
+  assert.equal((await app.request(url, { headers })).status, 400);
+  assert.equal((await local.request(url)).status, 404);
+  assert.deepEqual(await (await local.request(url, { headers })).json(), views.get("packs commits"));
+  for (const mode of ["workspace", "terminal"]) {
+    const page = await (await local.request("/?q=packs+commits&mode=" + mode, { headers })).text();
+    assert.match(page, /data-command="packs commits"\s+data-jump="c"/);
+    assert.doesNotMatch(page, /Northwind|packs tasks/);
+    assert.match(page, mode === "workspace" ? /class="cx-timeline"/ : /data-number="2"/);
+  }
+});
+
+test("pack registration refuses duplicate destinations, ambiguous shortcuts and oversized catalogs", () => {
+  const entry = { id: "1", title: "Change", note: "", group: "Recent", detail: "" };
+  const pack: CanaryPack = { id: "changes", name: "Changes", about: "", icon: "branch", entries: [entry] };
+  const build = (...packs: CanaryPack[]) => workspace("Test", packs, () =>
+    ["now", "today"].map(command => ({ command, title: command, layout: "overview", sections: [], summary: "" })));
+  assert.throws(() => build(pack, pack), /command/);
+  assert.throws(() => build({ ...pack, shortcut: "x" }), /shortcut/);
+  assert.throws(() => build({ ...pack, id: "nested pack" }), /pack id/);
+  assert.throws(() => build({ ...pack, entries: [{ ...entry, id: "a\nb" }] }), /record id/);
+  assert.throws(() => build({ ...pack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) }), /too large/);
 });

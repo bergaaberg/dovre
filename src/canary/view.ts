@@ -2,7 +2,7 @@ import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { icon, type Child } from "../ui/kit.ts";
 import { inspection, type Row, type View } from "./model.ts";
-import { jumps } from "./navigation.ts";
+import type { Workspace } from "./pack.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
 <circle cx="258" cy="39" r="21" fill="#d99554" opacity=".52"/>
@@ -13,7 +13,8 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export function canaryPage(views: Map<string, View>, v: View, terminal: boolean, invalid = false, from?: string) {
+export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string) {
+  const { jumps, label } = views;
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
     const params = new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" });
@@ -49,7 +50,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
           data-jump="${jumps.get(command) ?? ""}" href="${href(command)}"><span>${title}<small>dovre ${command}</small></span>
           ${jumps.has(command) ? html`<kbd>g ${jumps.get(command)}</kbd>` : ""}</a>`)}
       </div>
-      <p role="status" hidden>No matches. Try a pack name or task ID.</p>
+      <p role="status" hidden>No matches. Try a pack name or record ID.</p>
     </div></dialog>
     <dialog id="cx-keys" aria-labelledby="cx-key-title"><div>
       <div class="cx-tools"><h2 id="cx-key-title">Keyboard shortcuts</h2><button type="button" aria-label="Close shortcuts">Esc</button></div>
@@ -90,7 +91,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
   };
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
-      <div class="${inspect.source.layout === "board" ? "cx-board" : "cx-list"}">${groups}</div>
+      <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
       <article aria-labelledby="cx-title">
         <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
@@ -101,6 +102,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
     </div>`;
     switch (v.layout) {
       case "overview": return html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
+      case "timeline": return html`<div class="cx-timeline">${groups}</div>`;
       case "board": return html`<div class="cx-board">${groups}</div>`;
       case "directory": {
         const selected = v.pack ? v : views.get(directory[0].command!)!;
@@ -123,7 +125,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
     })}</section>`);
   };
   const body = html`<div class="cx" data-terminal="${String(terminal)}">
-    <header><strong>${icon("brand")} Dovre</strong><small>Canary · Demo data</small>
+    <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
@@ -161,13 +163,13 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
         <small>Workspace</small>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
       </nav></aside>
-      <main>${inspect ? controls() : html`<div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : "Northwind"}</small>
+      <main>${inspect ? controls() : html`<div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : label}</small>
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
-        <p>${v.layout === "directory" ? directory.length + " packs in your workspace" : v.summary}</p>
+        <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
       </div>`}${layout()}</main></div>`}
     ${mobile}
   </div>`;
-  return shell({ canary: true, frame: { nav: [], operator: "demo" }, title: v.title + " · Dovre canary", body,
+  return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,
     head: html`<script type="module" src="/canary.js"></script>` });
 }

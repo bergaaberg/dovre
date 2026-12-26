@@ -8,9 +8,8 @@ import type { resolver } from "./resolve.ts";
 import { canaryPage } from "./view.ts";
 
 /** Local only, including when testing via workerd. Never uses the production login cookie. */
-export function createCanary(resolve: ReturnType<typeof resolver>, token: string) {
+export function createCanary(resolve: ReturnType<typeof resolver>, token: string, views = catalog()) {
   const app = new Hono();
-  const views = catalog();
   const commands = [...views.keys()];
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");

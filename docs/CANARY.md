@@ -1,6 +1,6 @@
 # Workspace canary
 
-This experiment runs alongside Dovre. It uses Northwind demo fixtures and a small fictional task board.
+This experiment runs alongside Dovre. By default it uses Northwind demo fixtures and a small fictional task board.
 It reads no instance settings, pack code, credentials, local sessions or databases. There are no writes.
 The data stays fixed while the server is running.
 
@@ -32,6 +32,26 @@ pnpm canary:cli packs
 pnpm canary:cli packs info prs
 pnpm canary:cli packs tasks show FJ-82 --json
 ```
+
+## Browse this checkout
+
+Pass `--checkout` first to replace the demo with local Git history. Run from the Dovre repo
+with a recent Git and at least one commit.
+
+```sh
+pnpm canary --checkout
+pnpm canary:cli --checkout packs commits
+pnpm canary:cli --checkout today --json
+```
+
+Now shows HEAD and recent changes. Today filters the same 30-commit window by local calendar
+date. Press **g c** or use **Jump → Commits** to browse the timeline. In Terminal, enter
+`packs commits` and pick a number, or use `packs commits show <12-character-hash>`.
+
+The Node launcher runs a fixed Git log command once per invocation. It reads only commit
+hashes, committer timestamps and subjects. Subjects can contain private information. Only
+use this with a trusted local checkout and keep the login link private. Restart to refresh.
+HTTP requests cannot select a repository or invoke Git. The Worker always uses the demo.
 
 ## Work in Terminal
 
@@ -85,16 +105,19 @@ The terminal prompt accepts normal typing. Press Escape to leave it before using
 
 ## How the pieces fit
 
-- `src/canary/model.ts` builds a catalog of serializable views from fixture adapters. A row can
-  point to another operation. Adapters supply stable IDs, summaries and grouped entries. The
-  renderer supplies the directory, split overview, list, board and detail layouts.
+- `src/canary/pack.ts` defines the private `CanaryPack` data model. Give each pack an ID,
+  name, icon, description and entries with unique IDs. Choose a list, board or timeline layout
+  and optionally a single-letter jump shortcut. The workspace builder generates the directory,
+  previews, detail views, navigation and command help. Its callback composes Now and Today from
+  those views. See `checkout.ts` for one pack and `model.ts` for the multi-pack demo.
+  Invalid IDs, conflicting shortcuts and oversized catalogs fail at startup.
 - `resolve.rs` matches a command against that catalog. Rust sees the command names only.
   The host rejects multiline input and caps the command at 256 characters. The experimental
   Wasm interface has an 8 KiB buffer for the command and catalog together.
 - The CLI, local Hono server and Worker test use the same precompiled module.
   `GET /api/view?q=packs+tasks` with the canary cookie returns the same view as the CLI's JSON.
   Both browser modes are server-rendered. No browser Wasm, shell execution or model calls are needed.
-- These adapters are private to the canary. They do not change PACK_API. Connecting live packs
+- These adapters are private to the canary. They do not change PACK_API. Connecting hosted packs
   would require per-viewer discovery, stable command schemas, freshness and authorization checks.
   The demo catalog must never be shared between real users.
 
