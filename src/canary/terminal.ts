@@ -1,27 +1,28 @@
-/** Progressive enhancement for the read-only prompt. The server still resolves every command
- * and renders each result. Only successful catalog names go into per-tab history. */
+/** Progressive enhancement for the read-only prompt. The server and Rust/Wasm engine
+ * resolve every command, generate completions, and return structured errors. Only
+ * successful validated commands go into per-tab history. */
 export const terminalScript = String.raw`
 if (prompt) {
   const log = document.querySelector("#cx-log");
   const message = document.querySelector("#cx-message");
   const menu = document.querySelector("#cx-complete");
   const form = prompt.form;
-  const allowed = options.map(o => o.dataset.command);
-  const packs = allowed.filter(cmd => /^packs [a-z][a-z0-9-]*$/.test(cmd));
-  const completions = [...allowed, ...packs.flatMap(cmd => [cmd + " list", cmd + " list --limit "])];
-  function known(cmd) {
-    if (typeof cmd !== "string") return false;
-    const list = /^(packs [a-z][a-z0-9-]*) list(?: --limit (?:[1-9][0-9]?|100))?$/.exec(cmd);
-    return allowed.includes(cmd) || Boolean(list && packs.includes(list[1]));
+  let completions = [];
+  try {
+    const parsed = JSON.parse(menu.dataset.completions || "[]");
+    if (Array.isArray(parsed)) completions = parsed.filter(c => typeof c === "string");
+  } catch {}
+  function validHistoryEntry(cmd) {
+    return typeof cmd === "string" && cmd.length > 0 && cmd.length <= 256 && !/[\r\n]/.test(cmd);
   }
   const historyKey = "dovre.canary.commands";
-  let previous = [], pos, draft = "", busy = false, chosen = 0;
+  let previous = [], pos, draft = "", busy = false, chosen = 0, completeReq = 0;
   try {
     const saved = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
-    if (Array.isArray(saved)) previous = saved.filter(known).slice(-30);
+    if (Array.isArray(saved)) previous = saved.filter(validHistoryEntry).slice(-30);
   } catch {}
   function remember(cmd) {
-    if (known(cmd) && cmd !== previous.at(-1)) {
+    if (validHistoryEntry(cmd) && cmd !== previous.at(-1)) {
       previous = [...previous, cmd].slice(-30);
       try { sessionStorage.setItem(historyKey, JSON.stringify(previous)); } catch {}
     }
@@ -52,25 +53,38 @@ if (prompt) {
     hide();
     prompt.focus();
   }
+  function showHits(hits) {
+    menu.replaceChildren();
+    if (!hits.length) { hide(); return false; }
+    if (hits.length === 1) { fill(hits[0]); return true; }
+    hits.forEach((cmd, i) => {
+      const row = document.createElement("div");
+      row.id = "cx-completion-" + i;
+      row.setAttribute("role", "option");
+      row.textContent = cmd;
+      row.onmousedown = e => e.preventDefault();
+      row.onclick = () => fill(cmd);
+      menu.append(row);
+    });
+    menu.hidden = false;
+    prompt.setAttribute("aria-expanded", "true");
+    choose(0);
+    return true;
+  }
   function complete() {
-    const prefix = prompt.value.trimStart().replace(/^dovre\s+/, "").replace(/\s+/g," ");
-    const hits = completions.filter(c => c.startsWith(prefix));
-    if (!hits.length || (hits.length === 1 && hits[0] === prefix)) return false;
-    if (hits.length === 1) fill(hits[0]);
-    else {
-      hits.forEach((cmd, i) => {
-        const row = document.createElement("div");
-        row.id = "cx-completion-" + i;
-        row.setAttribute("role", "option");
-        row.textContent = cmd;
-        row.onmousedown = e => e.preventDefault();
-        row.onclick = () => fill(cmd);
-        menu.append(row);
-      });
-      menu.hidden = false;
-      prompt.setAttribute("aria-expanded", "true");
-      choose(0);
-    }
+    const raw = prompt.value;
+    const prefix = raw.trimStart().replace(/^dovre\s+/, "").replace(/\s+/g, " ");
+    const seq = ++completeReq;
+    const localHits = completions.filter(c => c.startsWith(prefix) && c !== prefix);
+    if (localHits.length) showHits(localHits);
+    fetch("/api/complete?q=" + encodeURIComponent(raw), { redirect: "error" })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (seq !== completeReq || !data || !Array.isArray(data.completions)) return;
+        const hits = data.completions.filter(c => typeof c === "string");
+        if (hits.length) showHits(hits);
+      })
+      .catch(() => {});
     return true;
   }
 
@@ -93,19 +107,16 @@ if (prompt) {
     form.setAttribute("aria-busy", "true");
     try {
       const response = await fetch(url, {redirect:"error"});
+      const text = await response.text();
+      const page = new DOMParser().parseFromString(text, "text/html");
       if (!response.ok) {
-        message.textContent = response.status === 400 ? "Unknown command. Try help or packs <name> list --limit 5 (1–100)." : "Command unavailable. Check your session.";
+        const alertText = page.querySelector('#cx-log [role="alert"]')?.textContent?.trim();
+        message.textContent = alertText || (response.status === 400 ? "Unknown command. Try help or packs <name> list --limit 5 (1-100)." : "Command unavailable. Check your session.");
         return;
       }
-      const page = new DOMParser().parseFromString(await response.text(), "text/html");
       const output = page.querySelector(".cx-output");
       const cmd = output?.dataset.command;
-      // An agent or PR can appear after this terminal opened.
-      if (cmd && !known(cmd) && [...page.querySelectorAll("#cx-results [data-command]")].some(o => o.dataset.command === cmd)) {
-        allowed.push(cmd);
-        completions.push(cmd);
-      }
-      if (!known(cmd)) throw Error("Unexpected response");
+      if (!validHistoryEntry(cmd)) throw Error("Unexpected response");
       const target = new URL(url, location.href);
       target.searchParams.set("q", cmd);
       if (!restore) history.pushState(null, "", target);
@@ -154,6 +165,7 @@ if (prompt) {
     run(url);
   });
   prompt.addEventListener("input", () => {
+    completeReq++;
     hide();
     message.textContent = "";
     pos = previous.length;

@@ -6,13 +6,16 @@ import { getCookie, setCookie } from "hono/cookie";
 import { isLocal, sameSecret } from "../access.ts";
 import { CANARY_STYLE } from "../ui/style.ts";
 import { navigation } from "./navigation.ts";
+import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
 import { catalog } from "./model.ts";
-import type { resolver } from "./resolve.ts";
+import type { CommandEngine } from "./resolve.ts";
 import { canaryPage } from "./view.ts";
 
+type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
+
 /** Local only, including when testing via workerd. Never uses the production login cookie. */
-export function createCanary(resolve: ReturnType<typeof resolver>, token: string, initial = catalog(), desk?: RexDesk) {
+export function createCanary(resolve: ResolverFn, token: string, initial = catalog(), desk?: RexDesk) {
   const app = new Hono<{ Variables: { clicks: Map<string, string> } }>();
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -45,13 +48,50 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
   }
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
+  app.get("/api/complete", c => {
+    const views = desk?.current() ?? initial;
+    const prefix = c.req.query("q") ?? "";
+    const completions = "complete" in resolve
+      ? resolve.complete(views.operations, prefix)
+      : completeFallback(views.operations, prefix);
+    return c.json({ completions });
+  });
   for (const path of ["/", "/api/view"]) {
     app.get(path, c => {
       const views = desk?.current() ?? initial;
-      const command = resolve(views.routes, c.req.query("q") ?? "now");
-      const view = command ? viewFor(views, command) : undefined;
-      if (path === "/api/view") return view ? c.json(view) : c.json({ error: "Unknown command" }, 400);
-      return c.html(canaryPage(views, view ?? views.get("help")!, !view || c.req.query("mode") === "terminal", !view, c.req.query("from"), desk && c.req.query("rex")), view ? 200 : 400);
+      const raw = c.req.query("q") ?? "now";
+      const result = "resolve" in resolve
+        ? resolve.resolve(views.operations, raw)
+        : (() => {
+            const cmd = resolve(views.routes, raw);
+            return cmd
+              ? { ok: true as const, command: cmd }
+              : { ok: false as const, code: "unknown_command" as const, message: "Unknown command. Try dovre help." };
+          })();
+      const view = result.ok ? viewFor(views, result.command) : undefined;
+      const errorMessage = !result.ok
+        ? result.message
+        : !view
+          ? "Unknown command or record. Try dovre help."
+          : undefined;
+      const errorCode = !result.ok ? result.code : !view ? "unknown_command" : undefined;
+      if (path === "/api/view") {
+        return view
+          ? c.json(view)
+          : c.json({ error: errorMessage, code: errorCode }, 400);
+      }
+      return c.html(
+        canaryPage(
+          views,
+          view ?? views.get("help")!,
+          !view || c.req.query("mode") === "terminal",
+          !view,
+          c.req.query("from"),
+          desk && c.req.query("rex"),
+          errorMessage,
+        ),
+        view ? 200 : 400,
+      );
     });
   }
   return app;

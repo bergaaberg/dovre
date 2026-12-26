@@ -2,6 +2,7 @@ import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { ConfirmSubmit, icon, type Child } from "../ui/kit.ts";
 import { inspection, type Row, type View } from "./model.ts";
+import { completionSeed } from "./operations.ts";
 import type { Workspace } from "./pack.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
@@ -13,7 +14,7 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string, feedback?: string) {
+export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string, feedback?: string, errorMessage?: string) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
@@ -156,7 +157,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
     </div></dialog>` : ""}
     ${terminal ? html`<main class="cx-term">
       <div id="cx-log" role="log" aria-label="Command output" tabindex="0">
-        ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
+        ${invalid ? html`<p role="alert">${errorMessage ?? "Unknown command. Try dovre help."}</p>` : ""}
         <article class="cx-output" data-command="${v.command}">
           <div class="cx-echo"><span>❯</span> dovre ${v.command}</div>
           ${controls()}
@@ -166,7 +167,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
         </article>
       </div>
       <div class="cx-prompt">
-        <div id="cx-complete" role="listbox" aria-label="Completions" hidden></div>
+        <div id="cx-complete" role="listbox" aria-label="Completions" data-completions="${JSON.stringify(completionSeed(views.operations))}" hidden></div>
         <p id="cx-message" role="status"></p>
         <form action="/" method="get" data-command="${invalid ? "" : v.command}"><input type="hidden" name="mode" value="terminal">
           <label for="cx-command">❯</label><input id="cx-command" name="q" aria-label="Dovre command" placeholder="Type a command or result number" autofocus spellcheck="false" autocapitalize="off" maxlength="256" list="cx-commands" autocomplete="off" required>
