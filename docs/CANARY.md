@@ -78,7 +78,8 @@ pnpm canary --checkout --rex
   GitHub snapshots every 30 seconds. Reload the page for updated results.
 - `AGENT_HARNESSES` can limit the choices to a subset of `codex,claude,agy`. Install those
   programs on the Rex server's PATH. Set `DOVRE_REX_CLIENT` to select a specific Rex app client
-  if multiple clients are connected.
+  if multiple clients are connected. When app Remote Control is disabled, select the session
+  in Rex to see the focused pane.
 
 These are native interactive sessions with the agent's normal permissions. They start in this
 checkout, including any local modifications. Dovre does not switch branches, create a worktree,

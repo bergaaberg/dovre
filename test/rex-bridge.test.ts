@@ -121,7 +121,8 @@ test("canary launches normal interactive programs and reuses only a live matchin
   const block = { block_id: pane, label: "", creator_name: "com.superlogical.terminal", placement: "placed" };
   let active = true;
   const launches: string[][] = [];
-  const bridge = rexBridge({ codeDir: dir, owners: "owner", session, run: async (bin, args) => {
+  const bridge = rexBridge({ codeDir: dir, owners: "owner", session, client: "desktop", run: async (bin, args) => {
+    if (args[5] === "--client=desktop") throw new Error("Remote Control disabled");
     if (bin === "git") return args[0] === "config" ? origin : "worktree " + cwd + "\0branch refs/heads/test\0\0";
     if (args[5] === "ls") return JSON.stringify({ sessions: [{ session_id: session }] });
     if (args[6] === "ls") return JSON.stringify({ blocks: [block] });

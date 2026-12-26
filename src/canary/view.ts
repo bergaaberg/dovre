@@ -97,7 +97,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
     const question = resume ? "Switch to this live pane on your Mac?"
       : "Open an interactive agent in the local checkout of " + repo + "? It runs with your normal permissions, outside the sandbox.";
     return html`<div class="cx-rex">
-      ${feedback === "opened" ? html`<p role="status">Opened in Rex. Reload to see the latest sessions.</p>`
+      ${feedback === "opened" ? html`<p role="status">Pane ready. Switch to your Rex session if it didn’t come forward. Reload for updated activity.</p>`
         : feedback === "unavailable" ? html`<p role="alert">Could not open Rex. Check the session, checkout and latest GitHub revision before retrying.</p>` : ""}
       <form method="post" action="/rex">
         <input type="hidden" name="command" value="${kind === "session" ? "packs agents" : v.command}">

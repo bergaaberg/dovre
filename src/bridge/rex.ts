@@ -72,7 +72,7 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
     return { pane: found[0]?.block_id, session };
   };
 
-  const focus = async (root: string, pane: string, session: string, selectApp = false) => {
+  const focus = async (root: string, pane: string, session: string, selectApp: boolean | "optional" = false) => {
     await rex(root, "focus", "--", pane);
     let client = o.client;
     if (selectApp && !client) {
@@ -86,7 +86,11 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
         if (apps.length === 1) client = apps[0]!.client_id;
       }
     }
-    if (client) await rex(root, `--client=${client}`, "do", "session.select", `session_id=${session}`);
+    // App Remote Control can be disabled even though the server already focused the pane.
+    if (client) {
+      try { await rex(root, `--client=${client}`, "do", "session.select", `session_id=${session}`); }
+      catch (error) { if (selectApp !== "optional") throw error; }
+    }
   };
 
   const activity = (root: string, includeClaude = false) => rexActivity(root, o.owners, rex, (cwd) =>
@@ -157,7 +161,7 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
       const current = await activity(root, true).inspect(pane);
       if (current?.session !== session || current.live.repo !== repo ||
         (task.kind !== "resume" && current.live.harness !== task.agent)) throw new Error("Session changed");
-      await focus(root, pane, session, true);
+      await focus(root, pane, session, "optional");
     };
     if (task.kind === "resume") return resume(task.pane, await sessionId(root));
     if (!agents.has(task.agent)) throw new Error("Unknown agent");
@@ -178,7 +182,7 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
         "--label", label, "--json", "--shell=none", "--", task.agent, ...args));
       const id = block_ids?.[0];
       if (typeof id !== "string" || !PANE.test(id)) throw new Error("Missing pane");
-      await focus(root, id, session, true);
+      await focus(root, id, session, "optional");
     } finally {
       active.delete(label);
     }
