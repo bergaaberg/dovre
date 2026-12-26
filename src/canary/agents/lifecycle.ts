@@ -1,0 +1,285 @@
+/**
+ * Interactive agent lifecycle visibility & safe Rex launch guards (#649).
+ *
+ * Distinguishes working, needs_input, idle, disconnected, and ended sessions;
+ * prevents duplicate starts and silent fallbacks to autonomous execution;
+ * never streams raw terminal output or exposes arbitrary shell commands.
+ */
+import { logAction } from "../../actions/deploys.ts";
+import type { InteractiveTask } from "../../bridge/rex.ts";
+import type { D1 } from "../../db.ts";
+import { owns } from "../../owners.ts";
+import type { TableRow } from "../blocks.ts";
+import type { CanaryPack, Entry } from "../pack.ts";
+import type { AttentionItem, PackContribution } from "../projections.ts";
+import {
+  AGENT_STATE_LABEL,
+  AGENT_STATE_ORDER,
+  AGENT_STATE_TONE,
+  type AgentActionDecision,
+  type AgentHarness,
+  type AgentLifecycleState,
+  type AgentSessionRecord,
+  type LaunchResult,
+  type LaunchTarget,
+} from "./types.ts";
+
+const REPO_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
+const ALLOWED_HARNESSES = new Set<string>(["codex", "claude", "agy"]);
+
+function isSafeCwd(cwd: string): boolean {
+  return cwd.startsWith("/") && !cwd.includes("..") && !/[\x00-\x1f\r\n]/.test(cwd);
+}
+
+/** Normalize raw session status flags into one of the five lifecycle states. */
+export function normalizeAgentState(opts: {
+  status?: string;
+  live: boolean;
+  hasPane: boolean;
+  connected?: boolean;
+}): AgentLifecycleState {
+  if (!opts.live) return "ended";
+  if (opts.connected === false || !opts.hasPane) return "disconnected";
+  if (opts.status === "waiting" || opts.status === "needs_input") return "needs_input";
+  if (opts.status === "busy" || opts.status === "working") return "working";
+  return "idle";
+}
+
+function findResumableMatch(
+  target: LaunchTarget,
+  sessions: readonly AgentSessionRecord[],
+): AgentSessionRecord | undefined {
+  if (target.kind === "existing") {
+    return sessions.find((s) => s.sessionId === target.sessionId && s.repo === target.repo);
+  }
+  const ref = target.kind === "issue" || target.kind === "review" ? `#${target.number}` : undefined;
+  return sessions.find((s) => {
+    if (s.repo !== target.repo || !s.pane) return false;
+    if (s.state === "ended" || s.state === "disconnected") return false;
+    if (s.intent !== target.kind) return false;
+    if (ref && s.targetRef !== ref) return false;
+    if (target.kind === "review" && s.headSha?.toLowerCase() !== target.head.toLowerCase()) return false;
+    return true;
+  });
+}
+
+/** Classify whether an action starts a new session, returns to an existing pane, or is blocked. */
+export function classifyAgentAction(
+  target: LaunchTarget,
+  sessions: readonly AgentSessionRecord[],
+  opts?: { controlEnabled?: boolean },
+): AgentActionDecision {
+  const version = target.version ?? (target.kind === "review" ? target.head : target.kind);
+  if (opts?.controlEnabled === false) {
+    return { mode: "blocked", label: "Unavailable", reason: "Rex control is disabled.", version };
+  }
+  if (target.kind === "existing") {
+    const existing = findResumableMatch(target, sessions);
+    if (!existing || existing.state === "ended" || existing.state === "disconnected" || !existing.pane) {
+      return {
+        mode: "blocked",
+        label: "Not resumable",
+        reason: "Session ended or disconnected. Start a new session instead.",
+        version,
+      };
+    }
+    return { mode: "resume", label: "Return to Rex pane", pane: existing.pane, version };
+  }
+  const active = findResumableMatch(target, sessions);
+  if (active?.pane) {
+    return {
+      mode: "resume",
+      label: "Return to active pane",
+      reason: "An interactive session is already running for this target.",
+      pane: active.pane,
+      version: target.kind === "review" ? target.head : active.sessionId,
+    };
+  }
+  const label = target.kind === "review" ? "Start review in Rex"
+    : target.kind === "issue" ? "Start work in Rex"
+      : "Start session in Rex";
+  return { mode: "start", label, version };
+}
+
+/** Project agent sessions into a composable CanaryPack and Now/Today PackContribution. */
+export function projectAgentPack(
+  sessions: readonly AgentSessionRecord[],
+  opts?: { shortcut?: string; controlEnabled?: boolean },
+): { pack: CanaryPack; contribution: PackContribution } {
+  const sorted = [...sessions].sort(
+    (a, b) =>
+      AGENT_STATE_ORDER.indexOf(a.state) - AGENT_STATE_ORDER.indexOf(b.state) ||
+      b.updatedAt - a.updatedAt,
+  );
+  const count = (state: AgentLifecycleState) => sorted.filter((s) => s.state === state).length;
+
+  const entries: Entry[] = sorted.map((s) => {
+    const stateLabel = AGENT_STATE_LABEL[s.state];
+    const tone = AGENT_STATE_TONE[s.state];
+    const resumable = Boolean(s.pane && s.state !== "ended" && s.state !== "disconnected");
+    return {
+      id: s.sessionId,
+      title: s.title,
+      note: `${s.repo} · ${s.harness} · ${stateLabel}`,
+      group: stateLabel,
+      detail: resumable
+        ? "Return to the live interactive pane in Rex."
+        : s.state === "ended"
+          ? "Process has ended and cannot be resumed."
+          : "Pane disconnected or moved. Start a new session instead.",
+      detailNote: s.harness,
+      properties: [
+        { label: "Status", value: stateLabel, tone },
+        { label: "Repository", value: s.repo, mono: true },
+        ...(s.worktree ? [{ label: "Worktree", value: s.worktree, mono: true }] : []),
+        { label: "Intent", value: s.intent },
+        { label: "Harness", value: s.harness, mono: true },
+        ...(s.targetRef ? [{ label: "Target", value: s.targetRef, mono: true, ...(s.targetCommand ? { command: s.targetCommand } : {}) }] : []),
+        ...(s.headSha ? [{ label: "Head SHA", value: s.headSha.slice(0, 12), mono: true }] : []),
+        {
+          label: "Action",
+          value: resumable
+            ? "Return to pane"
+            : opts?.controlEnabled === false
+              ? "Rex disabled"
+              : s.state === "ended"
+                ? "Process has ended and cannot be resumed."
+                : "Pane disconnected. Start a new session instead.",
+        },
+      ],
+    };
+  });
+
+  const rows: TableRow[] = sorted.map((s) => ({
+    id: s.sessionId,
+    command: `packs agents show ${s.sessionId}`,
+    cells: {
+      title: s.title,
+      repo: s.repo,
+      intent: s.intent,
+      harness: s.harness,
+      state: AGENT_STATE_LABEL[s.state],
+    },
+    tones: { state: AGENT_STATE_TONE[s.state] },
+    summary: `${s.title} · ${s.repo} · ${AGENT_STATE_LABEL[s.state]}`,
+  }));
+
+  const pack: CanaryPack = {
+    id: "agents",
+    name: "Agents",
+    icon: "agents",
+    shortcut: opts?.shortcut ?? "a",
+    about: "Interactive Rex sessions with lifecycle state and safe resume guards.",
+    entries,
+    page: {
+      blocks: [
+        {
+          kind: "metrics",
+          title: "Agent lifecycle",
+          items: [
+            { label: "Needs input", value: String(count("needs_input")), tone: count("needs_input") ? "bad" : "neutral" },
+            { label: "Working", value: String(count("working")), tone: count("working") ? "accent" : "neutral" },
+            { label: "Idle", value: String(count("idle")), tone: count("idle") ? "ok" : "neutral" },
+            { label: "Disconnected", value: String(count("disconnected")), tone: count("disconnected") ? "warn" : "neutral" },
+            { label: "Ended", value: String(count("ended")) },
+          ],
+        },
+        {
+          kind: "table",
+          title: "Sessions",
+          columns: [
+            { key: "title", label: "Session", priority: "primary" },
+            { key: "repo", label: "Repo", priority: "secondary" },
+            { key: "intent", label: "Intent", priority: "secondary" },
+            { key: "harness", label: "Harness", priority: "secondary" },
+            { key: "state", label: "State", priority: "primary" },
+          ],
+          rows,
+          empty: "No interactive agent sessions.",
+        },
+      ],
+    },
+  };
+
+  const attention: AttentionItem[] = sorted
+    .filter((s) => s.state === "needs_input" || s.state === "disconnected" || s.state === "working")
+    .map((s) => ({
+      id: `agent-${s.sessionId}`,
+      kind: s.state === "needs_input" ? "blocked_agent"
+        : s.state === "disconnected" ? "pending_decision"
+          : "active_work",
+      title: s.title,
+      note: `${s.repo} · ${s.harness} · ${AGENT_STATE_LABEL[s.state]}`,
+      timestamp: s.updatedAt,
+      command: `packs agents show ${s.sessionId}`,
+      icon: "agents",
+    }));
+
+  const contribution: PackContribution = {
+    packId: "agents",
+    packName: "Agents",
+    attention,
+  };
+
+  return { pack, contribution };
+}
+
+/**
+ * Guarded interactive launch: re-checks live sessions right before acting, logs
+ * every attempt, and NEVER starts a second agent or autonomous run when focus fails.
+ */
+export async function guardInteractiveLaunch(opts: {
+  target: LaunchTarget;
+  agent: string;
+  owners: string;
+  enabledHarnesses: readonly AgentHarness[];
+  controlEnabled: boolean;
+  loadSessions: () => Promise<readonly AgentSessionRecord[]>;
+  interactive: (repo: string, cwd: string, task: InteractiveTask) => Promise<void>;
+  db: D1;
+}): Promise<LaunchResult> {
+  const { target } = opts;
+  const auditTarget = `${target.repo} ${target.kind}`;
+  const fail = async (reason: Exclude<LaunchResult, { ok: true }>["reason"], error?: string): Promise<LaunchResult> => {
+    await logAction(opts.db, { kind: "agents.rex", target: auditTarget, ok: false, ...(error ? { error } : {}) });
+    return { ok: false, reason, ...(error ? { error } : {}) };
+  };
+
+  if (!opts.controlEnabled) return fail("control_disabled", "Rex control is disabled.");
+  if (!REPO_RE.test(target.repo) || !owns(opts.owners, target.repo.split("/")[0])) {
+    return fail("unauthorized_repo", "Repository outside REPO_OWNERS.");
+  }
+  if (!isSafeCwd(target.cwd)) return fail("invalid_checkout", "Invalid checkout path.");
+
+  const sessions = await opts.loadSessions();
+  const decision = classifyAgentAction(target, sessions, { controlEnabled: opts.controlEnabled });
+  if (decision.mode === "blocked") {
+    return fail("not_resumable", decision.reason);
+  }
+  if (decision.mode === "resume" && decision.pane) {
+    try {
+      await opts.interactive(target.repo, target.cwd, { kind: "resume", pane: decision.pane });
+      await logAction(opts.db, { kind: "agents.rex", target: auditTarget, ok: true });
+      return { ok: true, mode: "resume", pane: decision.pane };
+    } catch (err) {
+      // Never start a second session or autonomous run after a focus/resume failure.
+      return fail("focus_failed", err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (!ALLOWED_HARNESSES.has(opts.agent) || !opts.enabledHarnesses.includes(opts.agent as AgentHarness)) {
+    return fail("invalid_harness", "Harness is not enabled.");
+  }
+  const agent = opts.agent as AgentHarness;
+  const task: InteractiveTask = target.kind === "review"
+    ? { kind: "review", agent, number: target.number, head: target.head }
+    : target.kind === "issue"
+      ? { kind: "issue", agent, number: target.number }
+      : { kind: "session", agent };
+  try {
+    await opts.interactive(target.repo, target.cwd, task);
+    await logAction(opts.db, { kind: "agents.rex", target: auditTarget, ok: true });
+    return { ok: true, mode: "start" };
+  } catch (err) {
+    return fail("launch_failed", err instanceof Error ? err.message : String(err));
+  }
+}
