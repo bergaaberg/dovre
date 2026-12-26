@@ -15,7 +15,7 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
-    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     if (!isLocal(c.req.raw) || !["GET","HEAD"].includes(c.req.method)) return c.notFound();
     if (c.req.path === "/login" && sameSecret(c.req.query("tk"), token)) {
       setCookie(c, "dovre_canary", token, { httpOnly: true, sameSite: "Strict", path: "/" });

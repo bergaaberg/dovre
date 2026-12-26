@@ -89,3 +89,34 @@ test("inspector rejects unrelated or unsafe return hints and never wraps at a pa
   const last = await (await app.request("/?q=packs+tasks+show+FJ-79", { headers })).text();
   assert.doesNotMatch(last, /data-step="1"/);
 });
+
+test("terminal renders consecutive result numbers with real, context-preserving fallback links", async () => {
+  for (const view of catalog().values()) {
+    const query = new URLSearchParams({ q: view.command, mode: "terminal" });
+    const page = await app.request("/?" + query, { headers });
+    const out = await page.text();
+    const expected = view.sections.flatMap(s => s.rows.flatMap(r => r.command ? [r.command] : []));
+    const rows = [...out.matchAll(/data-number="(\d+)" href="([^"]+)"/g)];
+    assert.equal(rows.length, expected.length);
+    for (const [i, [, n, href]] of rows.entries()) {
+      const url = new URL(href.replaceAll("&amp;", "&"), "http://localhost");
+      assert.equal(Number(n), i + 1);
+      assert.equal(url.searchParams.get("mode"), "terminal");
+      assert.equal(url.searchParams.get("q"), expected[i]);
+      if (expected[i].includes(" show ")) assert.equal(url.searchParams.get("from"), view.command);
+    }
+    assert.match(out, /role="log"/);
+    assert.match(out, /<form action="\/" method="get"/);
+    assert.ok(out.includes('name="q"'));
+  }
+});
+
+test("an invalid terminal command is not reflected in output or offered for recall", async () => {
+  const input = "secret-text-which-must-not-appear";
+  const page = await app.request("/?mode=terminal&q=" + input, { headers });
+  assert.equal(page.status, 400);
+  const out = await page.text();
+  assert.ok(!out.includes(input));
+  assert.match(out, /role="alert">Unknown command/);
+  assert.match(out, /<form [^>]*data-command=""/);
+});

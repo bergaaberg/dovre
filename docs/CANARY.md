@@ -33,6 +33,16 @@ pnpm canary:cli packs info prs
 pnpm canary:cli packs tasks show FJ-82 --json
 ```
 
+## Work in Terminal
+
+Run `packs tasks`, then enter a result number to open that task. Each response adds a block to
+the scrollback. Numbers always address the newest block. Older links still open their records.
+The prompt stays at the bottom while you scroll. A typo leaves your input and last result intact.
+
+Up to 30 blocks stay in the current page. Reloading or switching modes discards those blocks.
+The tab remembers up to 30 successful catalog commands for recall. Use `clear` to clear the screen
+without deleting command history. The base command form and result links work without scripting.
+
 ## Inspect a record
 
 Open a task, session, deployment or pull request. Wide screens keep the related records beside the
@@ -58,7 +68,8 @@ The terminal prompt accepts normal typing. Press Escape to leave it before using
 | g then h / y / x | Now, Today or Packs |
 | g then a / p / d / t | Agents, Pull requests, Deploys or Tasks |
 | ↑ / ↓ in Terminal | Recall recent valid commands in this tab or restore the unfinished line |
-| Tab in Terminal | Complete an unambiguous command prefix |
+| Tab in Terminal | Complete a prefix or show matches. Use arrows to select, Enter to fill and Enter again to run. |
+| Ctrl L / Ctrl U | Clear the screen / clear the input while the prompt has focus |
 | Escape | Dismiss a dialog, cancel a jump, leave the prompt or return from a record |
 
 ## How the pieces fit
