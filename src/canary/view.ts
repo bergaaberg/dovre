@@ -1,7 +1,7 @@
 import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { icon, type Child } from "../ui/kit.ts";
-import { inspection, plain, type Row, type View } from "./model.ts";
+import { inspection, type Row, type View } from "./model.ts";
 import { jumps } from "./navigation.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
@@ -41,7 +41,9 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
       <p><kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> Find a page or command</p>
       <p><kbd>Ctrl .</kbd> Switch workspace and terminal</p>
       <p><kbd>↑</kbd> <kbd>↓</kbd> Search results or command history</p>
-      <p><kbd>Tab</kbd> Complete a unique command</p>
+      <p><kbd>Tab</kbd> Complete or show matches · <kbd>↑</kbd> <kbd>↓</kbd> Choose</p>
+      <p><kbd>1</kbd> … <kbd>Enter</kbd> Open a numbered result</p>
+      <p><kbd>Ctrl L</kbd> Clear output · <kbd>Ctrl U</kbd> Clear input</p>
       <p><kbd>Esc</kbd> Close a dialog or leave the prompt</p>
       <p><kbd>[</kbd> <kbd>]</kbd> or <kbd>K</kbd> <kbd>J</kbd> Previous or next record · <kbd>Esc</kbd> Back to list</p>
       <label><input type="checkbox" checked> Enable single-key shortcuts outside text fields</label>
@@ -97,20 +99,43 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
       default: return html`<div class="cx-list">${groups}</div>`;
     }
   };
+  const terminalRows = () => {
+    let number = 0;
+    return v.sections.map(group => html`<section><h2>${group.title}</h2>${group.rows.map(r => {
+      const label = html`<span>${r.title}${r.note ? html`<small>${r.note}</small>` : ""}</span>`;
+      if (!r.command) return html`<div class="cx-line">${label}</div>`;
+      const source = views.get(r.command)?.layout === "detail" ? v.command : undefined;
+      return html`<a class="cx-line" data-number="${++number}" href="${href(r.command, true, source)}"><b>${number}</b>${label}</a>`;
+    })}</section>`);
+  };
   const body = html`<div class="cx" data-terminal="${String(terminal)}">
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · Demo data</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
     ${dialogs}
-    ${terminal ? html`<main class="cx-term">${controls()}<p>❯ dovre ${v.command}</p>
-      ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
-      <pre>${plain(v)}</pre>
-      <form action="/" method="get" data-command="${invalid ? "" : v.command}"><input type="hidden" name="mode" value="terminal">
-      <label for="cx-command">❯</label><input id="cx-command" name="q" aria-label="Dovre command" placeholder="dovre help" autofocus spellcheck="false" maxlength="256" list="cx-commands" autocomplete="off" required>
-      <datalist id="cx-commands">${[...views.keys()].map(cmd => html`<option value="dovre ${cmd}"></option>`)}</datalist>
-      <button>Run ↵</button></form>
-      <nav aria-label="Commands">${["now","today","packs","help", ...new Set(v.sections.flatMap(g => g.rows.flatMap(r => r.command ? [r.command] : [])).slice(0, 4))].map(cmd => link(cmd, cmd))}</nav>
+    ${terminal ? html`<main class="cx-term">
+      <div id="cx-log" role="log" aria-label="Command output" tabindex="0">
+        ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
+        <article class="cx-output" data-command="${v.command}">
+          <div class="cx-echo"><span>❯</span> dovre ${v.command}</div>
+          ${controls()}
+          <h1>${v.title}</h1><p>${v.summary}</p>
+          ${terminalRows()}
+        </article>
+      </div>
+      <div class="cx-prompt">
+        <div id="cx-complete" role="listbox" aria-label="Completions" hidden></div>
+        <p id="cx-message" role="status"></p>
+        <form action="/" method="get" data-command="${invalid ? "" : v.command}"><input type="hidden" name="mode" value="terminal">
+          <label for="cx-command">❯</label><input id="cx-command" name="q" aria-label="Dovre command" placeholder="Type a command or result number" autofocus spellcheck="false" autocapitalize="off" maxlength="256" list="cx-commands" autocomplete="off" required>
+          <datalist id="cx-commands">${[...views.keys()].map(cmd => html`<option value="dovre ${cmd}"></option>`)}</datalist>
+          <button>Run ↵</button>
+        </form>
+        <nav aria-label="Commands">${["now","today","packs","help"].map(cmd => link(cmd, cmd))}
+          <small>Tab complete · ↑ history · Ctrl L clear</small>
+        </nav>
+      </div>
     </main>` : html`<div class="cx-frame">
       <aside><nav aria-label="Workspace">
         ${link("now", html`${icon("health")} Now`, v.command === "now")}

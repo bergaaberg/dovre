@@ -1,3 +1,5 @@
+import { terminalScript } from "./terminal.ts";
+
 /** Match Dovre's g h, g a, g p, g d and g t. Keep the palette and the keys on one map. */
 export const jumps = new Map([
   ["now", "h"], ["today", "y"], ["packs", "x"], ["packs agents", "a"],
@@ -14,9 +16,7 @@ const prompt = document.querySelector("#cx-command");
 const switchMode = document.querySelector('nav[aria-label="Mode"] a:not([aria-current])');
 const single = help.querySelector("input");
 const hint = document.querySelector("#cx-prefix");
-const historyKey = "dovre.canary.commands";
 let matches = [], selected, timer;
-let previous = [], draft = "";
 
 function select(row) {
   selected?.setAttribute("aria-selected", "false");
@@ -63,37 +63,7 @@ single.onchange = () => {
   try { localStorage.setItem("dovre.canary.keys", single.checked ? "on" : "off"); } catch {}
 };
 
-if (prompt) {
-  // Only recall successful catalog commands, never raw prompt input or failed commands.
-  const allowed = options.map(o => o.dataset.command);
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
-    if (Array.isArray(saved)) previous = saved.filter(x => allowed.includes(x)).slice(-30);
-    const current = prompt.form.dataset.command;
-    if (allowed.includes(current) && current !== previous.at(-1)) {
-      previous.push(current);
-      sessionStorage.setItem(historyKey, JSON.stringify(previous.slice(-30)));
-    }
-  } catch {}
-  let pos = previous.length;
-  prompt.removeAttribute("list");
-  prompt.addEventListener("keydown", e => {
-    if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    if (e.key === "Tab" && prompt.value.trim()) {
-      const prefix = prompt.value.trimStart().replace(/^dovre\s+/, "");
-      const hits = allowed.filter(c => c.startsWith(prefix));
-      if (hits.length === 1 && hits[0] !== prefix) {
-        e.preventDefault();
-        prompt.value = (prompt.value.trimStart().startsWith("dovre ") ? "dovre " : "") + hits[0];
-      }
-    }
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    e.preventDefault();
-    if (pos === previous.length) draft = prompt.value;
-    pos = Math.max(0, Math.min(previous.length, pos + (e.key === "ArrowUp" ? -1 : 1)));
-    prompt.value = previous[pos] ?? draft;
-  });
-}
+${terminalScript}
 
 function reset() {
   clearTimeout(timer);
@@ -135,7 +105,8 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     if (prompt) prompt.focus(); else openJump();
   } else if (key === "j" || key === "k") {
-    const rows = [...document.querySelectorAll("main a")].filter(a => a.getClientRects().length && !a.closest(".cx-hero, .cx-step"));
+    const scope = prompt ? "#cx-log .cx-output:last-child a, .cx-prompt nav a" : "main a";
+    const rows = [...document.querySelectorAll(scope)].filter(a => a.getClientRects().length && !a.closest(".cx-hero, .cx-step"));
     if (!rows.length) return;
     e.preventDefault();
     const focused = rows.indexOf(document.activeElement);
