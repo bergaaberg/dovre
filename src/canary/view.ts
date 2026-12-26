@@ -14,11 +14,28 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string, feedback?: string, errorMessage?: string) {
+export type CanarySkin = "editorial" | "workbench";
+export const CANARY_SKINS: readonly CanarySkin[] = ["editorial", "workbench"];
+
+export function normalizeSkin(raw?: string): CanarySkin {
+  return raw === "workbench" ? "workbench" : "editorial";
+}
+
+export function canaryPage(
+  views: Workspace,
+  v: View,
+  terminal: boolean,
+  invalid = false,
+  from?: string,
+  feedback?: string,
+  errorMessage?: string,
+  skin: CanarySkin = "editorial",
+) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
     const params = new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" });
+    if (skin !== "editorial") params.set("skin", skin);
     if (source) params.set("from", source);
     return safeUrl("/?" + params + hash);
   };
@@ -146,7 +163,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
       return html`<a class="cx-line" data-number="${++number}" href="${href(r.command, true, source)}"><b>${number}</b>${label}</a>`;
     })}</section>`);
   };
-  const body = html`<div class="cx" data-terminal="${String(terminal)}">
+  const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}">
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
