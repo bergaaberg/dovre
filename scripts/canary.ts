@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { serve } from "@hono/node-server";
+import { viewFor } from "../src/canary/pack.ts";
 import { checkout } from "../src/canary/checkout.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 import { resolver } from "../src/canary/resolve.ts";
@@ -9,7 +10,7 @@ import { createCanary } from "../src/canary/app.ts";
 
 const [mode, ...args] = process.argv.slice(2);
 const wasm = "dist/canary/resolve.wasm";
-if (mode === "build" || !existsSync(wasm)) {
+if (mode === "build" || !existsSync(wasm) || statSync("src/canary/resolve.rs").mtimeMs > statSync(wasm).mtimeMs) {
   mkdirSync("dist/canary", { recursive: true });
   execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--target", "wasm32-unknown-unknown",
     "--crate-type", "cdylib", "-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=symbols",
@@ -31,12 +32,12 @@ if (mode !== "build") {
     });
   } else {
     const input = args.filter(x => x !== "--json").join(" ") || "now";
-    const command = resolve([...views.keys()], input);
-    if (!command) {
+    const command = resolve(views.routes, input);
+    const view = command ? viewFor(views, command) : undefined;
+    if (!view) {
       console.error("Unknown command. Try pnpm canary:cli help");
       process.exitCode = 2;
     } else {
-      const view = views.get(command)!;
       console.log(args.includes("--json") ? JSON.stringify(view) : plain(view));
     }
   }

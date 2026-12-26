@@ -7,14 +7,21 @@ if (prompt) {
   const menu = document.querySelector("#cx-complete");
   const form = prompt.form;
   const allowed = options.map(o => o.dataset.command);
+  const packs = allowed.filter(cmd => /^packs [a-z][a-z0-9-]*$/.test(cmd));
+  const completions = [...allowed, ...packs.flatMap(cmd => [cmd + " list", cmd + " list --limit "])];
+  function known(cmd) {
+    if (typeof cmd !== "string") return false;
+    const list = /^(packs [a-z][a-z0-9-]*) list(?: --limit (?:[1-9][0-9]?|100))?$/.exec(cmd);
+    return allowed.includes(cmd) || Boolean(list && packs.includes(list[1]));
+  }
   const historyKey = "dovre.canary.commands";
   let previous = [], pos, draft = "", busy = false, chosen = 0;
   try {
     const saved = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
-    if (Array.isArray(saved)) previous = saved.filter(x => allowed.includes(x)).slice(-30);
+    if (Array.isArray(saved)) previous = saved.filter(known).slice(-30);
   } catch {}
   function remember(cmd) {
-    if (allowed.includes(cmd) && cmd !== previous.at(-1)) {
+    if (known(cmd) && cmd !== previous.at(-1)) {
       previous = [...previous, cmd].slice(-30);
       try { sessionStorage.setItem(historyKey, JSON.stringify(previous)); } catch {}
     }
@@ -47,7 +54,7 @@ if (prompt) {
   }
   function complete() {
     const prefix = prompt.value.trimStart().replace(/^dovre\s+/, "").replace(/\s+/g," ");
-    const hits = allowed.filter(c => c.startsWith(prefix));
+    const hits = completions.filter(c => c.startsWith(prefix));
     if (!hits.length || (hits.length === 1 && hits[0] === prefix)) return false;
     if (hits.length === 1) fill(hits[0]);
     else {
@@ -87,13 +94,13 @@ if (prompt) {
     try {
       const response = await fetch(url, {redirect:"error"});
       if (!response.ok) {
-        message.textContent = response.status === 400 ? "Unknown command. Type help for available commands." : "Command unavailable. Check your session.";
+        message.textContent = response.status === 400 ? "Unknown command. Try help or packs <name> list --limit 5 (1–100)." : "Command unavailable. Check your session.";
         return;
       }
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       const output = page.querySelector(".cx-output");
       const cmd = output?.dataset.command;
-      if (!allowed.includes(cmd)) throw Error("Unexpected response");
+      if (!known(cmd)) throw Error("Unexpected response");
       const target = new URL(url, location.href);
       target.searchParams.set("q", cmd);
       if (!restore) history.pushState(null, "", target);

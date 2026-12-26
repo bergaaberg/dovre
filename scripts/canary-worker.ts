@@ -11,9 +11,10 @@ await build({
       const app = canaryWorker(wasm, "fixture");
       export default {
         async test() {
-          for (const path of ["/", "/api/view?q=dovre+packs+tasks+show+FJ-82", "/?q=packs&mode=terminal"]) {
+          for (const path of ["/", "/api/view?q=dovre+packs+tasks+show+FJ-82", "/api/view?q=packs+tasks+list+--limit+1", "/?q=packs&mode=terminal"]) {
             const res = await app.fetch(new Request("http://localhost" + path, { headers: { cookie: "dovre_canary=fixture" } }));
             const body = await res.text();
+            if (path.includes("limit") && JSON.parse(body).sections.flatMap(s => s.rows).length !== 1) throw Error(path);
             if (res.status !== 200 || !body.includes(path.startsWith("/api") ? "Check the mobile menu" : "Dovre canary")) throw Error(path);
           }
         }

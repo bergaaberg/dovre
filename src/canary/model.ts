@@ -2,7 +2,7 @@
 import { demoSessions, demoSnapshot } from "../demo/fixtures.ts";
 import { feedOf } from "../home/feed.ts";
 import { needsOf } from "../home/needs.ts";
-import { workspace, type CanaryPack, type Entry, type View } from "./pack.ts";
+import { viewFor, workspace, type CanaryPack, type Entry, type View } from "./pack.ts";
 export type { Row, View } from "./pack.ts";
 
 type DemoPack = Omit<CanaryPack, "entries"> & { entries: (Entry & { url?: string })[] };
@@ -80,7 +80,7 @@ export function plain(v: View) {
 export function inspection(views: Map<string, View>, record: View, from?: string) {
   if (record.layout !== "detail") return;
   for (const key of [from, "packs " + record.pack]) {
-    const source = key && views.get(key);
+    const source = key && viewFor(views, key);
     if (!source || source.layout === "detail" || source.command === "help") continue;
     const seen = new Set<string>();
     const sections = source.sections.flatMap(section => {
