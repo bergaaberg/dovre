@@ -1,5 +1,6 @@
 /** Private read models for trusted canary adapters. No pack markup or command handlers. */
 import type { IconName } from "../ui/icons.ts";
+import type { PackContribution } from "./projections.ts";
 import {
   type ActionDescriptor,
   type Block,
@@ -54,6 +55,7 @@ export type CanaryPack = {
   shortcut?: string;
   summary?: string;
   page?: PackPage;
+  contributions?: PackContribution;
 };
 
 export function workspace(label: string, packs: CanaryPack[],
