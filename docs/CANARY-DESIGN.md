@@ -1,6 +1,6 @@
 # Canary Design System
 
-All canary styles live inside `CANARY_STYLE` in [`src/ui/style.ts`](../src/ui/style.ts). Production `STYLE` and `STYLE_PATH` remain completely untouched.
+All canary styles are composed under [`src/canary/style/`](../src/canary/style/) and re-exported as `CANARY_STYLE` from [`src/ui/style.ts`](../src/ui/style.ts). Production `STYLE` and `STYLE_PATH` remain completely untouched.
 
 ## Skins (3C decision)
 

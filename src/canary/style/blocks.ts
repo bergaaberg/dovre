@@ -1,0 +1,40 @@
+export const BLOCKS_CSS = String.raw`
+/* Composable block primitives for #644 */
+.cx-section { margin: 20px 0 28px; min-width: 0; }
+.cx-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: min(var(--cx-gap),16px); margin: 16px 0; }
+.cx-metric { background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); padding: 14px 16px; min-width: 0; }
+.cx-metric small { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .8px; color: var(--cx-muted); }
+.cx-metric strong { display: block; margin-top: 6px; font: 600 clamp(22px,2.2vw,30px)/1.15 var(--cx-display); font-variant-numeric: tabular-nums; }
+.cx-bar { margin: 16px 0; }
+.cx-bar-track { display: flex; gap: 2px; width: 100%; height: 12px; border-radius: 999px; overflow: hidden; background: var(--cx-surface); border: 1px solid var(--cx-edge); }
+.cx-bar-seg { min-width: 4px; height: 100%; background: var(--cx-muted); }
+.cx-bar-seg.cx-tone-ok { background: var(--cx-ok); }
+.cx-bar-seg.cx-tone-warn { background: var(--cx-warn); }
+.cx-bar-seg.cx-tone-bad { background: var(--cx-bad); }
+.cx-bar-seg.cx-tone-accent { background: var(--cx-accent); }
+.cx-bar-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font-size: 13px; color: var(--cx-muted); }
+.cx-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); margin: 16px 0; }
+.cx-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cx-table th, .cx-table td { padding: var(--cx-row-py) 14px; text-align: left; border-bottom: 1px solid var(--cx-edge); vertical-align: top; }
+.cx-table thead th { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .7px; color: var(--cx-muted); background: var(--cx-surface); }
+.cx-table tbody tr:last-child td { border-bottom: 0; }
+.cx-table .cx-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cx-props { display: grid; grid-template-columns: minmax(110px,max-content) minmax(0,1fr); gap: 8px 18px; margin: 16px 0; padding: 14px 16px; background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); }
+.cx-props dt { color: var(--cx-muted); font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .6px; }
+.cx-props dd { margin: 0; min-width: 0; color: var(--cx-ink); }
+.cx-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(240px,100%),1fr)); gap: min(var(--cx-gap),18px); margin: 16px 0; }
+.cx-col-group { background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); padding: 14px; min-width: 0; }
+.cx-card { background: var(--cx-raised); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); padding: 12px 14px; margin-top: 10px; min-width: 0; }
+.cx-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font: 400 12px var(--cx-mono); color: var(--cx-muted); }
+.cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
+.cx-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--cx-edge); background: var(--cx-surface); color: var(--cx-ink); font: 500 12px/1.4 var(--cx-mono); white-space: nowrap; }
+.cx-empty { padding: 20px 16px; border: 1px dashed var(--cx-edge); border-radius: var(--cx-radius); color: var(--cx-muted); font-size: 14px; background: var(--cx-surface); }
+.cx-tone-ok { color: var(--cx-ok); }
+.cx-tone-warn { color: var(--cx-warn); }
+.cx-tone-bad { color: var(--cx-bad); }
+.cx-tone-accent { color: var(--cx-accent); }
+.cx-badge.cx-tone-ok { border-color: var(--cx-ok); }
+.cx-badge.cx-tone-warn { border-color: var(--cx-warn); }
+.cx-badge.cx-tone-bad { border-color: var(--cx-bad); }
+.cx-badge.cx-tone-accent { border-color: var(--cx-accent); }
+`;

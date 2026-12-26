@@ -1,0 +1,8 @@
+import { BLOCKS_CSS } from "./blocks.ts";
+import { MOBILE_CSS } from "./mobile.ts";
+import { SHELL_CSS } from "./shell.ts";
+import { TERMINAL_CSS } from "./terminal.ts";
+import { TOKENS_CSS } from "./tokens.ts";
+
+/** Only the isolated canary serves these rules. Keep the production stylesheet hash stable. */
+export const CANARY_STYLE = TOKENS_CSS + SHELL_CSS + BLOCKS_CSS + TERMINAL_CSS + MOBILE_CSS;
