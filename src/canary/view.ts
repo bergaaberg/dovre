@@ -1,7 +1,7 @@
 import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { icon, type Child } from "../ui/kit.ts";
-import { plain, type Row, type View } from "./model.ts";
+import { inspection, plain, type Row, type View } from "./model.ts";
 import { jumps } from "./navigation.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
@@ -13,10 +13,15 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export function canaryPage(views: Map<string, View>, v: View, terminal: boolean, invalid = false) {
-  const href = (q: string, cli = terminal) => safeUrl("/?" + new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" }));
+export function canaryPage(views: Map<string, View>, v: View, terminal: boolean, invalid = false, from?: string) {
+  const inspect = inspection(views, v, from);
+  const href = (q: string, cli = terminal, source?: string, hash = "") => {
+    const params = new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" });
+    if (source) params.set("from", source);
+    return safeUrl("/?" + params + hash);
+  };
   const link = (command: string, label: Child, active = false, cli = terminal) =>
-    html`<a href="${href(command, cli)}"${active ? html` aria-current="page"` : ""}>${label}</a>`;
+    html`<a href="${href(command, cli, command === v.command ? inspect?.source.command : undefined)}"${active ? html` aria-current="page"` : ""}>${label}</a>`;
   const destinations = [...new Set([...jumps.keys(), ...views.keys()])].map(cmd => views.get(cmd)!);
   const jumpKeys = [...jumps].map(([cmd, key]) => html`<span><kbd>${key}</kbd> ${views.get(cmd)?.title}</span>`);
   const dialogs = html`
@@ -38,30 +43,56 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
       <p><kbd>↑</kbd> <kbd>↓</kbd> Search results or command history</p>
       <p><kbd>Tab</kbd> Complete a unique command</p>
       <p><kbd>Esc</kbd> Close a dialog or leave the prompt</p>
+      <p><kbd>[</kbd> <kbd>]</kbd> or <kbd>K</kbd> <kbd>J</kbd> Previous or next record · <kbd>Esc</kbd> Back to list</p>
       <label><input type="checkbox" checked> Enable single-key shortcuts outside text fields</label>
       <p><kbd>j</kbd> <kbd>k</kbd> Next or previous link · <kbd>Enter</kbd> Open</p>
       <p><kbd>/</kbd> Search or focus prompt · <kbd>?</kbd> Shortcuts</p>
       <p>Press <kbd>g</kbd> then a letter</p><div class="cx-jumps">${jumpKeys}</div>
     </div></dialog>
     <div id="cx-prefix" class="cx-jumps" role="status" hidden><b>Go to</b>${jumpKeys}</div>`;
-  const row = (r: Row) => {
+  const anchor = (cmd: string) => "record-" + cmd.replaceAll(" ", "-");
+  const row = (r: Row, source: string) => {
     const content = html`${r.icon ? icon(r.icon) : ""}<span>${r.title}<small>${r.note}</small></span>`;
+    if (r.command && views.get(r.command)?.layout === "detail") {
+      return html`<a id="${anchor(r.command)}" href="${href(r.command, false, source)}"${v.command === r.command ? html` aria-current="page"` : ""}>${content}</a>`;
+    }
     return r.command ? link(r.command, content, v.command === r.command) : html`<div>${content}</div>`;
   };
-  const groups = v.sections.map(g => html`<section><h2>${g.title}</h2><div class="cx-rows">${g.rows.map(row)}</div></section>`);
+  const groups = (inspect?.sections ?? v.sections).map(g => html`<section><h2>${g.title}</h2><div class="cx-rows">${g.rows.map(r => row(r, inspect?.source.command ?? v.command))}</div></section>`);
+  const controls = () => {
+    if (!inspect) return "";
+    const { source, index, commands } = inspect;
+    const step = (delta: number, label: string) => {
+      const cmd = commands[index + delta];
+      return cmd ? html`<a data-step="${delta}" href="${href(cmd, terminal, source.command)}">${label}</a>` : html`<span aria-disabled="true">${label}</span>`;
+    };
+    return html`<nav class="cx-step" aria-label="Record navigation">
+      <a data-return href="${href(source.command, terminal, undefined, terminal ? "" : "#" + anchor(v.command))}">← ${source.title}</a>
+      ${step(-1, "Previous")}<small>${index + 1} / ${commands.length}</small>${step(1, "Next")}
+    </nav>`;
+  };
   const directory = views.get("packs")!.sections[0].rows;
   const packs = [...views.values()].filter(x => x.pack && x.command === "packs " + x.pack);
   const layout = () => {
+    if (inspect) return html`<div class="cx-inspect">
+      <div class="${inspect.source.layout === "board" ? "cx-board" : "cx-list"}">${groups}</div>
+      <article aria-labelledby="cx-title">
+        <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
+        <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
+        ${v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
+        ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
+      </article>
+    </div>`;
     switch (v.layout) {
       case "overview": return html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
       case "board": return html`<div class="cx-board">${groups}</div>`;
       case "directory": {
         const selected = v.pack ? v : views.get(directory[0].command!)!;
         return html`<div class="cx-directory" data-selected="${String(!!v.pack)}">
-          <div class="cx-rows">${directory.map(row)}</div>
+          <div class="cx-rows">${directory.map(r => row(r, v.command))}</div>
           <article>${link("packs", "← All packs")}<h2>${selected.title}</h2><p>${selected.summary}</p>
           ${link("packs " + selected.pack, "Open " + selected.title + " →")}
-          <h3>Current work</h3><div class="cx-rows">${selected.sections[0].rows.map(row)}</div></article></div>`;
+          <h3>Current work</h3><div class="cx-rows">${selected.sections[0].rows.map(r => row(r, selected.command))}</div></article></div>`;
       }
       default: return html`<div class="cx-list">${groups}</div>`;
     }
@@ -72,7 +103,7 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
     ${dialogs}
-    ${terminal ? html`<main class="cx-term"><p>❯ dovre ${v.command}</p>
+    ${terminal ? html`<main class="cx-term">${controls()}<p>❯ dovre ${v.command}</p>
       ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
       <pre>${plain(v)}</pre>
       <form action="/" method="get" data-command="${invalid ? "" : v.command}"><input type="hidden" name="mode" value="terminal">
@@ -88,11 +119,11 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
         <small>Workspace</small>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
       </nav></aside>
-      <main><div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link(v.layout === "detail" ? "packs " + v.pack : "packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : "Northwind"}</small>
+      <main>${inspect ? controls() : html`<div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : "Northwind"}</small>
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + " packs in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>${layout()}</main></div>`}
+      </div>`}${layout()}</main></div>`}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: "demo" }, title: v.title + " · Dovre canary", body,
     head: html`<script type="module" src="/canary.js"></script>` });

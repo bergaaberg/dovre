@@ -113,7 +113,7 @@ document.addEventListener("keydown", e => {
     if (key === "Escape") e.target.blur();
     return;
   }
-  if (!single.checked || key === "Shift") return;
+  if (key === "Shift" || (!single.checked && key !== "Escape")) return;
   const going = !hint.hidden;
   reset();
   if (going) {
@@ -121,7 +121,11 @@ document.addEventListener("keydown", e => {
     if (dest) { e.preventDefault(); dest.click(); }
     return;
   }
-  if (key === "g") {
+  if (key === "Escape" || key === "[" || key === "]" || key === "J" || key === "K") {
+    const selector = key === "Escape" ? "[data-return]" : key === "[" || key === "K" ? '[data-step="-1"]' : '[data-step="1"]';
+    const target = document.querySelector(selector);
+    if (target) { e.preventDefault(); target.click(); }
+  } else if (key === "g") {
     e.preventDefault();
     hint.hidden = false;
     timer = setTimeout(reset, 1800);
@@ -131,10 +135,11 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     if (prompt) prompt.focus(); else openJump();
   } else if (key === "j" || key === "k") {
-    const rows = [...document.querySelectorAll("main a")].filter(a => a.getClientRects().length && !a.closest(".cx-hero"));
+    const rows = [...document.querySelectorAll("main a")].filter(a => a.getClientRects().length && !a.closest(".cx-hero, .cx-step"));
     if (!rows.length) return;
     e.preventDefault();
-    const index = rows.indexOf(document.activeElement);
+    const focused = rows.indexOf(document.activeElement);
+    const index = focused < 0 ? rows.findIndex(row => row.matches('.cx-inspect [aria-current="page"]')) : focused;
     const next = index === -1 ? (key === "j" ? 0 : rows.length - 1) : index + (key === "j" ? 1 : -1);
     rows[Math.max(0, Math.min(rows.length - 1, next))].focus();
   }

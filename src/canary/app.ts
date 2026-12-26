@@ -30,7 +30,7 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
     app.get(path, c => {
       const command = resolve(commands, c.req.query("q") ?? "now");
       if (path === "/api/view") return command ? c.json(views.get(command)!) : c.json({ error: "Unknown command" }, 400);
-      return c.html(canaryPage(views, views.get(command ?? "help")!, !command || c.req.query("mode") === "terminal", !command), command ? 200 : 400);
+      return c.html(canaryPage(views, views.get(command ?? "help")!, !command || c.req.query("mode") === "terminal", !command, c.req.query("from")), command ? 200 : 400);
     });
   }
   return app;

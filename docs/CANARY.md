@@ -33,6 +33,16 @@ pnpm canary:cli packs info prs
 pnpm canary:cli packs tasks show FJ-82 --json
 ```
 
+## Inspect a record
+
+Open a task, session, deployment or pull request. Wide screens keep the related records beside the
+detail. Phones show the detail with a return link. **Previous** and **Next** follow the records in
+the source view, so Today can take you from a task to a pull request. A direct command starts in
+the owning pack. Use the return link or Escape to focus the selected row again.
+
+Mode switches preserve this context through the optional `from` query parameter. It must name a
+catalog view containing the selected record. The CLI and JSON view are independent of this hint.
+
 ## Keyboard navigation
 
 Open the **?** menu for shortcuts or to disable single-key shortcuts in this browser.
@@ -44,11 +54,12 @@ The terminal prompt accepts normal typing. Press Escape to leave it before using
 | Ctrl . | Switch modes on the same record |
 | / | Open search in Workspace or focus the Terminal prompt |
 | j / k, Enter | Focus the next or previous link in the main view, then open it |
+| [ / ] or Shift K / Shift J | Previous or next record outside text fields |
 | g then h / y / x | Now, Today or Packs |
 | g then a / p / d / t | Agents, Pull requests, Deploys or Tasks |
 | ↑ / ↓ in Terminal | Recall recent valid commands in this tab or restore the unfinished line |
 | Tab in Terminal | Complete an unambiguous command prefix |
-| Escape | Dismiss a dialog, cancel a jump or leave the prompt |
+| Escape | Dismiss a dialog, cancel a jump, leave the prompt or return from a record |
 
 ## How the pieces fit
 
