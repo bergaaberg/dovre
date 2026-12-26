@@ -17,6 +17,10 @@ await build({
             if (path.includes("limit") && JSON.parse(body).sections.flatMap(s => s.rows).length !== 1) throw Error(path);
             if (res.status !== 200 || !body.includes(path.startsWith("/api") ? "Check the mobile menu" : "Dovre canary")) throw Error(path);
           }
+          const comp = await app.fetch(new Request("http://localhost/api/complete?q=packs+tasks+list+--l", { headers: { cookie: "dovre_canary=fixture" } }));
+          if (comp.status !== 200 || !(await comp.json()).completions.includes("packs tasks list --limit ")) throw Error("complete");
+          const bad = await app.fetch(new Request("http://localhost/api/view?q=packs+tasks+list+--limit+0", { headers: { cookie: "dovre_canary=fixture" } }));
+          if (bad.status !== 400 || (await bad.json()).code !== "invalid_arg") throw Error("bad limit");
         }
       };
     `,

@@ -36,10 +36,10 @@ if (mode !== "build") {
     });
   } else {
     const input = args.filter(x => x !== "--json").join(" ") || "now";
-    const command = resolve(views.routes, input);
-    const view = command ? viewFor(views, command) : undefined;
+    const resolved = resolve.resolve(views.operations, input);
+    const view = resolved.ok ? viewFor(views, resolved.command) : undefined;
     if (!view) {
-      console.error("Unknown command. Try pnpm canary:cli help");
+      console.error(resolved.ok ? "Unknown command or record. Try pnpm canary:cli help" : resolved.message);
       process.exitCode = 2;
     } else {
       console.log(args.includes("--json") ? JSON.stringify(view) : plain(view));
