@@ -10,7 +10,7 @@ import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { CommandEngine } from "./resolve.ts";
-import { canaryPage } from "./view.ts";
+import { canaryPage, normalizeSkin } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
 
@@ -89,6 +89,7 @@ export function createCanary(resolve: ResolverFn, token: string, initial = catal
           c.req.query("from"),
           desk && c.req.query("rex"),
           errorMessage,
+          normalizeSkin(c.req.query("skin")),
         ),
         view ? 200 : 400,
       );
