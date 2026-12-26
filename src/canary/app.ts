@@ -5,6 +5,7 @@ import type { RexDesk } from "./rex.ts";
 import { getCookie, setCookie } from "hono/cookie";
 import { isLocal, sameSecret } from "../access.ts";
 import { CANARY_STYLE } from "../ui/style.ts";
+import { attachCanaryEvents } from "./live-events.ts";
 import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
@@ -46,6 +47,7 @@ export function createCanary(resolve: ResolverFn, token: string, initial = catal
       return c.redirect("/?" + query, 303);
     });
   }
+  if (desk?.hub) attachCanaryEvents(app, desk.hub);
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   app.get("/api/complete", c => {
@@ -90,6 +92,7 @@ export function createCanary(resolve: ResolverFn, token: string, initial = catal
           desk && c.req.query("rex"),
           errorMessage,
           normalizeSkin(c.req.query("skin")),
+          Boolean(desk?.hub),
         ),
         view ? 200 : 400,
       );

@@ -1,3 +1,4 @@
+import { liveScript } from "./live-client.ts";
 import { terminalScript } from "./terminal.ts";
 
 /** External script. All destinations are server-rendered links from the read-only catalog. */
@@ -80,6 +81,7 @@ function updateModes(page) {
 }
 
 ${terminalScript}
+${liveScript}
 
 // Move the existing inspector into the top layer on phones. Keep a single copy of
 // the record and its navigation, including when rotating or resizing a window.
