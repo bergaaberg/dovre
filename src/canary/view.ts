@@ -1,6 +1,6 @@
 import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
-import { icon, type Child } from "../ui/kit.ts";
+import { ConfirmSubmit, icon, type Child } from "../ui/kit.ts";
 import { inspection, type Row, type View } from "./model.ts";
 import type { Workspace } from "./pack.ts";
 
@@ -13,7 +13,7 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string) {
+export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid = false, from?: string, feedback?: string) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
@@ -89,6 +89,26 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
       ${step(-1, "Previous")}<small>${index + 1} / ${commands.length}</small>${step(1, "Next")}
     </nav>`;
   };
+  const actions = () => {
+    if (!v.rex) return "";
+    const { kind, repo, version, agents } = v.rex;
+    const resume = kind === "resume";
+    const label = resume ? "Resume in Rex" : kind === "review" ? "Review in Rex" : kind === "issue" ? "Work in Rex" : "Start in Rex";
+    const question = resume ? "Switch to this live pane on your Mac?"
+      : "Open an interactive agent in the local checkout of " + repo + "? It runs with your normal permissions, outside the sandbox.";
+    return html`<div class="cx-rex">
+      ${feedback === "opened" ? html`<p role="status">Pane ready. Switch to your Rex session if it didn’t come forward. Reload for updated activity.</p>`
+        : feedback === "unavailable" ? html`<p role="alert">Could not open Rex. Check the session, checkout and latest GitHub revision before retrying.</p>` : ""}
+      <form method="post" action="/rex">
+        <input type="hidden" name="command" value="${kind === "session" ? "packs agents" : v.command}">
+        <input type="hidden" name="version" value="${version}">
+        <input type="hidden" name="mode" value="${terminal ? "terminal" : "workspace"}">
+        ${resume ? "" : html`<label>Agent <select name="agent">
+          ${agents.map(a => html`<option value="${a}">${a === "codex" ? "Codex" : a === "claude" ? "Claude" : "agy"}</option>`)}
+        </select></label>`}
+        ${ConfirmSubmit({ label, question, kind: "agents.rex", primary: true })}
+      </form></div>`;
+  };
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
@@ -97,6 +117,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
+        ${actions()}
         <a class="cx-open-term" href="${href(v.command, true, inspect.source.command)}">${icon("agents")} Open in Terminal</a>
       </article>
     </div>`;
@@ -140,6 +161,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
           <div class="cx-echo"><span>❯</span> dovre ${v.command}</div>
           ${controls()}
           <h1>${v.title}</h1><p>${v.summary}</p>
+          ${actions()}
           ${terminalRows()}
         </article>
       </div>
@@ -167,7 +189,7 @@ export function canaryPage(views: Workspace, v: View, terminal: boolean, invalid
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>`}${layout()}</main></div>`}
+      </div>`}${inspect ? "" : actions()}${layout()}</main></div>`}
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,

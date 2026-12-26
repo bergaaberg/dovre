@@ -98,7 +98,57 @@ test("Rex activity uses the live process and its native report, then rechecks th
   assert.deepEqual(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), { pane });
   assert.equal(focused, pane);
   assert.equal(selected, `session_id=${session}`);
+  harness = "claude";
+  owner = 10;
+  assert.deepEqual(await bridge.activity(), []); // Existing bridge excludes Claude transcript sessions.
+  assert.equal((await bridge.sessions())[0]?.harness, "claude");
+  assert.equal((await bridge.sessions())[0]?.status, "waiting");
   live = false;
   assert.deepEqual(await bridge.activity(), []);
   assert.equal(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), null);
+});
+
+test("canary launches normal interactive programs and reuses only a live matching pane", async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "dovre-interactive-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, "repo");
+  await mkdir(join(cwd, ".git"), { recursive: true });
+  const origin = "https://github.com/owner/repo.git";
+  await writeFile(join(cwd, ".git/config"), '[remote "origin"]\n url = ' + origin + '\n');
+  const repo = "owner/repo";
+  const pane = "block:12345678-1234-1234-1234-123456789abc";
+  const session = "session:12345678-1234-1234-1234-123456789abc";
+  const block = { block_id: pane, label: "", creator_name: "com.superlogical.terminal", placement: "placed" };
+  let active = true;
+  const launches: string[][] = [];
+  const bridge = rexBridge({ codeDir: dir, owners: "owner", session, client: "desktop", run: async (bin, args) => {
+    if (args[5] === "--client=desktop") throw new Error("Remote Control disabled");
+    if (bin === "git") return args[0] === "config" ? origin : "worktree " + cwd + "\0branch refs/heads/test\0\0";
+    if (args[5] === "ls") return JSON.stringify({ sessions: [{ session_id: session }] });
+    if (args[6] === "ls") return JSON.stringify({ blocks: [block] });
+    if (args[6] === "inspect") return JSON.stringify({ block, session_id: session });
+    if (args.at(-1) === "process") return JSON.stringify({ foreground: { name: "claude", cwd, pid: 17 }, last_exit: active ? null : {} });
+    if (args[5] === "run") {
+      assert.equal(args[args.indexOf("-c") + 1], cwd);
+      assert.ok(args.includes("--shell=none"));
+      block.label = args[args.indexOf("--label") + 1];
+      launches.push(args.slice(args.indexOf("--") + 1));
+      return JSON.stringify({ block_ids: [pane] });
+    }
+    return "{}";
+  }});
+  const start = { kind: "session", agent: "claude" } as const;
+  await bridge.interactive(repo, cwd, start);
+  await bridge.interactive(repo, cwd, start);
+  assert.deepEqual(launches, [["claude"]]);
+  active = false;
+  await assert.rejects(bridge.interactive(repo, cwd, start), /Session changed/);
+  await assert.rejects(bridge.interactive(repo, dir, start), /Checkout unavailable/);
+  await bridge.interactive(repo, cwd, { kind: "issue", number: 3, agent: "agy" });
+  assert.deepEqual(launches[1].slice(0, 2), ["agy", "--prompt-interactive"]);
+  assert.match(launches[1][2], /owner\/repo\/issues\/3/);
+  const head = "a".repeat(40);
+  await bridge.interactive(repo, cwd, { kind: "review", number: 4, head, agent: "codex" });
+  assert.equal(launches[2][0], "codex");
+  assert.ok(launches[2][1].includes("owner/repo/pull/4 at head " + head));
 });

@@ -14,10 +14,11 @@ const harnessOf = (p: Proc) => {
   const names = [p.name, p.path, p.argv0].flatMap((name) => typeof name === "string" ? [basename(name)] : []);
   if (names.some((name) => /^codex(?:-aarch64-apple-darwin|-x86_64-apple-darwin)?$/.test(name))) return "codex" as const;
   if (names.some((name) => /^(?:agy|antigravity)(?:-cli|-binary)?$/.test(name))) return "agy" as const;
+  if (names.includes("claude")) return "claude" as const;
   return undefined;
 };
 
-export function rexActivity(root: string, owners: string, rex: Rex, origin: Git) {
+export function rexActivity(root: string, owners: string, rex: Rex, origin: Git, includeClaude = false) {
   const read = async <T>(...args: string[]) => JSON.parse(await rex(root, ...args)) as T;
   const pane = async (id: string, label?: string): Promise<Session | undefined> => {
     if (!REX_PANE.test(id)) return undefined;
@@ -29,19 +30,22 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git)
     const agent = [process.foreground, ...(process.ancestors ?? [])].find((p) => harnessOf(p));
     if (!agent?.pid) return undefined;
     const harness = harnessOf(agent)!;
-    const cwd = await realpath(agent.cwd ?? process.foreground.cwd ?? "").catch(() => undefined);
+    if (harness === "claude" && !includeClaude) return;
+    const dir = agent.cwd ?? process.foreground.cwd;
+    if (!dir) return;
+    const cwd = await realpath(dir).catch(() => undefined);
     if (!cwd) return undefined;
     const rel = relative(root, cwd);
     if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) return undefined;
     const remote = await origin(cwd);
     const repo = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i.exec(remote.trim())?.[1]?.replace(/\.git$/i, "").toLowerCase();
     if (!repo || !owns(owners, repo.split("/")[0]!)) return undefined;
-    const app = harness === "agy" ? /^(?:agy|antigravity|antigravity-cli)$/i : /^codex$/i;
+    const app = harness === "agy" ? /^(?:agy|antigravity|antigravity-cli)$/i : harness === "claude" ? /^(?:claude|claude-code)$/i : /^codex$/i;
     const signal = status?.records?.find((r) => !r.id && app.test(r.effective_app ?? r.app ?? "") &&
       (!r.owner || (r.owner.pid === agent.pid && (r.owner.name === agent.name || harnessOf(r.owner) === harness))));
     const activity = signal?.state === "working" ? "busy" : signal?.state === "blocked" ? "waiting"
       : ["idle", "done", "error"].includes(signal?.state ?? "") ? "idle" : "unknown";
-    const title = signal?.title || (label && label !== "shell" ? label : harness === "codex" ? "Codex session" : "Antigravity session");
+    const title = signal?.title || (label && label !== "shell" ? label : harness === "codex" ? "Codex session" : harness === "claude" ? "Claude session" : "Antigravity session");
     const at = Date.parse(signal?.updated_at ?? "");
     return {
       sessionId: id.slice("block:".length).toLowerCase(), rexPane: id, kind: "rex", live: true, harness,
@@ -58,9 +62,11 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git)
     return live ? { live, session: info.session_id! } : undefined;
   };
 
-  const list = async () => {
+  const list = async (session?: string) => {
     const { sessions } = await read<{ sessions?: { session_id: string }[] }>("ls", "--json");
-    const lists = await Promise.all((sessions ?? []).slice(0, 12).map(({ session_id }) =>
+    const selected = session ? (sessions ?? []).filter(s => s.session_id === session) : sessions ?? [];
+    if (session && !selected.length) throw new Error("Rex session unavailable");
+    const lists = await Promise.all(selected.slice(0, 12).map(({ session_id }) =>
       read<{ blocks?: Block[] }>("block", "ls", "-s", session_id, "--json").then((r) => r.blocks ?? []).catch(() => [])));
     const blocks = lists.flat().filter((b) => b.creator_name === "com.superlogical.terminal" && b.placement === "placed").slice(0, 48);
     const active: Session[] = [];

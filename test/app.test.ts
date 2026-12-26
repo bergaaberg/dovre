@@ -576,3 +576,19 @@ test("canary escapes hostile fixture values in every layout and terminal output"
     assert.doesNotMatch(out, /<script>|href="javascript:| style="/i);
   }
 });
+
+test("interactive canary controls escape untrusted session titles and action metadata", async () => {
+  const { catalog } = await import("../src/canary/model.ts");
+  const { canaryPage } = await import("../src/canary/view.ts");
+  const views = catalog();
+  const hostile = H + "<script>alert(1)</script>javascript:alert(1)";
+  const v = views.get("packs tasks show FJ-82")!;
+  v.title = hostile;
+  v.rex = { kind: "review", repo: hostile, version: hostile, agents: ["claude"] };
+  for (const terminal of [false, true]) {
+    const out = String(await canaryPage(views, v, terminal));
+    assertInert("interactive", out);
+    assert.match(out, /&lt;script&gt;alert/);
+    assert.doesNotMatch(out, /<script>|action="javascript:| style="/i);
+  }
+});
