@@ -1,0 +1,252 @@
+/**
+ * Refreshable workspace snapshot provider for local canary data sources (#640).
+ *
+ * Manages independent background refreshes per source (Git metadata, Rex sessions,
+ * optional GitHub data), coalesces overlapping requests, discards superseded or
+ * post-stop results, isolates failures so one broken source never wipes another,
+ * and publishes change notifications through core's Hub (`src/live.ts`).
+ */
+import { createHash } from "node:crypto";
+import { createHub, type Hub } from "../live.ts";
+
+export type SourceState = "idle" | "ok" | "empty" | "stale" | "offline" | "error";
+
+/** 2C hybrid multi-repo scope: portfolio repos plus one selectable active checkout. */
+export type WorkspaceScope = {
+  repos: string[];
+  activeRepo: string;
+  activeCwd?: string;
+};
+
+export type SourceStatus<T = unknown> = {
+  id: string;
+  label: string;
+  state: SourceState;
+  data: T | null;
+  updatedAt: number | null;
+  lastAttemptAt: number | null;
+  error: string | null;
+  generation: number;
+};
+
+export type SnapshotSource<T = unknown> = {
+  id: string;
+  label: string;
+  enabled?: boolean;
+  intervalMs?: number;
+  staleMs?: number;
+  load: () => Promise<T>;
+  isEmpty?: (data: T) => boolean;
+};
+
+export type SnapshotStore<TView> = {
+  scope: WorkspaceScope;
+  hub: Hub;
+  current(): TView;
+  statuses(): Record<string, SourceStatus>;
+  seed<T>(id: string, data: T): void;
+  refresh(id?: string): Promise<void>;
+  start(): void;
+  stop(): void;
+};
+
+type InternalSource = {
+  spec: SnapshotSource<unknown>;
+  data: unknown | null;
+  hasData: boolean;
+  updatedAt: number | null;
+  lastAttemptAt: number | null;
+  error: string | null;
+  generation: number;
+  inFlight: Promise<void> | null;
+  queued: boolean;
+  timer: ReturnType<typeof setInterval> | null;
+};
+
+const DEFAULT_STALE_MS = 120_000;
+
+function messageOf(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return String(err || "Source unavailable");
+}
+
+function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
+  const hash = createHash("sha1");
+  const statusSummary = Object.values(statuses).map((s) => ({
+    id: s.id,
+    state: s.state,
+    error: s.error,
+  }));
+  hash.update(JSON.stringify({ statuses: statusSummary, view }));
+  return hash.digest("base64url");
+}
+
+export function createSnapshotStore<TView>(opts: {
+  scope: WorkspaceScope;
+  sources: readonly SnapshotSource<unknown>[];
+  build: (statuses: Record<string, SourceStatus>, scope: WorkspaceScope) => TView;
+  signature?: (view: TView, statuses: Record<string, SourceStatus>) => string;
+  hub?: Hub;
+  now?: () => number;
+  defaultStaleMs?: number;
+}): SnapshotStore<TView> {
+  const now = opts.now ?? Date.now;
+  const hub = opts.hub ?? createHub(now);
+  const scope: WorkspaceScope = {
+    repos: [...opts.scope.repos],
+    activeRepo: opts.scope.activeRepo,
+    ...(opts.scope.activeCwd !== undefined ? { activeCwd: opts.scope.activeCwd } : {}),
+  };
+  const defaultStaleMs = opts.defaultStaleMs ?? DEFAULT_STALE_MS;
+  const sigFn = opts.signature ?? defaultSignature;
+
+  const entries = new Map<string, InternalSource>();
+  for (const spec of opts.sources) {
+    if (entries.has(spec.id)) throw new Error(`Duplicate snapshot source id "${spec.id}"`);
+    entries.set(spec.id, {
+      spec,
+      data: null,
+      hasData: false,
+      updatedAt: null,
+      lastAttemptAt: null,
+      error: null,
+      generation: 0,
+      inFlight: null,
+      queued: false,
+      timer: null,
+    });
+  }
+
+  let stopped = false;
+  let cachedView: TView | undefined;
+  let lastSig = "";
+
+  function evaluateState(entry: InternalSource, at: number): SourceState {
+    if (entry.spec.enabled === false) return "offline";
+    if (!entry.hasData) return entry.error ? "error" : "idle";
+    const staleMs = entry.spec.staleMs ?? defaultStaleMs;
+    if (entry.error) return "stale";
+    if (entry.updatedAt !== null && staleMs > 0 && at - entry.updatedAt > staleMs) return "stale";
+    if (entry.spec.isEmpty?.(entry.data)) return "empty";
+    return "ok";
+  }
+
+  function snapshotStatuses(): Record<string, SourceStatus> {
+    const at = now();
+    const out: Record<string, SourceStatus> = {};
+    for (const [id, entry] of entries) {
+      out[id] = {
+        id,
+        label: entry.spec.label,
+        state: evaluateState(entry, at),
+        data: entry.hasData ? entry.data : null,
+        updatedAt: entry.updatedAt,
+        lastAttemptAt: entry.lastAttemptAt,
+        error: entry.error,
+        generation: entry.generation,
+      };
+    }
+    return out;
+  }
+
+  function rebuildAndPublish(changedSource?: string): void {
+    const statuses = snapshotStatuses();
+    const nextView = opts.build(statuses, scope);
+    cachedView = nextView;
+    const nextSig = sigFn(nextView, statuses);
+    if (nextSig !== lastSig) {
+      lastSig = nextSig;
+      if (!stopped) {
+        const topics = changedSource ? ["canary", `canary:${changedSource}`] : ["canary"];
+        hub.publish(topics);
+      }
+    }
+  }
+
+  function runOne(entry: InternalSource): Promise<void> {
+    if (stopped || entry.spec.enabled === false) return Promise.resolve();
+    if (entry.inFlight) {
+      entry.queued = true;
+      return entry.inFlight;
+    }
+    const gen = ++entry.generation;
+    entry.lastAttemptAt = now();
+    const work = (async () => {
+      try {
+        const data = await entry.spec.load();
+        if (stopped || gen !== entry.generation) return;
+        entry.data = data;
+        entry.hasData = true;
+        entry.updatedAt = now();
+        entry.error = null;
+        rebuildAndPublish(entry.spec.id);
+      } catch (err) {
+        if (stopped || gen !== entry.generation) return;
+        entry.error = messageOf(err);
+        rebuildAndPublish(entry.spec.id);
+      } finally {
+        entry.inFlight = null;
+        if (entry.queued && !stopped && entry.spec.enabled !== false) {
+          entry.queued = false;
+          void runOne(entry);
+        }
+      }
+    })();
+    entry.inFlight = work;
+    return work;
+  }
+
+  // Build initial state immediately so `current()` always returns a valid view.
+  rebuildAndPublish();
+
+  return {
+    scope,
+    hub,
+    current(): TView {
+      return cachedView!;
+    },
+    statuses: snapshotStatuses,
+    seed<T>(id: string, data: T): void {
+      const entry = entries.get(id);
+      if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
+      if (stopped || entry.spec.enabled === false) return;
+      entry.generation++;
+      entry.data = data;
+      entry.hasData = true;
+      entry.updatedAt = now();
+      entry.error = null;
+      rebuildAndPublish(id);
+    },
+    async refresh(id?: string): Promise<void> {
+      if (stopped) return;
+      if (id !== undefined) {
+        const entry = entries.get(id);
+        if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
+        await runOne(entry);
+        return;
+      }
+      await Promise.all([...entries.values()].map((e) => runOne(e)));
+    },
+    start(): void {
+      if (stopped) return;
+      for (const entry of entries.values()) {
+        if (entry.timer || entry.spec.enabled === false) continue;
+        const interval = entry.spec.intervalMs ?? 0;
+        if (interval > 0) {
+          entry.timer = setInterval(() => void runOne(entry), interval);
+          entry.timer.unref?.();
+        }
+      }
+    },
+    stop(): void {
+      stopped = true;
+      for (const entry of entries.values()) {
+        if (entry.timer) {
+          clearInterval(entry.timer);
+          entry.timer = null;
+        }
+        entry.queued = false;
+      }
+    },
+  };
+}
