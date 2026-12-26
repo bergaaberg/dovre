@@ -551,3 +551,21 @@ test("Watch: the runs going now side by side, hostile prompts and what they said
   assert.doesNotMatch(out, /finished/);
   assert.match(await (await get("/agents")).text(), /href="\/agents\/watch"/, "Agents links to it while runs go");
 });
+
+test("canary escapes hostile fixture values in every layout and terminal output", async () => {
+  const { catalog } = await import("../src/canary/model.ts");
+  const { canaryPage } = await import("../src/canary/view.ts");
+  const hostile = H + "<script>alert(1)</script>javascript:alert(1)";
+  const views = catalog();
+  for (const v of views.values()) {
+    v.title = hostile;
+    v.summary = hostile;
+    for (const group of v.sections) for (const r of group.rows) r.title = hostile;
+  }
+  for (const v of views.values()) for (const terminal of [false, true]) {
+    const out = String(await canaryPage(views, v, terminal));
+    assertInert(v.command, out);
+    assert.match(out, /&lt;script&gt;alert/);
+    assert.doesNotMatch(out, /<script>|href="javascript:| style="/i);
+  }
+});

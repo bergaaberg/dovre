@@ -6,7 +6,7 @@
  */
 import { html } from "hono/html";
 import type { IconName } from "./ui/icons.ts";
-import { SPRITE } from "./ui/icons.ts";
+import { SPRITE, SYMBOLS } from "./ui/icons.ts";
 import type { Html } from "./ui/kit.ts";
 import { STYLE_PATH } from "./ui/style.ts";
 import { SKY } from "./ui/themes.ts";
@@ -222,8 +222,13 @@ function tabBar(nav: NavItem[], here: NavItem | undefined): Html | "" {
   return html`<nav class="tabbar" aria-label="Tabs"><div data-live id="tabs">${tabs.map(tab)}</div><button type="button" id="tab-more" class="${inMore ? "on" : ""}" aria-controls="side-sheet" aria-expanded="false"><span class="tab-ico">${icon("menu")}</span><span class="tab-lbl">More</span></button></nav>`;
 }
 
-export function shell(opts: { title: string; frame: Frame; current?: string; body: Html | string; head?: Html | string; read?: boolean }): Html {
+export function shell(opts: { title: string; frame: Frame; current?: string; body: Html | string; head?: Html | string; read?: boolean; canary?: boolean }): Html {
   const { title, frame, current = "/", body, head = "" } = opts;
+  // The isolated canary owns its navigation and has no live hub, service worker or production scripts.
+  if (opts.canary) return html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title><link rel="stylesheet" href="/canary.css">${head}</head>
+<body><svg aria-hidden="true">${SYMBOLS}</svg>${body}</body></html>`;
   // The current page: the longest href it's within (so /prs/agent is Pull requests, /issues/new New work).
   const here = frame.nav.filter((p) => within(p.href, current)).sort((a, b) => b.href.length - a.href.length)[0];
   // A tab in the phone's bar is left out of the More sheet (the bar already holds it).

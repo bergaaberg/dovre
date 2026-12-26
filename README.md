@@ -25,6 +25,8 @@ For GitHub, run `gh auth login` or sign in during setup. For an apps-only cockpi
 
 On Windows, `pwsh scripts/install.ps1` (needs Go) also installs the `dovre` launcher, a Ctrl+Alt+D hotkey and start at login.
 
+For the opt-in [workspace and terminal canary](docs/CANARY.md), run `pnpm canary` with the Rust Wasm target installed. It uses demo data on a separate port.
+
 ## Run it hosted
 
 On Cloudflare Workers, D1 and Durable Objects, behind Cloudflare Access. Your laptop dials out to it (`pnpm bridge`) to run agents, with no open ports:

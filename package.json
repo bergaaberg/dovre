@@ -34,6 +34,11 @@
   "scripts": {
     "start": "node src/index.ts",
     "dev": "node --watch src/index.ts",
+    "canary:build": "node scripts/canary.ts build",
+    "canary": "pnpm canary:build && node scripts/canary.ts serve",
+    "canary:test": "pnpm canary:build && node scripts/canary-test.ts",
+    "canary:worker-test": "pnpm canary:build && node scripts/canary-worker.ts",
+    "canary:cli": "node scripts/canary.ts cli",
     "bridge": "node src/bridge/main.ts",
     "build:bridge": "esbuild src/bridge/main.ts src/spawn-worker.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist/bridge --entry-names=[name] --out-extension:.js=.mjs --log-level=warning \"--banner:js=import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\"",
     "packs": "node src/packs/new.ts",

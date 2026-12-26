@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { STYLE } from "../src/ui/style.ts";
+import { CANARY_STYLE, STYLE } from "../src/ui/style.ts";
 
 
 /** Classes that carry meaning without a style of their own (a hook for a parent rule, or for script). */
@@ -18,7 +18,7 @@ const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "test" ? [] : files(join(dir, e.name))) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));
 
 test("every class a view uses is in a stylesheet", () => {
-  const css = STYLE;
+  const css = STYLE + CANARY_STYLE;
   const missing = new Map<string, string>();
   for (const file of files("src")) {
     const source = readFileSync(file, "utf8");
@@ -43,7 +43,7 @@ test("every tone has its colours", () => {
 
 test("the stylesheet parses: braces balance and no rule is cut in half", () => {
   let depth = 0;
-  for (const ch of STYLE.replace(/\/\*[\s\S]*?\*\//g, "")) {
+  for (const ch of (STYLE + CANARY_STYLE).replace(/\/\*[\s\S]*?\*\//g, "")) {
     if (ch === "{") depth++;
     if (ch === "}") depth--;
     assert.ok(depth >= 0, "a } closes nothing");

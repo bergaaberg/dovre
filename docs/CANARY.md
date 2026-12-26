@@ -1,0 +1,63 @@
+# Workspace canary
+
+This experiment runs alongside Dovre. It uses Northwind demo fixtures and a small fictional task board.
+It reads no instance settings, pack code, credentials, local sessions or databases. There are no writes.
+The data stays fixed while the server is running.
+
+## Try it
+
+With the usual Node and pnpm dependencies installed, use Rust stable via rustup.
+
+```sh
+rustup target add --toolchain stable wasm32-unknown-unknown
+pnpm canary
+```
+
+Open the private login link printed in the terminal. The server listens on 127.0.0.1 port 4849
+and uses its own session cookie. Stop it with Ctrl+C. Restart after editing source files.
+
+1. In **Now**, inspect the highest priority requests. **Today** shows the task plan and recent activity.
+2. In **Packs**, choose Tasks, open the board and select a task.
+3. Switch to **Terminal**. Run `dovre packs tasks show FJ-81`, then switch back to **Workspace**.
+   The URL carries the selected command and mode, so browser history and reload work too.
+4. Run `dovre help` for the catalog. This is a command interface for read operations only.
+   Queries are visible in browser history. Never enter secrets.
+
+The checkout CLI runs offline against the same fixtures. It accepts an optional `dovre` prefix.
+The installed Go launcher and the existing pack management CLI are unchanged.
+
+```sh
+pnpm canary:cli now
+pnpm canary:cli packs
+pnpm canary:cli packs info prs
+pnpm canary:cli packs tasks show FJ-82 --json
+```
+
+## How the pieces fit
+
+- `src/canary/model.ts` builds a catalog of serializable views from fixture adapters. A row can
+  point to another operation. Adapters supply stable IDs, summaries and grouped entries. The
+  renderer supplies the directory, split overview, list, board and detail layouts.
+- `resolve.rs` matches a command against that catalog. Rust sees the command names only.
+  The host rejects multiline input and caps the command at 256 characters. The experimental
+  Wasm interface has an 8 KiB buffer for the command and catalog together.
+- The CLI, local Hono server and Worker test use the same precompiled module.
+  `GET /api/view?q=packs+tasks` with the canary cookie returns the same view as the CLI's JSON.
+  Both browser modes are server-rendered. No browser Wasm, shell execution or model calls are needed.
+- These adapters are private to the canary. They do not change PACK_API. Connecting live packs
+  would require per-viewer discovery, stable command schemas, freshness and authorization checks.
+  The demo catalog must never be shared between real users.
+
+## Verify
+
+```sh
+pnpm check
+pnpm canary:test
+pnpm canary:worker-test
+```
+
+The normal gate needs no Rust installation. The second command builds both Rust targets and checks
+command parity. The third needs a recent `workerd` on PATH or an absolute executable path in
+`WORKERD`. It bundles a local test Worker with esbuild and exercises the precompiled module inside
+workerd without listening on a socket or publishing anything. Generated files live in dist/canary.
+Run `pnpm canary:build` after editing Rust if using the CLI on its own.

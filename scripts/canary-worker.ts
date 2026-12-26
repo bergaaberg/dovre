@@ -1,0 +1,33 @@
+/** Generate a local workerd test module with a precompiled Wasm import. No listening socket. */
+import { build } from "esbuild";
+import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+
+await build({
+  stdin: {
+    contents: `
+      import wasm from "./resolve.wasm";
+      import { canaryWorker } from "./src/canary/worker.ts";
+      const app = canaryWorker(wasm, "fixture");
+      export default {
+        async test() {
+          for (const path of ["/", "/api/view?q=dovre+packs+tasks+show+FJ-82", "/?q=packs&mode=terminal"]) {
+            const res = await app.fetch(new Request("http://localhost" + path, { headers: { cookie: "dovre_canary=fixture" } }));
+            const body = await res.text();
+            if (res.status !== 200 || !body.includes(path.startsWith("/api") ? "Check the mobile menu" : "Dovre canary")) throw Error(path);
+          }
+        }
+      };
+    `,
+    resolveDir: process.cwd(),
+  },
+  external: ["./resolve.wasm", "node:*"],
+  bundle: true, format: "esm", platform: "neutral", conditions: ["worker", "import"],
+  outfile: "dist/canary/test.mjs",
+});
+writeFileSync("dist/canary/test.capnp", `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (services = [(name = "canary", worker = (
+  modules = [(name = "test.mjs", esModule = embed "test.mjs"), (name = "resolve.wasm", wasm = embed "resolve.wasm")],
+  compatibilityDate = "2026-01-01", compatibilityFlags = ["nodejs_compat"]
+))]);`);
+execFileSync(process.env.WORKERD ?? "workerd", ["test", "dist/canary/test.capnp"], { stdio: "inherit" });
