@@ -52,11 +52,10 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 
 /** Every icon as a <symbol>, once per page (the shell puts it first in <body>). */
-export const SPRITE = raw(
-  `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${Object.entries(PATHS)
+export const SYMBOLS = raw(Object.entries(PATHS)
     .map(([name, paths]) => `<symbol id="i-${name}" viewBox="0 0 24 24">${paths}</symbol>`)
-    .join("")}</svg>`,
-);
+    .join(""));
+export const SPRITE = raw(`<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${SYMBOLS}</svg>`);
 
 const NAMES = new Set(Object.keys(PATHS));
 
