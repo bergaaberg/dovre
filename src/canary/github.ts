@@ -17,5 +17,8 @@ export type {
   VerifyPullResult,
 } from "./github/types.ts";
 export { createGitHubProvider, reviewPromptFor, rollupChecks } from "./github/client.ts";
+export { githubContributions } from "./github/contributions.ts";
 export { toCanaryPacks } from "./github/project.ts";
 export { githubFixtures } from "./github/fixtures.ts";
+export { createGitHubWorkspace, reviewStateFor } from "./github/workspace.ts";
+export type { PrepareReviewResult, ReviewedSession, ReviewState } from "./github/workspace.ts";

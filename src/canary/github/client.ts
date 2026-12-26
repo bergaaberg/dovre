@@ -94,6 +94,8 @@ function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks:
   ) {
     return null;
   }
+  const headRepo = typeof raw.head?.repo?.full_name === "string" ? raw.head.repo.full_name.toLowerCase() : "";
+  const isFork = Boolean(headRepo && headRepo !== repo.toLowerCase());
   const requested = Array.isArray(raw.requested_reviewers) ? raw.requested_reviewers : [];
   const reviewRequested = viewerLogin
     ? requested.some((r) => typeof r.login === "string" && r.login.toLowerCase() === viewerLogin.toLowerCase())
@@ -110,6 +112,7 @@ function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks:
     draft: raw.draft === true,
     reviewRequested,
     checks,
+    isFork,
     updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : "",
   };
 }

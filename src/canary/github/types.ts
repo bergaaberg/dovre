@@ -22,6 +22,7 @@ export type GitHubPull = {
   draft: boolean;
   reviewRequested: boolean;
   checks: CheckRollup;
+  isFork?: boolean;
   updatedAt: string;
 };
 
@@ -76,7 +77,7 @@ export type RawPull = {
   draft?: unknown;
   user?: { login?: unknown } | null;
   requested_reviewers?: { login?: unknown }[];
-  head?: { sha?: unknown; ref?: unknown } | null;
+  head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null } | null;
   base?: { ref?: unknown; repo?: { full_name?: unknown } | null } | null;
 };
 
