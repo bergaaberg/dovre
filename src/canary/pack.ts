@@ -1,5 +1,16 @@
 /** Private read models for trusted canary adapters. No pack markup or command handlers. */
 import type { IconName } from "../ui/icons.ts";
+import {
+  type ActionDescriptor,
+  type Block,
+  type FieldValue,
+  type LeafBlock,
+  type PackPage,
+  blocksToSections,
+  validateActions,
+  validateBlocks,
+  validateFields,
+} from "./blocks.ts";
 
 export type Row = { title: string; note: string; command?: string; icon?: IconName };
 type Section = { title: string; rows: Row[] };
@@ -10,11 +21,33 @@ export type View = {
   layout: "overview" | "directory" | PackLayout | "detail";
   sections: Section[];
   pack?: string;
+  blocks?: Block[];
+  actions?: ActionDescriptor[];
   rex?: { kind: "session" | "issue" | "review" | "resume"; repo: string; version: string; agents: string[] };
 };
 type PackLayout = "list" | "board" | "timeline";
-export type Entry = { id: string; title: string; note: string; detail: string; detailNote?: string; group: string };
-export type CanaryPack = { id: string; name: string; icon: IconName; about: string; entries: Entry[]; layout?: PackLayout; shortcut?: string; summary?: string };
+export type Entry = {
+  id: string;
+  title: string;
+  note: string;
+  detail: string;
+  detailNote?: string;
+  group: string;
+  properties?: FieldValue[];
+  blocks?: LeafBlock[];
+  actions?: ActionDescriptor[];
+};
+export type CanaryPack = {
+  id: string;
+  name: string;
+  icon: IconName;
+  about: string;
+  entries: Entry[];
+  layout?: PackLayout;
+  shortcut?: string;
+  summary?: string;
+  page?: PackPage;
+};
 
 export function workspace(label: string, packs: CanaryPack[],
   home: (views: ReadonlyMap<string, View>) => View[]) {
@@ -28,6 +61,7 @@ export function workspace(label: string, packs: CanaryPack[],
     if (v.layout !== "detail") views.routes.push(v.command);
   };
   const directory: Row[] = [];
+  const pendingValidation: { view: View; page?: PackPage; entry?: Entry }[] = [];
   for (const p of packs) {
     const command = "packs " + p.id;
     if ((command + " list --limit 100").length > 250 || !/^[a-z][a-z0-9-]*$/.test(p.id) || p.id === "info") throw new Error("Invalid pack id");
@@ -44,14 +78,20 @@ export function workspace(label: string, packs: CanaryPack[],
       const group = groups.get(e.group) ?? [];
       group.push(row);
       groups.set(e.group, group);
-      add({ command: show, title: e.title, summary: e.note, layout: "detail", pack: p.id,
-        sections: [{ title: e.group, rows: [{ title: e.detail, note: e.detailNote ?? e.id }, { title: "Back to " + p.name, note: "", command, icon: p.icon }] }] });
+      const detailView: View = { command: show, title: e.title, summary: e.note, layout: "detail", pack: p.id,
+        sections: [{ title: e.group, rows: [{ title: e.detail, note: e.detailNote ?? e.id }, { title: "Back to " + p.name, note: "", command, icon: p.icon }] }] };
+      if (e.properties || e.blocks || e.actions) pendingValidation.push({ view: detailView, entry: e });
+      add(detailView);
       return row;
     });
+    const sections = groups.size > 0
+      ? [...groups].map(([title, rows]) => ({ title, rows }))
+      : p.page ? blocksToSections(p.page.blocks) : [];
     const summary = p.summary || [...groups].map(([label, items]) => items.length + " " + label.toLowerCase()).join(" · ") || "No activity";
     directory.push({ title: p.name, note: summary, command: "packs info " + p.id, icon: p.icon });
-    add({ command, title: p.name, summary, layout: p.layout ?? "list", pack: p.id,
-      sections: [...groups].map(([title, rows]) => ({ title, rows })) });
+    const packView: View = { command, title: p.name, summary, layout: p.layout ?? "list", pack: p.id, sections };
+    if (p.page) pendingValidation.push({ view: packView, page: p.page });
+    add(packView);
     add({ command: "packs info " + p.id, title: p.name, summary: p.about, layout: "directory", pack: p.id,
       sections: [{ title: "Current work", rows: rows.slice(0, 3) }] });
   }
@@ -59,6 +99,24 @@ export function workspace(label: string, packs: CanaryPack[],
     sections: [{ title: "Available", rows: directory }] });
   for (const view of home(views)) add(view);
   if (!views.has("now") || !views.has("today")) throw new Error("Missing workspace pages");
+  const refCheck = { isValidCommand: (cmd: string) => !!viewFor(views, cmd) };
+  for (const item of pendingValidation) {
+    if (item.page) {
+      item.view.blocks = validateBlocks(item.page.blocks, refCheck, `pack(${item.view.pack}).page.blocks`);
+      if (item.page.actions) item.view.actions = validateActions(item.page.actions, `pack(${item.view.pack}).page.actions`);
+    }
+    if (item.entry) {
+      const blocks: Block[] = [];
+      if (item.entry.properties) {
+        blocks.push({ kind: "properties", title: item.entry.group, fields: validateFields(item.entry.properties, refCheck, `entry(${item.entry.id}).properties`) });
+      }
+      if (item.entry.blocks) {
+        blocks.push(...validateBlocks(item.entry.blocks, refCheck, `entry(${item.entry.id}).blocks`));
+      }
+      if (blocks.length > 0) item.view.blocks = blocks;
+      if (item.entry.actions) item.view.actions = validateActions(item.entry.actions, `entry(${item.entry.id}).actions`);
+    }
+  }
   add({ command: "help", title: "Commands", summary: "The dovre prefix is optional.", layout: "list",
     sections: [
       { title: "Pack commands", rows: packs.map(p => ({

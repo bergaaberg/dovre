@@ -1,0 +1,82 @@
+# Dovre 2.0 Canary Pack SDK (`src/canary/blocks.ts`)
+
+This private contract lets canary pack authors compose pages from typed, serializable blocks, record properties, and 1C confirmed actions without authoring HTML, scripts, or inline styles. It does **not** change the public `PACK_API`.
+
+## Minimal pack
+
+Existing `Entry[]` packs keep working unchanged:
+
+```ts
+import { workspace, type CanaryPack } from "./pack.ts";
+
+const notes: CanaryPack = {
+  id: "notes",
+  name: "Notes",
+  icon: "pen",
+  about: "Quick team notes.",
+  shortcut: "n",
+  entries: [
+    { id: "N-1", title: "Kickoff", note: "Today", group: "Recent", detail: "Scope agreed." },
+  ],
+};
+```
+
+## Composable page and record fields
+
+Attach optional `page` to a `CanaryPack`, and optional `properties`, `blocks`, or `actions` to an `Entry`:
+
+- **`metrics`**: KPI strip (`{ label, value, note?, tone?, command? }[]`).
+- **`bar`**: horizontal distribution bar (`{ label, value, tone?, command? }[]`, non-negative finite numbers).
+- **`table`**: structured rows with typed columns (`align`, `priority: "primary" | "secondary"`), cell tones, and optional compact `summary`.
+- **`properties`**: key/value inspector rows (`{ label, value, tone?, command?, mono? }[]`).
+- **`columns`**: grouped cards (`{ title, items: { id, title, note?, tone?, command?, meta? }[], empty? }[]`).
+- **`section`**: top-level grouping wrapper (`{ title, note?, blocks: LeafBlock[] }`). Nesting `section` inside `section` is rejected.
+
+Two reference fixtures live in `composableFixtures()` in `src/canary/blocks.ts`:
+1. **`reviews`**: metrics + check distribution bar + PR table + record property inspector + Rex/CI actions.
+2. **`board`**: board status metrics + section-wrapped column board + record properties + checklist block + agent/completion actions.
+
+## 1C typed actions (`ActionDescriptor`)
+
+Actions are declarative descriptors, never raw form markup or POST URLs:
+
+```ts
+{
+  id: "review-in-rex",
+  op: "agents.review",
+  label: "Review in Rex",
+  question: "Open a read-only review of northwind/web #415 at a81f3c2d9e04?",
+  writeKind: "agents.rex",
+  version: "a81f3c2d9e04",
+  tone: "accent",
+  fields: [
+    {
+      name: "agent",
+      label: "Agent",
+      kind: "select",
+      defaultValue: "claude",
+      options: [{ value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }],
+    },
+  ],
+}
+```
+
+Reads never execute actions. The host renders a confirmation card using the descriptor and enforces cookie auth, exact origin, write policy, optimistic `version` check, and audit logging.
+
+## Validation & security bounds
+
+`workspace()` validates every `page`, `properties`, `blocks`, and `actions` payload **after** all views are registered:
+
+- Enforces bounds in `BLOCK_LIMITS` (blocks, columns, rows, fields, actions, options, string lengths).
+- Rejects control/bidi characters, HTML tags (`<...>`), inline `style=`, and `javascript:` / `data:` / `vbscript:` schemes.
+- Rejects invalid IDs/keys, duplicate IDs, unknown table cell/tone keys, negative/NaN bar values, nested sections, and select fields without valid options.
+- Verifies every `command` reference resolves through `viewFor(views, cmd)`.
+
+## Reading order & extension points
+
+- **`blocksToText(blocks)`**: canonical reading-order lines for compact screens, Terminal, and CLI.
+- **`blocksToSections(blocks)`**: fallback projection into legacy `Section[]` so existing renderers stay compatible until `#644` lands.
+- **For `#641` (design system)**: style primitives for `.cx-metrics`, `.cx-bar`, `.cx-table`, `.cx-props`, `.cx-columns`, `.cx-section`.
+- **For `#642` (command engine)**: register `ActionDescriptor.op` entries with `mutates: true` in the unified operation schema.
+- **For `#644` (renderers)**: render `view.blocks` and `view.actions` natively in Workspace, mobile sheets, Terminal, and CLI while preserving `view.sections` fallback.
+- **For `#645` (Now/Today projections)**: consume stable record IDs, tones, and command references directly from packs.
