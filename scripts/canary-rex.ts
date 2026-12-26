@@ -25,9 +25,11 @@ export async function localRex(log: string, serve: boolean) {
     fetchFn: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(8000) }),
   }) : undefined;
   const db = openDb(serve ? { path: "dist/canary/rex.sqlite" } : {}).DB;
-  const desk = await rexDesk({ enabled: harnessesOn(process.env.AGENT_HARNESSES), repo, cwd, owners, log, bridge, github, db });
-  if (serve) setInterval(() => void desk.refresh().catch(() => {
-    console.warn("Rex refresh failed. Keeping the previous snapshot.");
-  }), 30_000).unref();
+  const loadGit = async () => execFileSync("git", [
+    "--no-lazy-fetch", "log", "--no-show-signature", "--no-notes", "--no-patch", "-30", "-z",
+    "--format=%H%x00%ct%x00%s", "HEAD",
+  ], { encoding: "utf8", timeout: 5000 });
+  const desk = await rexDesk({ enabled: harnessesOn(process.env.AGENT_HARNESSES), repo, cwd, owners, log, loadGit, bridge, github, db });
+  if (serve) desk.start();
   return desk;
 }
