@@ -101,4 +101,7 @@ export const SHELL_CSS = String.raw`
 .cx-inspect article p + p { border-top: 1px solid var(--cx-edge); margin: 24px 0 10px; padding-top: 24px; color: inherit; font-size: 17px; }
 .cx-inspect article a { margin-top: 24px; padding-left: 0; color: var(--cx-accent); }
 .cx-rows a:target { scroll-margin: 20vh; background: var(--cx-accent-wash); }
+.cx-live-banner:empty { display: none; }
+.cx-live-banner { padding: 8px 24px; background: var(--cx-accent-wash); border-bottom: 1px solid var(--cx-edge); color: var(--cx-ink); font: 500 13px/1.4 var(--cx-sans); }
+.cx-live-banner a { display: inline; padding: 0; min-height: 0; color: var(--cx-accent); text-decoration: underline; }
 `;

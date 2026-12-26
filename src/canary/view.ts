@@ -30,6 +30,7 @@ export function canaryPage(
   feedback?: string,
   errorMessage?: string,
   skin: CanarySkin = "editorial",
+  live = false,
 ) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
@@ -163,7 +164,8 @@ export function canaryPage(
       return html`<a class="cx-line" data-number="${++number}" href="${href(r.command, true, source)}"><b>${number}</b>${label}</a>`;
     })}</section>`);
   };
-  const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}">
+  const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}" data-live="${String(live)}">
+    <div id="cx-live-status" class="cx-live-banner" role="status" aria-live="polite"></div>
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>

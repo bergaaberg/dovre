@@ -1,0 +1,136 @@
+/**
+ * Progressive enhancement for live workspace updates (#647).
+ * Preserves scroll position, keyboard focus, source selection, open dialogs/sheets,
+ * terminal output, draft prompt text, and command history across SSE updates.
+ */
+export const liveScript = String.raw`
+const liveRoot = document.querySelector(".cx");
+const liveBanner = document.querySelector("#cx-live-status");
+if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
+  let es, reconnectTimer, retryMs = 1000, refreshSeq = 0, refreshing = false, queued = false;
+  function setLiveStatus(text) {
+    if (liveBanner) liveBanner.textContent = text;
+  }
+  function updateSearchMenus(page) {
+    const nextResults = page.querySelector("#cx-results");
+    const curResults = document.querySelector("#cx-results");
+    if (nextResults && curResults) {
+      curResults.replaceChildren(...nextResults.childNodes);
+      options.length = 0;
+      options.push(...curResults.querySelectorAll("[role=option]"));
+      if (palette.open) filter();
+    }
+    const nextPackLinks = page.querySelector(".cx-pack-links");
+    const curPackLinks = document.querySelector(".cx-pack-links");
+    if (nextPackLinks && curPackLinks) curPackLinks.replaceChildren(...nextPackLinks.childNodes);
+  }
+  function focusTargetKey(el) {
+    if (!el || el === document.body) return null;
+    if (el.id) return { id: el.id };
+    if (el.tagName === "A" && el.getAttribute("href")) return { href: el.getAttribute("href") };
+    return null;
+  }
+  function restoreFocus(key) {
+    if (!key) return;
+    const target = key.id
+      ? document.getElementById(key.id)
+      : [...document.querySelectorAll("a")].find(a => a.getAttribute("href") === key.href);
+    target?.focus?.({ preventScroll: true });
+  }
+  async function refreshTerminalMeta() {
+    const menu = document.querySelector("#cx-complete");
+    if (!menu) return;
+    try {
+      const compRes = await fetch("/api/complete?q=" + encodeURIComponent(prompt?.value || ""), { redirect: "error" });
+      if (compRes.ok) {
+        const data = await compRes.json();
+        if (Array.isArray(data.completions)) {
+          menu.dataset.completions = JSON.stringify(data.completions.filter(c => typeof c === "string"));
+        }
+      }
+      const pageRes = await fetch(location.href, { redirect: "error" });
+      if (pageRes.ok) {
+        const page = new DOMParser().parseFromString(await pageRes.text(), "text/html");
+        updateSearchMenus(page);
+        updateModes(page);
+      }
+    } catch {}
+  }
+  async function refreshWorkspace() {
+    if (refreshing) { queued = true; return; }
+    refreshing = true;
+    const seq = ++refreshSeq;
+    const scrollY = window.scrollY;
+    const focusKey = focusTargetKey(document.activeElement);
+    const keepSheet = Boolean(sheet?.open);
+    try {
+      const res = await fetch(location.href, { redirect: "error" });
+      if (seq !== refreshSeq) return;
+      if (res.status === 400) {
+        const backHref = document.querySelector("[data-return]")?.getAttribute("href") || "/?q=packs";
+        if (liveBanner) {
+          liveBanner.replaceChildren();
+          const msg = document.createTextNode("This record is no longer available. ");
+          const link = document.createElement("a");
+          link.href = backHref;
+          link.textContent = "Back to list";
+          liveBanner.append(msg, link);
+        }
+        return;
+      }
+      if (!res.ok) {
+        setLiveStatus("Connection stale. Showing last loaded snapshot.");
+        return;
+      }
+      const page = new DOMParser().parseFromString(await res.text(), "text/html");
+      if (seq !== refreshSeq) return;
+      const nextAside = page.querySelector(".cx-frame aside");
+      const curAside = document.querySelector(".cx-frame aside");
+      if (nextAside && curAside) curAside.replaceWith(nextAside);
+      const nextMain = page.querySelector(".cx-frame main");
+      const curMain = document.querySelector(".cx-frame main");
+      if (keepSheet && sheet?.open) {
+        const nextInspect = page.querySelector(".cx-inspect");
+        const curArticle = sheet.querySelector("article");
+        const nextArticle = nextInspect?.querySelector("article");
+        if (curArticle && nextArticle) curArticle.replaceChildren(...nextArticle.childNodes);
+        const curStep = sheet.querySelector(".cx-step");
+        const nextStep = page.querySelector(".cx-step");
+        if (curStep && nextStep) curStep.replaceChildren(...nextStep.childNodes);
+        const curList = document.querySelector(".cx-inspect")?.firstElementChild;
+        if (curList && nextInspect?.firstElementChild) curList.replaceWith(nextInspect.firstElementChild);
+      } else if (nextMain && curMain) {
+        curMain.replaceWith(nextMain);
+      }
+      updateSearchMenus(page);
+      updateModes(page);
+      setLiveStatus("");
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+      if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);
+    } catch {
+      setLiveStatus("Reconnecting to live updates…");
+    } finally {
+      refreshing = false;
+      if (queued) { queued = false; refreshWorkspace(); }
+    }
+  }
+  function connect() {
+    es?.close();
+    es = new EventSource("/api/events");
+    es.addEventListener("open", () => { retryMs = 1000; setLiveStatus(""); });
+    es.addEventListener("update", () => {
+      if (prompt) refreshTerminalMeta();
+      else refreshWorkspace();
+    });
+    es.addEventListener("error", () => {
+      es.close();
+      setLiveStatus("Disconnected from live updates. Reconnecting…");
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(15000, retryMs * 2);
+    });
+  }
+  window.addEventListener("pagehide", () => { clearTimeout(reconnectTimer); es?.close(); });
+  connect();
+}
+`;
