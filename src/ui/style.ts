@@ -1365,4 +1365,38 @@ body > svg:first-child { display: none; }
   .cx-directory article > a:first-child { display: flex; margin-bottom: 12px; }
   .cx .cx-term { font-size: 13px; }
 }
+.cx [hidden] { display: none; }
+.cx :focus-visible { outline: 2px solid var(--sea); outline-offset: -2px; }
+.cx header button, .cx dialog button, .cx kbd {
+  border: 1px solid var(--edge); background: var(--paper); color: inherit; border-radius: 7px;
+  font: 13px var(--sans); min-height: 38px; padding: 6px 10px;
+}
+.cx header button, .cx-tools { display: flex; gap: 10px; align-items: center; }
+.cx header button:hover, .cx dialog button:hover, .cx a[aria-selected="true"] { background: var(--wash); color: var(--sea); }
+.cx kbd { font: 12px ui-monospace, monospace; padding: 3px 6px; border-radius: 5px; min-height: auto; white-space: nowrap; }
+#cx-find { margin-left: auto; }
+#cx-shortcuts { justify-content: center; width: 38px; font-weight: 600; }
+.cx header nav { margin-left: 0; }
+.cx dialog, #cx-prefix { background: var(--paper); color: inherit; border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 14px 48px #0003; }
+.cx dialog { padding: 0; width: min(92vw, 560px); max-height: 85dvh; }
+.cx dialog::backdrop { background: #15282666; }
+.cx dialog > div { padding: 18px; }
+.cx-tools { justify-content: space-between; }
+.cx-tools input { min-width: 0; flex: 1; font: 16px var(--sans); color: inherit; background: none; border: 0; padding: 10px 6px; }
+.cx dialog p { color: inherit; margin: 14px 0; }
+.cx dialog label { display: block; padding-top: 16px; border-top: 1px solid var(--edge); }
+#cx-results { max-height: 52dvh; overflow: auto; margin-top: 12px; }
+#cx-results a { justify-content: space-between; }
+#cx-results a[aria-selected="true"] { box-shadow: inset 3px 0 var(--sea); }
+.cx-jumps { display: flex; flex-wrap: wrap; gap: 12px 18px; font-size: 14px; }
+#cx-prefix { position: fixed; z-index: 1; bottom: 20px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; padding: 16px; }
+@media(max-width: 780px) {
+  #cx-find span, #cx-find kbd { display: none; }
+  .cx header button { min-width: 40px; min-height: 44px; }
+}
+@media(max-width: 400px) {
+  .cx header strong svg { display: none; }
+  .cx header a { padding: 6px; }
+  .cx header { padding: 6px; }
+}
 `;

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { isLocal, sameSecret } from "../access.ts";
 import { CANARY_STYLE } from "../ui/style.ts";
+import { navigation } from "./navigation.ts";
 import { catalog } from "./model.ts";
 import type { resolver } from "./resolve.ts";
 import { canaryPage } from "./view.ts";
@@ -14,7 +15,7 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
-    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     if (!isLocal(c.req.raw) || !["GET","HEAD"].includes(c.req.method)) return c.notFound();
     if (c.req.path === "/login" && sameSecret(c.req.query("tk"), token)) {
       setCookie(c, "dovre_canary", token, { httpOnly: true, sameSite: "Strict", path: "/" });
@@ -23,6 +24,7 @@ export function createCanary(resolve: ReturnType<typeof resolver>, token: string
     if (!sameSecret(getCookie(c, "dovre_canary"), token)) return c.notFound();
     await next();
   });
+  app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   for (const path of ["/", "/api/view"]) {
     app.get(path, c => {

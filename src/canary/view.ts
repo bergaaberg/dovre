@@ -2,6 +2,7 @@ import { html, shell } from "../html.ts";
 import { safeUrl } from "../pages/parts.ts";
 import { icon, type Child } from "../ui/kit.ts";
 import { plain, type Row, type View } from "./model.ts";
+import { jumps } from "./navigation.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
 <circle cx="258" cy="39" r="21" fill="#d99554" opacity=".52"/>
@@ -13,8 +14,36 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 </g></svg>`;
 
 export function canaryPage(views: Map<string, View>, v: View, terminal: boolean, invalid = false) {
+  const href = (q: string, cli = terminal) => safeUrl("/?" + new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" }));
   const link = (command: string, label: Child, active = false, cli = terminal) =>
-    html`<a href="${safeUrl("/?" + new URLSearchParams({ q: command, mode: cli ? "terminal" : "workspace" }))}"${active ? html` aria-current="page"` : ""}>${label}</a>`;
+    html`<a href="${href(command, cli)}"${active ? html` aria-current="page"` : ""}>${label}</a>`;
+  const destinations = [...new Set([...jumps.keys(), ...views.keys()])].map(cmd => views.get(cmd)!);
+  const jumpKeys = [...jumps].map(([cmd, key]) => html`<span><kbd>${key}</kbd> ${views.get(cmd)?.title}</span>`);
+  const dialogs = html`
+    <dialog id="cx-jump" aria-label="Go to a page or command"><div>
+      <div class="cx-tools">${icon("search")}<input type="search" aria-label="Find a page or command" role="combobox"
+        aria-controls="cx-results" aria-expanded="true" placeholder="Find a page or command…" autocomplete="off" autofocus>
+        <button type="button" aria-label="Close search">Esc</button></div>
+      <div id="cx-results" role="listbox" aria-label="Destinations">
+        ${destinations.map(({ title, command }, i) => html`<a role="option" tabindex="-1" id="cx-opt-${i}" data-command="${command}"
+          data-jump="${jumps.get(command) ?? ""}" href="${href(command)}"><span>${title}<small>dovre ${command}</small></span>
+          ${jumps.has(command) ? html`<kbd>g ${jumps.get(command)}</kbd>` : ""}</a>`)}
+      </div>
+      <p role="status" hidden>No matches. Try a pack name or task ID.</p>
+    </div></dialog>
+    <dialog id="cx-keys" aria-labelledby="cx-key-title"><div>
+      <div class="cx-tools"><h2 id="cx-key-title">Keyboard shortcuts</h2><button type="button" aria-label="Close shortcuts">Esc</button></div>
+      <p><kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> Find a page or command</p>
+      <p><kbd>Ctrl .</kbd> Switch workspace and terminal</p>
+      <p><kbd>↑</kbd> <kbd>↓</kbd> Search results or command history</p>
+      <p><kbd>Tab</kbd> Complete a unique command</p>
+      <p><kbd>Esc</kbd> Close a dialog or leave the prompt</p>
+      <label><input type="checkbox" checked> Enable single-key shortcuts outside text fields</label>
+      <p><kbd>j</kbd> <kbd>k</kbd> Next or previous link · <kbd>Enter</kbd> Open</p>
+      <p><kbd>/</kbd> Search or focus prompt · <kbd>?</kbd> Shortcuts</p>
+      <p>Press <kbd>g</kbd> then a letter</p><div class="cx-jumps">${jumpKeys}</div>
+    </div></dialog>
+    <div id="cx-prefix" class="cx-jumps" role="status" hidden><b>Go to</b>${jumpKeys}</div>`;
   const row = (r: Row) => {
     const content = html`${r.icon ? icon(r.icon) : ""}<span>${r.title}<small>${r.note}</small></span>`;
     return r.command ? link(r.command, content, v.command === r.command) : html`<div>${content}</div>`;
@@ -39,11 +68,14 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
   };
   const body = html`<div class="cx" data-terminal="${String(terminal)}">
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · Demo data</small>
+    <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
+    <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
+    ${dialogs}
     ${terminal ? html`<main class="cx-term"><p>❯ dovre ${v.command}</p>
       ${invalid ? html`<p role="alert">Unknown command. Try dovre help.</p>` : ""}
       <pre>${plain(v)}</pre>
-      <form action="/" method="get"><input type="hidden" name="mode" value="terminal">
+      <form action="/" method="get" data-command="${invalid ? "" : v.command}"><input type="hidden" name="mode" value="terminal">
       <label for="cx-command">❯</label><input id="cx-command" name="q" aria-label="Dovre command" placeholder="dovre help" autofocus spellcheck="false" maxlength="256" list="cx-commands" autocomplete="off" required>
       <datalist id="cx-commands">${[...views.keys()].map(cmd => html`<option value="dovre ${cmd}"></option>`)}</datalist>
       <button>Run ↵</button></form>
@@ -56,11 +88,12 @@ export function canaryPage(views: Map<string, View>, v: View, terminal: boolean,
         <small>Workspace</small>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
       </nav></aside>
-      <main><div class="cx-hero"><small>${v.pack ? link("packs info " + v.pack, "Packs / " + v.pack) : "Northwind"}</small>
+      <main><div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link(v.layout === "detail" ? "packs " + v.pack : "packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : "Northwind"}</small>
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + " packs in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
       </div>${layout()}</main></div>`}
   </div>`;
-  return shell({ canary: true, frame: { nav: [], operator: "demo" }, title: v.title + " · Dovre canary", body });
+  return shell({ canary: true, frame: { nav: [], operator: "demo" }, title: v.title + " · Dovre canary", body,
+    head: html`<script type="module" src="/canary.js"></script>` });
 }

@@ -33,6 +33,23 @@ pnpm canary:cli packs info prs
 pnpm canary:cli packs tasks show FJ-82 --json
 ```
 
+## Keyboard navigation
+
+Open the **?** menu for shortcuts or to disable single-key shortcuts in this browser.
+The terminal prompt accepts normal typing. Press Escape to leave it before using single keys.
+
+| Keys | Action |
+| --- | --- |
+| ⌘ K or Ctrl K | Search all pages, records and commands. Use arrows and Enter to open a result in the current mode. |
+| Ctrl . | Switch modes on the same record |
+| / | Open search in Workspace or focus the Terminal prompt |
+| j / k, Enter | Focus the next or previous link in the main view, then open it |
+| g then h / y / x | Now, Today or Packs |
+| g then a / p / d / t | Agents, Pull requests, Deploys or Tasks |
+| ↑ / ↓ in Terminal | Recall recent valid commands in this tab or restore the unfinished line |
+| Tab in Terminal | Complete an unambiguous command prefix |
+| Escape | Dismiss a dialog, cancel a jump or leave the prompt |
+
 ## How the pieces fit
 
 - `src/canary/model.ts` builds a catalog of serializable views from fixture adapters. A row can

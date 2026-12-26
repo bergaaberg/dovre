@@ -40,3 +40,26 @@ test("every operation is reachable in both modes and returns its corresponding J
   assert.match(plain(views.get("packs tasks show FJ-82")!), /Check the mobile menu/);
   assert.equal((await app.request("/api/view?q=unknown", { headers })).status, 400);
 });
+
+test("command search follows sidebar order, preserves mode and only offers catalog destinations", async () => {
+  const commands = [...catalog().keys()].sort();
+  for (const mode of ["workspace", "terminal"]) {
+    const page = await app.request("/?q=today&mode=" + mode, { headers });
+    assert.match(page.headers.get("content-security-policy")!, /script-src 'self';/);
+    const out = await page.text();
+    const links = [...out.matchAll(/role="option"[^>]+data-command="([^"]+)"\s+data-jump="([^"]*)" href="([^"]+)"/g)];
+    assert.deepEqual(links.slice(0, 3).map(m => m[1]), ["now", "today", "packs"]);
+    assert.deepEqual(links.map(m => m[1]).sort(), commands);
+    const keys = links.map(m => m[2]).filter(Boolean);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const [, command, , href] of links) {
+      const url = new URL(href.replaceAll("&amp;", "&"), "http://localhost");
+      assert.equal(url.searchParams.get("q"), command);
+      assert.equal(url.searchParams.get("mode"), mode);
+    }
+  }
+  assert.equal((await app.request("/canary.js")).status, 404);
+  const script = await app.request("/canary.js", { headers });
+  assert.match(script.headers.get("content-type")!, /javascript/);
+  assert.ok((await script.text()).includes("keydown"));
+});
