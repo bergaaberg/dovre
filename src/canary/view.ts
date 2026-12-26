@@ -4,6 +4,8 @@ import { ConfirmSubmit, icon, type Child } from "../ui/kit.ts";
 import { inspection, type Row, type View } from "./model.ts";
 import { completionSeed } from "./operations.ts";
 import type { Workspace } from "./pack.ts";
+import { renderBlocks } from "./render-blocks.ts";
+import { renderTerminalBlocks } from "./render-terminal.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
 <circle cx="258" cy="39" r="21" fill="#d99554" opacity=".52"/>
@@ -133,16 +135,24 @@ export function canaryPage(
       <article aria-labelledby="cx-title">
         <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
-        ${v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
+        ${v.blocks?.length
+          ? renderBlocks(v.blocks, href, inspect.source.command)
+          : v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
         ${actions()}
         <a class="cx-open-term" href="${href(v.command, true, inspect.source.command)}">${icon("agents")} Open in Terminal</a>
       </article>
     </div>`;
     switch (v.layout) {
-      case "overview": return html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
-      case "timeline": return html`<div class="cx-timeline">${groups}</div>`;
-      case "board": return html`<div class="cx-board">${groups}</div>`;
+      case "overview": return v.blocks?.length
+        ? renderBlocks(v.blocks, href, v.command)
+        : html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
+      case "timeline": return v.blocks?.length
+        ? renderBlocks(v.blocks, href, v.command)
+        : html`<div class="cx-timeline">${groups}</div>`;
+      case "board": return v.blocks?.length
+        ? renderBlocks(v.blocks, href, v.command)
+        : html`<div class="cx-board">${groups}</div>`;
       case "directory": {
         const selected = v.pack ? v : views.get(directory[0].command!)!;
         return html`<div class="cx-directory" data-selected="${String(!!v.pack)}">
@@ -151,7 +161,9 @@ export function canaryPage(
           ${link("packs " + selected.pack, "Open " + selected.title + " →")}
           <h3>Current work</h3><div class="cx-rows">${selected.sections[0].rows.map(r => row(r, selected.command))}</div></article></div>`;
       }
-      default: return html`<div class="cx-list">${groups}</div>`;
+      default: return v.blocks?.length
+        ? renderBlocks(v.blocks, href, v.command)
+        : html`<div class="cx-list">${groups}</div>`;
     }
   };
   const terminalRows = () => {
@@ -180,7 +192,7 @@ export function canaryPage(
           ${controls()}
           <h1>${v.title}</h1><p>${v.summary}</p>
           ${actions()}
-          ${terminalRows()}
+          ${v.blocks?.length ? renderTerminalBlocks(v.blocks, href, v.command) : terminalRows()}
         </article>
       </div>
       <div class="cx-prompt">

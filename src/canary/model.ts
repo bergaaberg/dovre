@@ -2,6 +2,7 @@
 import { demoSessions, demoSnapshot } from "../demo/fixtures.ts";
 import { feedOf } from "../home/feed.ts";
 import { needsOf } from "../home/needs.ts";
+import { blocksToText } from "./blocks.ts";
 import { viewFor, workspace, type CanaryPack, type Entry, type View } from "./pack.ts";
 export type { Row, View } from "./pack.ts";
 
@@ -72,6 +73,7 @@ export function catalog(now = Date.now(), snapshot = demoSnapshot(now)) {
 }
 
 export function plain(v: View) {
+  if (v.blocks?.length) return [v.title, v.summary, "", ...blocksToText(v.blocks)].join("\n");
   return [v.title, v.summary, ...v.sections.flatMap(s => ["", s.title.toUpperCase(),
     ...s.rows.map(r => "  " + r.title + (r.note ? " · " + r.note : "") + (r.command ? "\n    → " + r.command : ""))])].join("\n");
 }
