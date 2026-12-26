@@ -98,9 +98,7 @@ if (prompt) {
       target.searchParams.set("q", cmd);
       if (!restore) history.pushState(null, "", target);
       document.title = page.title;
-      const modes = 'nav[aria-label="Mode"] a';
-      const links = page.querySelectorAll(modes);
-      document.querySelectorAll(modes).forEach((a,i) => a.href = links[i].getAttribute("href"));
+      updateModes(page);
       log.querySelector(".cx-step")?.remove();
       log.append(output);
       while (log.children.length > 30) log.firstElementChild.remove();

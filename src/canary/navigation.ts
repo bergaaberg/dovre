@@ -16,6 +16,9 @@ const prompt = document.querySelector("#cx-command");
 const switchMode = document.querySelector('nav[aria-label="Mode"] a:not([aria-current])');
 const single = help.querySelector("input");
 const hint = document.querySelector("#cx-prefix");
+const mobile = matchMedia("(max-width: 760px)");
+const sheet = document.querySelector("#cx-sheet");
+const packLinks = palette.querySelector(".cx-pack-links");
 let matches = [], selected, timer;
 
 function select(row) {
@@ -27,6 +30,15 @@ function select(row) {
   row.scrollIntoView({block:"nearest"});
 }
 function filter() {
+  const browse = palette.hasAttribute("data-browse") && !query.value.trim();
+  packLinks.hidden = !browse;
+  document.querySelector("#cx-results").hidden = browse;
+  if (browse) {
+    matches = [];
+    select(null);
+    palette.querySelector("[role=status]").hidden = true;
+    return;
+  }
   const terms = query.value.toLowerCase().trim().split(/\s+/);
   matches = options.filter(row => {
     const text = row.textContent.toLowerCase();
@@ -36,12 +48,16 @@ function filter() {
   palette.querySelector("[role=status]").hidden = matches.length !== 0;
   select(matches[0]);
 }
-function openJump() {
+function openJump(browse = false) {
+  palette.toggleAttribute("data-browse", browse);
   query.value = "";
+  query.autofocus = !browse;
+  palette.querySelector("button").autofocus = browse;
   palette.showModal();
   filter();
-  query.focus();
+  if (!browse) query.focus();
 }
+document.querySelector("#cx-switch").onclick = () => openJump(true);
 query.addEventListener("input", filter);
 query.addEventListener("keydown", e => {
   if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
@@ -56,14 +72,99 @@ for (const box of [help, palette]) {
   box.querySelector("button").onclick = () => box.close();
   box.addEventListener("click", e => { if (e.target === box) box.close(); });
 }
-document.querySelector("#cx-find").onclick = openJump;
+document.querySelector("#cx-find").onclick = () => openJump();
 document.querySelector("#cx-shortcuts").onclick = () => help.showModal();
 try { single.checked = localStorage.getItem("dovre.canary.keys") !== "off"; } catch {}
 single.onchange = () => {
   try { localStorage.setItem("dovre.canary.keys", single.checked ? "on" : "off"); } catch {}
 };
 
+function updateModes(page) {
+  const selector = 'nav[aria-label="Mode"] a, [data-mode]';
+  const links = page.querySelectorAll(selector);
+  document.querySelectorAll(selector).forEach((a,i) => a.href = links[i].getAttribute("href"));
+}
+
 ${terminalScript}
+
+// Move the existing inspector into the top layer on phones. Keep a single copy of
+// the record and its navigation, including when rotating or resizing a window.
+if (sheet) {
+  const inspector = document.querySelector(".cx-inspect");
+  const article = inspector.querySelector("article");
+  const controls = document.querySelector(".cx-step");
+  let pending;
+  function close() {
+    pending?.abort();
+    location.replace(controls.querySelector("[data-return]").href);
+  }
+  async function advance(step) {
+    if (pending) return;
+    const url = step.href;
+    pending = new AbortController();
+    sheet.setAttribute("aria-busy", "true");
+    try {
+      const res = await fetch(url, {redirect:"error", signal:pending.signal});
+      if (!res.ok) throw Error("Record unavailable");
+      const page = new DOMParser().parseFromString(await res.text(), "text/html");
+      if (pending.signal.aborted) return;
+      // Keep the dialog open and reuse the server's order, return target and mode links.
+      const next = page.querySelector(".cx-inspect");
+      article.replaceChildren(...next.querySelector("article").childNodes);
+      controls.replaceChildren(...page.querySelector(".cx-step").childNodes);
+      inspector.firstElementChild.replaceWith(next.firstElementChild);
+      document.querySelector(".cx-frame aside").replaceWith(page.querySelector(".cx-frame aside"));
+      updateModes(page);
+      document.title = page.title;
+      history.replaceState(null, "", url);
+      sheet.scrollTop = 0;
+      inspector.querySelector("[aria-current]")?.scrollIntoView({block:"center"});
+      sheet.querySelector("button").focus({preventScroll:true});
+    } catch {
+      if (!pending.signal.aborted) location.replace(url);
+    } finally {
+      pending = null;
+      sheet.removeAttribute("aria-busy");
+    }
+  }
+  const adapt = () => {
+    if (mobile.matches) {
+      sheet.firstElementChild.append(article, controls);
+      inspector.querySelector("[aria-current]")?.scrollIntoView({block:"center"});
+      sheet.showModal();
+    } else if (sheet.open) {
+      pending?.abort();
+      sheet.close();
+      inspector.before(controls);
+      inspector.append(article);
+    }
+  };
+  sheet.querySelector("button").onclick = close;
+  sheet.addEventListener("cancel", e => { e.preventDefault(); close(); });
+  sheet.addEventListener("click", e => {
+    if (e.target === sheet) close();
+    const step = e.target.closest("[data-step], [data-return]");
+    if (step && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      if (step.hasAttribute("data-return")) close();
+      else advance(step);
+    }
+  });
+  mobile.addEventListener("change", adapt);
+  adapt();
+}
+for (const box of [palette, sheet].filter(Boolean)) {
+  let start;
+  box.addEventListener("touchstart", e => {
+    start = mobile.matches && e.touches.length === 1 && box.scrollTop === 0 &&
+      !e.target.closest("input, button, a, #cx-results") ? e.touches[0] : null;
+  }, {passive:true});
+  box.addEventListener("touchend", e => {
+    const end = e.changedTouches[0];
+    if (start && end.clientY - start.clientY > 64 && Math.abs(end.clientX - start.clientX) < 48) box.querySelector("button").click();
+    start = null;
+  }, {passive:true});
+}
 
 function reset() {
   clearTimeout(timer);
