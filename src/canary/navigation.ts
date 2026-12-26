@@ -1,11 +1,5 @@
 import { terminalScript } from "./terminal.ts";
 
-/** Match Dovre's g h, g a, g p, g d and g t. Keep the palette and the keys on one map. */
-export const jumps = new Map([
-  ["now", "h"], ["today", "y"], ["packs", "x"], ["packs agents", "a"],
-  ["packs prs", "p"], ["packs deploys", "d"], ["packs tasks", "t"],
-]);
-
 /** External script. All destinations are server-rendered links from the read-only catalog. */
 export const navigation = String.raw`
 const palette = document.querySelector("#cx-jump");

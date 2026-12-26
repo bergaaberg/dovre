@@ -1337,6 +1337,13 @@ body > svg:first-child { display: none; }
 .cx-board .cx-rows a { background: var(--paper); border-radius: 10px; margin: 10px 0; padding: 16px; }
 .cx-board .cx-rows a:hover { background: var(--wash); }
 .cx-list { max-width: 72ch; }
+.cx-timeline { max-width: 84ch; }
+.cx-timeline section h2 { font: 500 14px ui-monospace,monospace; color: var(--mut); border: 0; padding: 0 0 8px; }
+.cx-timeline .cx-rows { position: relative; }
+.cx-timeline .cx-rows::before { content: ""; position: absolute; left: 18px; inset-block: 28px; width: 2px; background: var(--edge); }
+.cx-timeline .cx-rows a { position: relative; padding: 12px 8px 12px 0; border: 0; border-radius: 8px; }
+.cx-timeline .cx-rows svg { border-radius: 50%; border: 1px solid var(--edge); background: var(--paper); }
+.cx-timeline small { font-family: ui-monospace,monospace; }
 .cx[data-terminal="true"] { --paper: #101b20; --sea: #91dcc3; --edge: #2c4148; --wash: #1c3439; --mut: #a3babd; color: #e6efee;
   display: grid; grid-template-rows: auto minmax(0,1fr); height: 100dvh; }
 .cx .cx-term { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; max-width: none; padding: 0 clamp(12px,4vw,72px);
