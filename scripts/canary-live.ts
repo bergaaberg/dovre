@@ -16,6 +16,7 @@ import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
 import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
+import { createDbPluginBundle } from "../src/canary/plugins.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction, type TasksEngine } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
@@ -115,13 +116,21 @@ async function seedTasksIfEmpty(store: ReturnType<typeof createTasksStore>, repo
   await store.create({ title: "Explore keyboard chord for skin toggle", kind: "task", status: "inbox", priority: "low", private: true }, "");
 }
 
-export async function localLive(serve: boolean, engine?: CommandEngine, tasksEngine?: TasksEngine) {
+export async function localLive(
+  serve: boolean,
+  engine?: CommandEngine,
+  tasksEngine?: TasksEngine,
+  opts?: { dbWasm?: WebAssembly.Module; tableWasm?: WebAssembly.Module },
+) {
   const { checkouts, owner } = discoverCheckouts();
   const primaryRepo = checkouts[0].repo;
   const repos = checkouts.map((c) => c.repo);
   const nowMs = Date.now();
   if (serve) mkdirSync("dist/canary", { recursive: true });
   const db = openDb(serve ? { path: "dist/canary/live.sqlite" } : { path: ":memory:" });
+  const dbBundle = opts?.dbWasm
+    ? createDbPluginBundle({ wasm: opts.dbWasm, db: db.DB, tableWasm: opts.tableWasm })
+    : undefined;
   const store = createTasksStore(db.DB, { kv: createMemoryKv() });
   await store.migrate();
   await seedTasksIfEmpty(store, primaryRepo, nowMs);
@@ -159,6 +168,7 @@ export async function localLive(serve: boolean, engine?: CommandEngine, tasksEng
     rexAgents: ["codex", "claude", "agy"],
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
+    plugins: dbBundle ? [dbBundle.plugin] : undefined,
     refreshMs: serve ? 30_000 : 0,
     engine,
     tasksEngine,
@@ -167,7 +177,10 @@ export async function localLive(serve: boolean, engine?: CommandEngine, tasksEng
 
   const act: ActionConfig = {
     db: db.DB,
-    handle: async (input) => {
+    handle: async (input, descriptor, view) => {
+      if (input.op === "db.query" && dbBundle) {
+        return dbBundle.handleAction(input, descriptor, view);
+      }
       if (input.op.startsWith("tasks.")) {
         const res = await executeTaskAction(input, {
           store,

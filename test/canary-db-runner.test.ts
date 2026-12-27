@@ -1,18 +1,43 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
+import { existsSync, readFileSync } from "node:fs";
+import test, { type TestContext } from "node:test";
+import { localLive } from "../scripts/canary-live.ts";
 import { openDb } from "../src/db.ts";
 import { createWorkspaceApp } from "../src/canary/app.ts";
 import { hostedAccessAuth } from "../src/canary/auth.ts";
-import { workspace } from "../src/canary/pack.ts";
-import { composePlugins, createDbPluginBundle, logsPlugin } from "../src/canary/plugins.ts";
+import { openView, viewFor, workspace } from "../src/canary/pack.ts";
+import { composePlugins, createDbPluginBundle, defaultSurfacePlugins, logsPlugin } from "../src/canary/plugins.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
-const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
-const core = resolver(loadMod("dist/canary/resolve.wasm"));
-const dbWasm = loadMod("dist/canary/db.wasm");
-const tableWasm = loadMod("dist/canary/table.wasm");
-const logsWasm = loadMod("dist/canary/logs.wasm");
+let cachedRunnerMods:
+  | {
+      core: ReturnType<typeof resolver>;
+      dbWasm: WebAssembly.Module;
+      tableWasm: WebAssembly.Module;
+      logsWasm: WebAssembly.Module;
+    }
+  | undefined;
+
+function loadRunnerTestMods(t: TestContext) {
+  if (
+    !existsSync("dist/canary/resolve.wasm") ||
+    !existsSync("dist/canary/db.wasm") ||
+    !existsSync("dist/canary/table.wasm") ||
+    !existsSync("dist/canary/logs.wasm")
+  ) {
+    t.skip("dist/canary/*.wasm not built (run pnpm canary:build first)");
+    return undefined;
+  }
+  if (!cachedRunnerMods) {
+    cachedRunnerMods = {
+      core: resolver(new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm"))),
+      dbWasm: new WebAssembly.Module(readFileSync("dist/canary/db.wasm")),
+      tableWasm: new WebAssembly.Module(readFileSync("dist/canary/table.wasm")),
+      logsWasm: new WebAssembly.Module(readFileSync("dist/canary/logs.wasm")),
+    };
+  }
+  return cachedRunnerMods;
+}
 
 function seedDb() {
   const { DB, raw } = openDb({ path: ":memory:" });
@@ -28,9 +53,12 @@ function seedDb() {
   return { DB, raw };
 }
 
-function makeWorkspace(DB: ReturnType<typeof openDb>["DB"]) {
-  const bundle = createDbPluginBundle({ wasm: dbWasm, db: DB, tableWasm });
-  const plugins = [bundle.plugin, logsPlugin(logsWasm)];
+function makeWorkspace(
+  DB: ReturnType<typeof openDb>["DB"],
+  mods: { dbWasm: WebAssembly.Module; tableWasm: WebAssembly.Module; logsWasm: WebAssembly.Module },
+) {
+  const bundle = createDbPluginBundle({ wasm: mods.dbWasm, db: DB, tableWasm: mods.tableWasm });
+  const plugins = [bundle.plugin, logsPlugin(mods.logsWasm)];
   const composed = composePlugins(plugins);
   const ws = workspace("DB Runner Test", composed.packsFor({ now: Date.now() }), () => [
     { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
@@ -39,10 +67,13 @@ function makeWorkspace(DB: ReturnType<typeof openDb>["DB"]) {
   return { bundle, plugins, ws };
 }
 
-test("db runner UI: hosted viewer isolation, guarded POST /act, safe CSV, and error handling", async () => {
+test("db runner UI: hosted viewer isolation, guarded POST /act, safe CSV, and error handling", async (t) => {
+  const mods = loadRunnerTestMods(t);
+  if (!mods) return;
+  const { core } = mods;
   const { DB, raw } = seedDb();
   try {
-    const { bundle, plugins, ws } = makeWorkspace(DB);
+    const { bundle, plugins, ws } = makeWorkspace(DB, mods);
     const auth = hostedAccessAuth(async (req) => {
       const user = req.headers.get("x-test-user");
       return user ? { email: user } : undefined;
@@ -155,10 +186,13 @@ test("db runner UI: hosted viewer isolation, guarded POST /act, safe CSV, and er
   }
 });
 
-test("db runner UI: works end-to-end in local token auth mode", async () => {
+test("db runner UI: works end-to-end in local token auth mode", async (t) => {
+  const mods = loadRunnerTestMods(t);
+  if (!mods) return;
+  const { core } = mods;
   const { DB, raw } = seedDb();
   try {
-    const { bundle, plugins, ws } = makeWorkspace(DB);
+    const { bundle, plugins, ws } = makeWorkspace(DB, mods);
     const app = createWorkspaceApp(core, "local-tok", ws, undefined, { handle: bundle.handleAction }, undefined, undefined, undefined, plugins);
     const post = await app.fetch(new Request("http://localhost/act", {
       method: "POST",
@@ -187,5 +221,49 @@ test("db runner UI: works end-to-end in local token auth mode", async () => {
     assert.ok(runHtml.includes('data-surface-ssr="true"'));
   } finally {
     raw.close();
+  }
+});
+
+test("localLive connects dbPlugin and runs guarded SQL queries against its SQLite DB", async (t) => {
+  const mods = loadRunnerTestMods(t);
+  if (!mods) return;
+  const { core, dbWasm, tableWasm, logsWasm } = mods;
+  const live = await localLive(false, core, undefined, { dbWasm, tableWasm });
+  try {
+    const views = live.host.current();
+    assert.ok(views.has("packs db"));
+    assert.ok(viewFor(views, "packs db query"));
+    const overview = await openView(views, "packs db");
+    assert.ok(overview.view?.blocks?.some((b) => b.kind === "table" && b.title === "Schema objects"));
+
+    const plugins = defaultSurfacePlugins({ db: dbWasm, logs: logsWasm });
+    const app = createWorkspaceApp(core, "live-tok", views, undefined, live.act, live.host, undefined, undefined, plugins);
+    const post = await app.fetch(new Request("http://localhost/act", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost",
+        cookie: "dovre_canary=live-tok",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        command: "packs db query",
+        actionId: "run-sql",
+        op: "db.query",
+        version: "readonly-v1",
+        field_sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+        field_limit: "25",
+        field_csv: "on",
+      }).toString(),
+    }));
+    assert.equal(post.status, 303);
+    const loc = post.headers.get("location") ?? "";
+    assert.match(decodeURIComponent(loc), /packs db run q-1/);
+    const page = await (await app.fetch(new Request(`http://localhost${loc}`, {
+      headers: { cookie: "dovre_canary=live-tok" },
+    }))).text();
+    assert.ok(page.includes('data-surface-ssr="true"'));
+    assert.ok(page.includes("Safe CSV"));
+  } finally {
+    live.close();
   }
 });
