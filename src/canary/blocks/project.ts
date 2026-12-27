@@ -88,6 +88,10 @@ function leafToText(block: LeafBlock, out: string[]): void {
       if (block.title) out.push(block.title.toUpperCase());
       out.push(`  ${block.items.map((t) => `${t.active ? "*" : ""}${t.label}${t.count !== undefined ? ` (${t.count})` : ""}`).join(" | ")}`);
       return;
+    case "surface":
+      out.push(`${(block.title ?? block.mount).toUpperCase()} [${block.mount}]`);
+      for (const line of block.fallback.split(/\r?\n/)) out.push(`  ${line}`);
+      return;
   }
 }
 
@@ -193,6 +197,13 @@ function leafToSections(block: LeafBlock): BlockSection[] {
           command: t.command,
         })),
       }];
+    case "surface": {
+      const firstLine = block.fallback.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? block.mount;
+      return [{
+        title: block.title ?? block.mount,
+        rows: [{ title: firstLine.slice(0, 120), note: block.mount }],
+      }];
+    }
   }
 }
 

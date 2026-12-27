@@ -65,6 +65,8 @@ export function renderTerminalBlocks(
         return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.items.map((item) =>
           line(`${item.active ? "• " : ""}${item.label}`, item.count !== undefined ? String(item.count) : "", item.command),
         )}</section>`;
+      case "surface":
+        return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}<pre class="cx-surface-fallback">${block.fallback}</pre></section>`;
     }
   };
   return html`${blocks.map((block) =>
