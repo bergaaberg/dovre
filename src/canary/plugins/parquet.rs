@@ -126,8 +126,17 @@ impl<'a> Reader<'a> {
         Ok(self.read_zigzag_i64()? as i16)
     }
 
+    fn remaining(&self) -> usize {
+        self.data.len().saturating_sub(self.pos)
+    }
+
+    fn read_usize(&mut self) -> Result<usize, &'static str> {
+        let n = self.read_varint()?;
+        usize::try_from(n).map_err(|_| "Thrift length overflow.")
+    }
+
     fn read_string(&mut self) -> Result<String, &'static str> {
-        let len = self.read_varint()? as usize;
+        let len = self.read_usize()?;
         let bytes = self.read_bytes(len)?;
         Ok(String::from_utf8_lossy(bytes).into_owned())
     }
@@ -153,7 +162,11 @@ impl<'a> Reader<'a> {
         let elem_type = byte & 0x0f;
         let mut size = ((byte >> 4) & 0x0f) as usize;
         if size == 15 {
-            size = self.read_varint()? as usize;
+            size = self.read_usize()?;
+        }
+        // Every Thrift element consumes at least 1 byte.
+        if size > self.remaining() {
+            return Err("Thrift list exceeds remaining bytes.");
         }
         Ok((size, elem_type))
     }
@@ -177,7 +190,7 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
             8 => {
-                let len = self.read_varint()? as usize;
+                let len = self.read_usize()?;
                 self.read_bytes(len)?;
                 Ok(())
             }
@@ -193,7 +206,11 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
             11 => {
-                let size = self.read_varint()? as usize;
+                let size = self.read_usize()?;
+                // Every Thrift map entry consumes at least 2 bytes (key + value).
+                if size > self.remaining() / 2 {
+                    return Err("Thrift map exceeds remaining bytes.");
+                }
                 if size > 0 {
                     let kv = self.read_u8()?;
                     let kt = (kv >> 4) & 0x0f;
@@ -667,18 +684,18 @@ fn decode_def_levels_bit1(data: &[u8], expected: usize) -> Result<Vec<bool>, &'s
     let mut r = Reader::new(data, 0);
     let mut out = Vec::with_capacity(expected);
     while out.len() < expected && r.pos < data.len() {
-        let header = r.read_varint()? as usize;
+        let header = r.read_usize()?;
+        let need = expected - out.len();
         if header & 1 == 0 {
-            let count = header >> 1;
+            let count = (header >> 1).min(need);
             let val = (r.read_u8()? & 1) == 1;
-            for _ in 0..count {
-                if out.len() == expected {
-                    break;
-                }
-                out.push(val);
-            }
+            out.extend(std::iter::repeat(val).take(count));
         } else {
-            let groups = header >> 1;
+            let need_bytes = (need + 7) / 8;
+            let groups = (header >> 1).min(need_bytes);
+            if groups > r.remaining() {
+                return Err("Unexpected EOF in def levels.");
+            }
             for _ in 0..groups {
                 let byte = r.read_u8()?;
                 for bit in 0..8 {
@@ -786,7 +803,7 @@ fn decode_column_sample(
         if dl_len > payload.len() - 4 {
             return Err("truncated_def_levels".to_string());
         }
-        let defs = decode_def_levels_bit1(&payload[4..4 + dl_len], want).map_err(|e| e.to_string())?;
+        let defs = decode_def_levels_bit1(&payload[4..][..dl_len], want).map_err(|e| e.to_string())?;
         (defs, 4 + dl_len)
     } else {
         (vec![true; want], 0)
@@ -801,38 +818,38 @@ fn decode_column_sample(
         }
         let v = match pt {
             0 => {
-                let byte_idx = vpos + bool_bit / 8;
+                let byte_idx = vpos.checked_add(bool_bit / 8).ok_or_else(|| "truncated_bool".to_string())?;
                 let bit = bool_bit % 8;
                 bool_bit += 1;
                 let b = *payload.get(byte_idx).ok_or_else(|| "truncated_bool".to_string())?;
                 if ((b >> bit) & 1) == 1 { "true" } else { "false" }.to_string()
             }
             1 => {
-                let s = payload.get(vpos..vpos + 4).ok_or_else(|| "truncated_i32".to_string())?;
-                vpos += 4;
+                let s = payload.get(vpos..).and_then(|rest| rest.get(..4)).ok_or_else(|| "truncated_i32".to_string())?;
+                vpos = vpos.checked_add(4).ok_or_else(|| "truncated_i32".to_string())?;
                 i32::from_le_bytes([s[0], s[1], s[2], s[3]]).to_string()
             }
             2 => {
-                let s = payload.get(vpos..vpos + 8).ok_or_else(|| "truncated_i64".to_string())?;
-                vpos += 8;
+                let s = payload.get(vpos..).and_then(|rest| rest.get(..8)).ok_or_else(|| "truncated_i64".to_string())?;
+                vpos = vpos.checked_add(8).ok_or_else(|| "truncated_i64".to_string())?;
                 i64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]).to_string()
             }
             4 => {
-                let s = payload.get(vpos..vpos + 4).ok_or_else(|| "truncated_f32".to_string())?;
-                vpos += 4;
+                let s = payload.get(vpos..).and_then(|rest| rest.get(..4)).ok_or_else(|| "truncated_f32".to_string())?;
+                vpos = vpos.checked_add(4).ok_or_else(|| "truncated_f32".to_string())?;
                 fmt_float(f32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64)
             }
             5 => {
-                let s = payload.get(vpos..vpos + 8).ok_or_else(|| "truncated_f64".to_string())?;
-                vpos += 8;
+                let s = payload.get(vpos..).and_then(|rest| rest.get(..8)).ok_or_else(|| "truncated_f64".to_string())?;
+                vpos = vpos.checked_add(8).ok_or_else(|| "truncated_f64".to_string())?;
                 fmt_float(f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
             }
             6 => {
-                let l = payload.get(vpos..vpos + 4).ok_or_else(|| "truncated_len".to_string())?;
-                vpos += 4;
+                let l = payload.get(vpos..).and_then(|rest| rest.get(..4)).ok_or_else(|| "truncated_len".to_string())?;
+                vpos = vpos.checked_add(4).ok_or_else(|| "truncated_len".to_string())?;
                 let blen = u32::from_le_bytes([l[0], l[1], l[2], l[3]]) as usize;
                 let s = payload.get(vpos..).and_then(|rest| rest.get(..blen)).ok_or_else(|| "truncated_bytes".to_string())?;
-                vpos += blen;
+                vpos = vpos.checked_add(blen).ok_or_else(|| "truncated_bytes".to_string())?;
                 match std::str::from_utf8(s) {
                     Ok(txt) => clean_field(txt),
                     Err(_) => format!("<{blen} bytes>"),
@@ -1118,5 +1135,31 @@ mod tests {
         bad.extend_from_slice(&999u32.to_le_bytes());
         bad.extend_from_slice(b"PAR1");
         assert!(exec(&format!("INSPECT\n{}", encode_b64(&bad))).starts_with("ERR\tinvalid_footer\t"));
+
+        // Oversized footer length (would overflow usize on wasm32)
+        let mut overflow_footer = b"PAR1".to_vec();
+        overflow_footer.extend_from_slice(&u32::MAX.to_le_bytes());
+        overflow_footer.extend_from_slice(b"PAR1");
+        assert!(exec(&format!("INSPECT\n{}", encode_b64(&overflow_footer))).starts_with("ERR\tinvalid_footer\t"));
+
+        // 64-bit varint string length (0x1_0000_0000) in created_by (field 6, binary=8)
+        let mut bad_str = vec![0x68];
+        write_varint(&mut bad_str, 0x1_0000_0000);
+        bad_str.push(0);
+        let mut f1 = b"PAR1".to_vec();
+        f1.extend_from_slice(&bad_str);
+        f1.extend_from_slice(&(bad_str.len() as u32).to_le_bytes());
+        f1.extend_from_slice(b"PAR1");
+        assert!(exec(&format!("INSPECT\n{}", encode_b64(&f1))).starts_with("ERR\tcorrupt_thrift\t"));
+
+        // Huge Thrift LIST count in schema (field 2, list=9, len=15 + varint 0x7fff_ffff)
+        let mut bad_list = vec![0x29, 0xfc];
+        write_varint(&mut bad_list, 0x7fff_ffff);
+        bad_list.push(0);
+        let mut f2 = b"PAR1".to_vec();
+        f2.extend_from_slice(&bad_list);
+        f2.extend_from_slice(&(bad_list.len() as u32).to_le_bytes());
+        f2.extend_from_slice(b"PAR1");
+        assert!(exec(&format!("INSPECT\n{}", encode_b64(&f2))).starts_with("ERR\tcorrupt_thrift\t"));
     }
 }

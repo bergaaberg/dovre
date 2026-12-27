@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
-import test from "node:test";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import test, { type TestContext } from "node:test";
 import { openDb } from "../src/db.ts";
 import { validateBlocks } from "../src/canary/blocks.ts";
 import { openView, workspace } from "../src/canary/pack.ts";
@@ -15,22 +15,50 @@ import {
 import { renderSurface } from "../src/canary/render-surface.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
-const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
-const dbWasm = loadMod("dist/canary/db.wasm");
-const tableWasm = loadMod("dist/canary/table.wasm");
-const resolveWasm = loadMod("dist/canary/resolve.wasm");
-const dbEngine = createDbEngine(dbWasm);
-const tableEngine = createTableEngine(tableWasm);
-const core = resolver(resolveWasm);
+let cachedDbMods:
+  | {
+      dbWasm: WebAssembly.Module;
+      tableWasm: WebAssembly.Module;
+      resolveWasm: WebAssembly.Module;
+      dbEngine: ReturnType<typeof createDbEngine>;
+      tableEngine: ReturnType<typeof createTableEngine>;
+      core: ReturnType<typeof resolver>;
+    }
+  | undefined;
 
-test("db.wasm stays lean and core resolve.wasm remains untouched", () => {
+function loadDbTestMods(t: TestContext) {
+  if (!existsSync("dist/canary/db.wasm") || !existsSync("dist/canary/table.wasm") || !existsSync("dist/canary/resolve.wasm")) {
+    t.skip("dist/canary/*.wasm not built (run pnpm canary:build first)");
+    return undefined;
+  }
+  if (!cachedDbMods) {
+    const dbWasm = new WebAssembly.Module(readFileSync("dist/canary/db.wasm"));
+    const tableWasm = new WebAssembly.Module(readFileSync("dist/canary/table.wasm"));
+    const resolveWasm = new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm"));
+    cachedDbMods = {
+      dbWasm,
+      tableWasm,
+      resolveWasm,
+      dbEngine: createDbEngine(dbWasm),
+      tableEngine: createTableEngine(tableWasm),
+      core: resolver(resolveWasm),
+    };
+  }
+  return cachedDbMods;
+}
+
+test("db.wasm stays lean and core resolve.wasm remains untouched", (t) => {
+  if (!loadDbTestMods(t)) return;
   const dbSize = statSync("dist/canary/db.wasm").size;
   const resolveSize = statSync("dist/canary/resolve.wasm").size;
   assert.ok(dbSize < 75 * 1024, `expected db.wasm < 75 KiB, got ${dbSize} bytes`);
   assert.ok(resolveSize <= 110 * 1024, `expected resolve.wasm <= 110 KiB, got ${resolveSize} bytes`);
 });
 
-test("guardSql allows safe reads, injects LIMIT, and preserves comments/strings", () => {
+test("guardSql allows safe reads, injects LIMIT, and preserves comments/strings", (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbEngine } = mods;
   const sel = dbEngine.guardSql("SELECT id, title FROM tasks;");
   assert.deepEqual(sel, { ok: true, kind: "select", sql: "SELECT id, title FROM tasks LIMIT 100" });
 
@@ -63,7 +91,10 @@ test("guardSql allows safe reads, injects LIMIT, and preserves comments/strings"
   assert.deepEqual(trailingComment, { ok: true, kind: "select", sql: "SELECT 1 -- trailing\nLIMIT 15" });
 });
 
-test("guardSql rejects stacked queries, writes, DDL, unsafe PRAGMAs, unclosed tokens, and bad LIMITs", () => {
+test("guardSql rejects stacked queries, writes, DDL, unsafe PRAGMAs, unclosed tokens, and bad LIMITs", (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbEngine } = mods;
   const rejected: [string, string][] = [
     ["   ", "empty"],
     [";", "empty"],
@@ -103,7 +134,10 @@ test("guardSql rejects stacked queries, writes, DDL, unsafe PRAGMAs, unclosed to
   }
 });
 
-test("renderSurface renders sql surfaces with SSR tokens and escapes XSS", () => {
+test("renderSurface renders sql surfaces with SSR tokens and escapes XSS", (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbWasm, core } = mods;
   const composed = composePlugins(defaultSurfacePlugins({ db: dbWasm }));
   const html = String(
     renderSurface(
@@ -129,7 +163,10 @@ test("renderSurface renders sql surfaces with SSR tokens and escapes XSS", () =>
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
 });
 
-test("analyzePlan computes tree depths and scan/index/temp tones", () => {
+test("analyzePlan computes tree depths and scan/index/temp tones", (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbEngine } = mods;
   const plan = dbEngine.analyzePlan([
     { id: 2, parent: 0, detail: "SCAN items" },
     { id: 5, parent: 2, detail: "SEARCH item_events USING INDEX idx_events_item (item_id=?)" },
@@ -149,7 +186,10 @@ test("analyzePlan computes tree depths and scan/index/temp tones", () => {
   );
 });
 
-test("dbPlugin explores live SQLite schema, resolves underscore table names, and enforces read-only queries", async () => {
+test("dbPlugin explores live SQLite schema, resolves underscore table names, and enforces read-only queries", async (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbWasm, tableWasm, dbEngine, tableEngine, core } = mods;
   const { DB, raw } = openDb({ path: ":memory:" });
   try {
     raw.exec(`

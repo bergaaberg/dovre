@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
-import test from "node:test";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import test, { type TestContext } from "node:test";
 import { openView, workspace } from "../src/canary/pack.ts";
 import {
   bytesToBase64,
@@ -14,20 +14,45 @@ import { renderSurface } from "../src/canary/render-surface.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { buildParquetFixture } from "./parquet-fixture.ts";
 
-const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
-const parquetWasm = loadMod("dist/canary/parquet.wasm");
-const resolveWasm = loadMod("dist/canary/resolve.wasm");
-const parquetEngine = createParquetEngine(parquetWasm);
-const core = resolver(resolveWasm);
+let cachedPqMods:
+  | {
+      parquetWasm: WebAssembly.Module;
+      resolveWasm: WebAssembly.Module;
+      parquetEngine: ReturnType<typeof createParquetEngine>;
+      core: ReturnType<typeof resolver>;
+    }
+  | undefined;
 
-test("parquet.wasm stays lean and core resolve.wasm remains untouched", () => {
+function loadPqTestMods(t: TestContext) {
+  if (!existsSync("dist/canary/parquet.wasm") || !existsSync("dist/canary/resolve.wasm")) {
+    t.skip("dist/canary/*.wasm not built (run pnpm canary:build first)");
+    return undefined;
+  }
+  if (!cachedPqMods) {
+    const parquetWasm = new WebAssembly.Module(readFileSync("dist/canary/parquet.wasm"));
+    const resolveWasm = new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm"));
+    cachedPqMods = {
+      parquetWasm,
+      resolveWasm,
+      parquetEngine: createParquetEngine(parquetWasm),
+      core: resolver(resolveWasm),
+    };
+  }
+  return cachedPqMods;
+}
+
+test("parquet.wasm stays lean and core resolve.wasm remains untouched", (t) => {
+  if (!loadPqTestMods(t)) return;
   const pqSize = statSync("dist/canary/parquet.wasm").size;
   const resolveSize = statSync("dist/canary/resolve.wasm").size;
   assert.ok(pqSize < 75 * 1024, `expected parquet.wasm < 75 KiB, got ${pqSize} bytes`);
   assert.ok(resolveSize <= 110 * 1024, `expected resolve.wasm <= 110 KiB, got ${resolveSize} bytes`);
 });
 
-test("inspectBytes parses full files and tail-only footer slices, and rejects bad magic", () => {
+test("inspectBytes parses full files and tail-only footer slices, and rejects bad magic", (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetEngine } = mods;
   const bytes = buildParquetFixture();
   const full = parquetEngine.inspectBytes(bytes);
   assert.equal(full.ok, true);
@@ -62,7 +87,10 @@ test("inspectBytes parses full files and tail-only footer slices, and rejects ba
   if (!badB64.ok) assert.equal(badB64.code, "invalid_base64");
 });
 
-test("sampleBytes decodes uncompressed PLAIN rows with NULLs and skips compressed columns", () => {
+test("sampleBytes decodes uncompressed PLAIN rows with NULLs and skips compressed columns", (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetEngine } = mods;
   const bytes = buildParquetFixture();
   const sample = parquetEngine.sampleBytes(bytes, 10);
   assert.deepEqual(sample, {
@@ -85,7 +113,10 @@ test("sampleBytes decodes uncompressed PLAIN rows with NULLs and skips compresse
   }
 });
 
-test("renderSurface renders custom parquet SSR surface and escapes hostile metadata", () => {
+test("renderSurface renders custom parquet SSR surface and escapes hostile metadata", (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetWasm, parquetEngine, core } = mods;
   const hostile = buildParquetFixture({ kvValue: "<script>alert(1)</script>" });
   const insp = parquetEngine.inspectBytes(hostile);
   assert.equal(insp.ok, true);
@@ -127,7 +158,10 @@ test("renderSurface renders custom parquet SSR surface and escapes hostile metad
   assert.ok(viaB64.includes("3 rows"));
 });
 
-test("parquetPlugin integrates with workspace, resolve.wasm, openView, and prevents path traversal", async () => {
+test("parquetPlugin integrates with workspace, resolve.wasm, openView, and prevents path traversal", async (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetWasm, core } = mods;
   const fileBytes = buildParquetFixture();
   const files = new Map<string, Uint8Array>([["events_2026.parquet", fileBytes]]);
   const source: ParquetSource = {
@@ -168,7 +202,10 @@ test("parquetPlugin integrates with workspace, resolve.wasm, openView, and preve
   assert.equal(traversal.ok, false);
 });
 
-test("a footer length that would overflow on wasm32 is refused, not a crash", () => {
+test("a footer length that would overflow on wasm32 is refused, not a crash", (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetEngine } = mods;
   const bytes = new Uint8Array(16);
   bytes.set([0x50, 0x41, 0x52, 0x31], 0);
   bytes.set([0xff, 0xff, 0xff, 0xff], 8);
@@ -176,4 +213,29 @@ test("a footer length that would overflow on wasm32 is refused, not a crash", ()
   const res = parquetEngine.inspectBytes(bytes);
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.code, "invalid_footer");
+});
+
+test("crafted 64-bit varint string length and huge Thrift LIST count return corrupt_thrift without trapping", (t) => {
+  const mods = loadPqTestMods(t);
+  if (!mods) return;
+  const { parquetEngine } = mods;
+
+  const wrapFooter = (footer: number[]) => {
+    const out = new Uint8Array(4 + footer.length + 8);
+    out.set([0x50, 0x41, 0x52, 0x31], 0);
+    out.set(footer, 4);
+    new DataView(out.buffer).setUint32(4 + footer.length, footer.length, true);
+    out.set([0x50, 0x41, 0x52, 0x31], 4 + footer.length + 4);
+    return out;
+  };
+
+  // field 6 (created_by, binary=8), varint 0x1_0000_0000
+  const badStr = parquetEngine.inspectBytes(wrapFooter([0x68, 0x80, 0x80, 0x80, 0x80, 0x10, 0x00]));
+  assert.equal(badStr.ok, false);
+  if (!badStr.ok) assert.equal(badStr.code, "corrupt_thrift");
+
+  // field 2 (schema, list=9, len=15 + struct=12), varint 0x7fff_ffff
+  const badList = parquetEngine.inspectBytes(wrapFooter([0x29, 0xfc, 0xff, 0xff, 0xff, 0xff, 0x07, 0x00]));
+  assert.equal(badList.ok, false);
+  if (!badList.ok) assert.equal(badList.code, "corrupt_thrift");
 });
