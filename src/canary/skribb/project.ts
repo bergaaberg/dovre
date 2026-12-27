@@ -24,7 +24,7 @@ import {
   safeOpsId,
   sanitizeOpsText,
 } from "./types.ts";
-import { accountEntry, type AccountPick, type Ctx, tabBlocks } from "./views/index.ts";
+import { accountEntry, type AccountPick, type Ctx, pickedCommands, tabBlocks } from "./views/index.ts";
 
 export type SkribbProjectionInput = {
   runtime: RuntimeKind;
@@ -163,6 +163,15 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     return [blocks[0]!, note, ...blocks.slice(1)];
   };
 
+  /** What an account opened from Accounts is listed among, and goes back to: the same ones, filter and all. */
+  const listed = (view: View, pick?: AccountPick): View["sections"] => {
+    const rows = new Map(view.sections.flatMap((s) => s.rows).map((r) => [r.command, r]));
+    try {
+      return [{ title: "Accounts", rows: pickedCommands(ctx, pick).flatMap((c) => rows.get(c) ?? []) }];
+    } catch {
+      return [];
+    }
+  };
   const loaders = [...(input.readMailbox ? [mailboxLoader(ctx, input.readMailbox)] : []), ...(input.readCustomer ? [customerLoader(ctx, input.readCustomer)] : [])];
 
   return {
@@ -184,7 +193,7 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
       const to = parse(command);
       if (!to) return lookupView(command, view) ?? recordView(command, view);
       const title = `Skribb · ${SKRIBB_TABS.find((t) => t.id === to.tab)!.label}`;
-      return { ...view, command, title, summary, sections: [], blocks: page(to.tab, to.pick) };
+      return { ...view, command, title, summary, sections: to.tab === "accounts" ? listed(view, to.pick) : [], blocks: page(to.tab, to.pick) };
     },
   };
 }

@@ -87,6 +87,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
     const startedAt = location.href;
     const scrollY = window.scrollY;
     const streams = captureStreamScroll();
+    const panes = capturePanes();
     const focusKey = focusTargetKey(document.activeElement);
     const keepSheet = Boolean(sheet?.open);
     try {
@@ -133,6 +134,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       updateModes(page);
       setLiveStatus("");
       restoreStreamScroll(streams);
+      restorePanes(panes);
       ridge.update(before);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);

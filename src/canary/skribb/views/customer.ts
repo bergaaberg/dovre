@@ -85,7 +85,7 @@ export function recordBlocks({ card, plans }: Customer, now: number, known: read
         cells: [t.displayDomain, `${t.status}${t.credentialAttempts > 0 ? `, ${plural(t.credentialAttempts, "rejected code")}` : ""}`, t.lastError ?? "None", when(t.updatedAt, now)],
       })))),
     ...part("Since signup", card.journey ?? [], () => table("Since signup", ["Step", "When", "After signup", { label: "Where", minor: true }],
-      card.journey!.map((j, i) => ({
+      [...card.journey!].sort((a, b) => (timeOf(a.at) ?? Infinity) - (timeOf(b.at) ?? Infinity) || 0).map((j, i) => ({
         id: `step-${i}`,
         cells: [[say(JOURNEY, j.kind), j.detail].filter(Boolean).join(": "), when(j.at, now), j.kind === "signup" ? "" : since(signup, j.at), j.subdomain ?? ""],
       })))),

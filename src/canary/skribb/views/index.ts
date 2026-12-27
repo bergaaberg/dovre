@@ -13,7 +13,7 @@ import { unreadBox } from "./mailbox.ts";
 import { overviewBlocks } from "./overview.ts";
 import { revenueBlocks } from "./revenue.ts";
 
-export { accountEntry, type AccountPick } from "./accounts.ts";
+export { accountEntry, type AccountPick, pickedCommands } from "./accounts.ts";
 export { field, recordActions, recordBlocks, recordFields, standing, unread } from "./customer.ts";
 export { applicationView, boxActions, boxBlocks, boxTabs, messageView, reportView, type RecordView, unreadBox } from "./mailbox.ts";
 export type { Ctx } from "./kit.ts";

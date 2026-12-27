@@ -228,6 +228,8 @@ export function kunde(q: string): Kunde {
         { at: at(39), kind: "published", subdomain: "fjord", detail: "" },
         { at: at(31), kind: "first-post", subdomain: "fjord", detail: "Vi brenner på nytt" },
         { at: at(12), kind: "something-new", subdomain: null, detail: "" },
+        // Skribb sends it last, whatever came after it.
+        { at: at(20), kind: "last-seen", subdomain: null, detail: "" },
       ],
     };
   }

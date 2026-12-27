@@ -33,7 +33,7 @@ export async function canary(answer: (q: string) => unknown = kunde, box: (vis: 
   const view = async (command: string) => (await (await app.request(`${ORIGIN}/api/view?q=${encodeURIComponent(command)}`)).json()) as View;
   return {
     app, host, writes, asked, outcome, db, view,
-    page: async (command: string) => (await app.request(`${ORIGIN}/?q=${encodeURIComponent(command)}`)).text(),
+    page: async (command: string, from?: string) => (await app.request(`${ORIGIN}/?${new URLSearchParams({ q: command, ...(from ? { from } : {}) })}`)).text(),
     /** Presses an action as its page shows it, with `over` changing what's posted. */
     press: async (command: string, id: string, over: Record<string, string> = {}) => {
       const a = (await view(command)).actions?.find((x) => x.id === id);

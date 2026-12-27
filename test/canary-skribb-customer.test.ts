@@ -29,7 +29,7 @@ test("an account's page has the whole record, read by address when it's opened",
   ]);
   assert.equal(facts(v).fjordrist, "HTTP 500: SEED_ERROR (3 attempts)");
   assert.deepEqual(rows(v, "Domains").map((r) => [r[0], r[2]]), [["fjordkaffe.no", "Card failing"], ["fjordrist.no", "Doesn't renew"]]);
-  assert.deepEqual(rows(v, "Since signup").map((r) => [r[0], r[2]]), [["Signed up", ""], ["Made a publication", "+2 h"], ["Went live", "+24 h"], ["First post: Vi brenner på nytt", "+9 d"], ["something-new", "+28 d"]]);
+  assert.deepEqual(rows(v, "Since signup").map((r) => [r[0], r[2]]), [["Signed up", ""], ["Made a publication", "+2 h"], ["Went live", "+24 h"], ["First post: Vi brenner på nytt", "+9 d"], ["Last seen", "+20 d"], ["something-new", "+28 d"]]);
   assert.equal(rows(v, "Orders")[0]![1], "249 NOK");
   assert.deepEqual(rows(v, "Domains moving in")[0]!.slice(1, 3), ["awaiting_code, 2 rejected codes", "invalid_auth_code"]);
   assert.equal(rows(v, "Subscribes to").length, 1);
@@ -150,4 +150,17 @@ test("a pack's reader that throws or answers nonsense leaves the view as it was,
     assert.match(JSON.stringify(opened.view?.blocks?.[0]), /couldn't be read/);
     assert.ok(opened.problem);
   }
+});
+
+test("an account opened from a filtered list sits beside that list and goes back to it", async () => {
+  const { page } = await canary();
+  const from = "packs skribb accounts --view paying";
+  const list = await page(from);
+  const beside = (html: string) => [...(/class="cx-list">([\s\S]*?)<article/.exec(html)?.[1] ?? "").matchAll(/q=packs\+skribb\+show\+(acct-[\w-]+)/g)].map((m) => m[1]);
+  const first = /q=packs\+skribb\+show\+(acct-[\w-]+)/.exec(list.slice(list.indexOf("<main>")))![1]!;
+  const html = await page(`packs skribb show ${first}`, from);
+  assert.match(html, /data-return href="\/\?q=packs\+skribb\+accounts\+--view\+paying/);
+  assert.ok(beside(html).includes(first));
+  const all = beside(await page(`packs skribb show ${first}`, "packs skribb tab accounts"));
+  assert.ok(beside(html).length < all.length);
 });

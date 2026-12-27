@@ -35,3 +35,16 @@ test("Workspace views expose stable partial-swap landmarks without inline styles
   assert.match(detailHtml, /data-return/);
   assert.doesNotMatch(detailHtml, /\sstyle="/i);
 });
+
+test("a record and its list scroll on their own, and keep their place across swaps", async () => {
+  const app = createCanary((routes, q) => routes.find((r) => r === q), "tok", catalog());
+  const css = await (await app.request("/canary.css", { headers })).text();
+  assert.match(css, /\.cx-inspect > \* \{[^}]*overflow-y: auto/);
+  assert.doesNotMatch(css, /\.cx-inspect article \{[^}]*sticky/, "a record taller than the window can't stick");
+  const js = await (await app.request("/canary.js", { headers })).text();
+  assert.equal(js.match(/= capturePanes\(\)/g)?.length, 2, "navigation and live updates");
+  assert.equal(js.match(/ restorePanes\(panes\)/g)?.length, 2);
+  const views = catalog();
+  const html = String(canaryPage(views, views.get("packs tasks show FJ-82")!, false, false, "packs tasks"));
+  assert.match(html, /<article id="cx-record" tabindex="0"/);
+});

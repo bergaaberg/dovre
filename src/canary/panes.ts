@@ -1,0 +1,44 @@
+/**
+ * Where the list and the record beside it are scrolled to, kept while the page around them is
+ * swapped (style/panes.ts lets each scroll on its own). Shared by live updates and navigation.
+ */
+export const panesScript = String.raw`
+const recordOf = href => new URL(href, location.href).searchParams.get("q");
+function capturePanes() {
+  const inspect = document.querySelector(".cx-inspect");
+  if (!inspect) return null;
+  const current = inspect.querySelector("a[aria-current]");
+  return {
+    list: inspect.firstElementChild.scrollTop,
+    detail: inspect.querySelector(":scope > article")?.scrollTop ?? 0,
+    record: current ? recordOf(current.href) : null,
+  };
+}
+// The open record's row, brought into the list's view when it isn't in it.
+function showCurrentRow() {
+  const list = document.querySelector(".cx-inspect")?.firstElementChild;
+  const row = list?.querySelector("a[aria-current]");
+  if (!row || getComputedStyle(list).overflowY !== "auto") return;
+  const box = list.getBoundingClientRect(), at = row.getBoundingClientRect();
+  if (at.top >= box.top && at.bottom <= box.bottom) return;
+  list.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+}
+function restorePanes(before) {
+  if (!before) return;
+  const inspect = document.querySelector(".cx-inspect");
+  if (!inspect) return;
+  inspect.firstElementChild.scrollTop = before.list;
+  const current = inspect.querySelector("a[aria-current]");
+  const article = inspect.querySelector(":scope > article");
+  // Another record is read from its top.
+  if (article && current && recordOf(current.href) === before.record) article.scrollTop = before.detail;
+}
+// Back on the list, the record just left is where the eye was.
+function showLeftRecord(before) {
+  if (!before?.record || document.querySelector(".cx-inspect")) return false;
+  const row = [...document.querySelectorAll(".cx-frame main a[href]")].find(a => recordOf(a.href) === before.record);
+  row?.scrollIntoView({ block: "center", behavior: "instant" });
+  return Boolean(row);
+}
+if (!prompt) showCurrentRow();
+`;

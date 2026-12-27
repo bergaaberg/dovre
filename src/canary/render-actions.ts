@@ -64,6 +64,7 @@ export function renderActions(
         kind: a.writeKind,
         primary: a.tone === "accent" || a.tone === "ok",
         danger: a.tone === "bad",
+        more: "",
       })}
     </form>`)}</div>
   </div>`;

@@ -1,5 +1,6 @@
 import { motionScript } from "./motion.ts";
 import { liveScript } from "./live-client.ts";
+import { panesScript } from "./panes.ts";
 import { partialNavScript } from "./partial-nav.ts";
 import { surfaceScript } from "./surface-client.ts";
 import { terminalScript } from "./terminal.ts";
@@ -140,6 +141,7 @@ function updateModes(page) {
 
 ${motionScript}
 ${terminalScript}
+${panesScript}
 ${liveScript}
 ${surfaceScript}
 ${partialNavScript}

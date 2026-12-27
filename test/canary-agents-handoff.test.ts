@@ -51,7 +51,7 @@ test("tasks.start defaults to two-click confirmation and guards duplicate starts
 
   // Two-click <details class="confirm"> card rendered before starting.
   const before = await (await app.request(`/?q=packs+tasks+show+${lbl}&from=packs+tasks`, { headers: cookie })).text();
-  assert.match(before, /<details class="confirm"><summary>Start agent…<\/summary>/);
+  assert.match(before, /<details class="confirm"><summary>Start agent<\/summary>/);
 
   // First start succeeds and records status=starting.
   const first = await app.request("/act", {
