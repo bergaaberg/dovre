@@ -14,6 +14,7 @@ import type {
   TableBlock,
   Tone,
 } from "./blocks.ts";
+import { renderChart } from "./render-chart.ts";
 
 export type BlockHref = (command: string, cli?: boolean, source?: string) => string;
 
@@ -108,6 +109,7 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
   switch (block.kind) {
     case "metrics": body = renderMetrics(block, href, source); break;
     case "bar": body = renderBar(block, href, source); break;
+    case "chart": body = renderChart(block); break;
     case "table": body = renderTable(block, href, source); break;
     case "properties": body = renderProperties(block, href, source); break;
     case "columns": body = renderColumns(block, href, source); break;

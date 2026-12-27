@@ -20,6 +20,12 @@ export type ActionField = {
   defaultValue?: string;
 };
 
+export type BulkActionSpec = {
+  paramName: string;
+  maxItems?: number;
+  itemLabel?: string;
+};
+
 /**
  * 1C typed action descriptor: pairs a view or record with a confirmed write
  * operation (`mutates: true` in the command schema). Never renders raw forms or
@@ -34,6 +40,7 @@ export type ActionDescriptor = {
   version: string;
   tone?: Tone;
   fields?: ActionField[];
+  bulk?: BulkActionSpec;
 };
 
 export type MetricItem = {
@@ -113,9 +120,27 @@ export type ColumnsBlock = {
   columns: ColumnGroup[];
 };
 
+export type ChartVariant = "sparkline" | "columns" | "stacked";
+
+export type ChartSeries = {
+  label: string;
+  values: number[];
+  tone?: Tone;
+};
+
+export type ChartBlock = {
+  kind: "chart";
+  variant: ChartVariant;
+  title?: string;
+  labels: string[];
+  series: ChartSeries[];
+  unit?: string;
+};
+
 export type LeafBlock =
   | MetricsBlock
   | BarBlock
+  | ChartBlock
   | TableBlock
   | PropertiesBlock
   | ColumnsBlock;
@@ -139,6 +164,9 @@ export const BLOCK_LIMITS = {
   maxSectionBlocks: 8,
   maxMetrics: 12,
   maxBarSegments: 8,
+  maxChartPoints: 60,
+  maxChartSeries: 6,
+  maxBulkItems: 50,
   maxTableColumns: 10,
   maxTableRows: 200,
   maxProperties: 32,
