@@ -135,7 +135,7 @@ export function createCanary(
       return c.redirect("/?" + query, 303);
     });
   }
-  if (liveHub) attachCanaryEvents(app, liveHub);
+  if (liveHub) attachCanaryEvents(app, liveHub, auth.mode === "hosted" ? { pollMs: 2_000 } : {});
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   app.get("/api/complete", c => {

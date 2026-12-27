@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Hono } from "hono";
 import { createCanary } from "../src/canary/app.ts";
 import { liveScript } from "../src/canary/live-client.ts";
+import { attachCanaryEvents } from "../src/canary/live-events.ts";
 import { catalog } from "../src/canary/model.ts";
 import { navigation } from "../src/canary/navigation.ts";
 import type { RexDesk } from "../src/canary/rex.ts";
@@ -88,6 +90,25 @@ test("/api/events enforces local + cookie auth boundary and streams hub updates"
   await reader.cancel();
   controller.abort();
   assert.equal(hub.size(), 0);
+});
+
+test("polled events (Workers) deliver changes from the stream's own timer, not the publisher", async () => {
+  const hub = createHub(() => 10_000);
+  const app = new Hono<{ Variables: Record<string, unknown> }>();
+  attachCanaryEvents(app, hub, { pollMs: 5 });
+  assert.equal(hub.size(), 1, "one plain-data subscriber, however many streams");
+  const res = await app.request("/api/events");
+  assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/);
+  const reader = res.body!.getReader();
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  assert.match(await read(), /: connected/);
+  hub.publish(["canary"]);
+  hub.publish(["canary", "canary:github"]);
+  const frame = await read();
+  assert.match(frame, /event: update/);
+  assert.match(frame, /canary:github/, "changes between two looks arrive as the newest one");
+  await reader.cancel();
+  assert.equal(hub.size(), 1);
 });
 
 test("live client preserves terminal state, scroll, focus, sheets, and handles disappeared records", () => {
