@@ -9,6 +9,8 @@ await build({
       import wasm from "./resolve.wasm";
       import { canaryWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
+      import { skribbCanaryPack } from "./src/canary/skribb.ts";
+      import { workspace } from "./src/canary/pack.ts";
       const app = canaryWorker(wasm, "fixture");
       const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
       const hosted = canaryWorker(wasm, hostedAccessAuth(async (req) => {
@@ -32,6 +34,27 @@ await build({
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "alice@example.com" } }))).status !== 200) throw Error("hosted user");
+          const skribbLocal = skribbCanaryPack({ runtime: "local", envelope: { state: "offline", reason: "no binding" } });
+          if (skribbLocal.execution !== "hosted-only") throw Error("skribb local");
+          const skribbHosted = skribbCanaryPack({
+            runtime: "hosted",
+            envelope: {
+              state: "ok",
+              fetchedAt: 0,
+              data: {
+                generatedAt: "2026-12-27T00:00:00Z", requests24h: 10, errorRatePct: 0, checksFailing: 0, checksTotal: 1,
+                mrrNok: 1000, mrrDeltaPct: 5, startups: [], jobs: [], accounts: [],
+                requestTrend: { labels: ["d1"], values: [10] },
+                revenueMonths: { labels: ["dec"], values: [1000] },
+                signups: { labels: ["dec"], activeWriters: [1], domainOnly: [0], trials: [0] },
+              },
+            },
+          });
+          const ws = workspace("Skribb", [skribbHosted], () => [
+            { command: "now", title: "Now", summary: "Now", layout: "overview", sections: [] },
+            { command: "today", title: "Today", summary: "Today", layout: "overview", sections: [] },
+          ]);
+          if (!ws.has("packs skribb")) throw Error("skribb hosted");
         }
       };
     `,
