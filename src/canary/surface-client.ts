@@ -129,6 +129,7 @@ function mountCanarySurfaces(root) {
     fn(el, fallbackText, props);
     el.dataset.surfaceMounted = "true";
   });
+  if (typeof mountAssistInputs === "function") mountAssistInputs(scope);
 }
 
 window.__canarySurfaces = {

@@ -25,9 +25,11 @@ function renderField(field: ActionField): Child {
     return html`<label class="cx-action-field"><input type="checkbox" name="${inputName}"${field.defaultValue === "true" ? html` checked` : ""}> ${field.label}</label>`;
   }
   if (field.kind === "textarea") {
-    return html`<label class="cx-action-field cx-action-long">${field.label} <textarea name="${inputName}" rows="6"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}">${field.defaultValue ?? ""}</textarea></label>`;
+    const area = html`<textarea${field.assist ? html` class="cx-assist-input" data-assist-pack="${field.assist.pack}" data-assist-action="${field.assist.action}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"` : ""} name="${inputName}" rows="6"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}">${field.defaultValue ?? ""}</textarea>`;
+    return html`<label class="cx-action-field cx-action-long">${field.label} ${field.assist ? html`<span class="cx-assist-wrap">${area}</span>` : area}</label>`;
   }
-  return html`<label class="cx-action-field">${field.label} <input type="text" name="${inputName}" value="${field.defaultValue ?? ""}"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}"></label>`;
+  const textInput = html`<input type="text"${field.assist ? html` class="cx-assist-input" data-assist-pack="${field.assist.pack}" data-assist-action="${field.assist.action}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"` : ""} name="${inputName}" value="${field.defaultValue ?? ""}"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}">`;
+  return html`<label class="cx-action-field">${field.label} ${field.assist ? html`<span class="cx-assist-wrap">${textInput}</span>` : textInput}</label>`;
 }
 
 export function renderActions(

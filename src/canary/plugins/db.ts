@@ -12,6 +12,7 @@ import {
   type QueryPlanSummary,
   type SqlQueryKind,
 } from "./db-engine.ts";
+import { createDbAssistHandler } from "./db-intel.ts";
 import {
   buildQueryViewBlocks,
   buildRunViewBlocks,
@@ -495,6 +496,7 @@ export function dbPack(opts: DbPackOptions): Pack {
     ...(opts.shortcut ? { shortcut: opts.shortcut } : {}),
     defaultClicks: { [`${id}.query`]: "once" },
     surfaces: { sql: (block) => renderSqlSurface(block, opts.dbEngine) },
+    assist: createDbAssistHandler(opts.db, opts.dbEngine),
     operations: [
       {
         id: `${id}.table`,

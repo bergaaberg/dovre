@@ -30,15 +30,40 @@ export type QueryPlanSummary = {
   nodes: QueryPlanNode[];
 };
 
+export type SqlSchemaTable = { name: string; kind: "table" | "view" };
+export type SqlSchemaColumn = { table: string; name: string; type: string };
+export type SqlSchemaCatalog = {
+  tables: readonly SqlSchemaTable[];
+  columns: readonly SqlSchemaColumn[];
+};
+
+export type SqlCompletionKind = "table" | "view" | "col" | "kw" | "fn" | "snippet";
+export type SqlCompletionContext = "start" | "table" | "qualified" | "column" | "clause" | "literal";
+export type SqlCompletionItem = {
+  kind: SqlCompletionKind;
+  label: string;
+  insert: string;
+  detail: string;
+};
+export type SqlCompletionResult = {
+  replaceStart: number;
+  replaceEnd: number;
+  context: SqlCompletionContext;
+  items: SqlCompletionItem[];
+};
+
 export type DbEngine = {
   guardSql(rawSql: string, maxRows?: number): GuardedSql;
   highlightSql(rawSql: string): SqlLine[];
   analyzePlan(steps: readonly QueryPlanInputStep[]): QueryPlanSummary;
+  completeSql(rawSql: string, cursorUtf16: number, schema: SqlSchemaCatalog): SqlCompletionResult;
 };
 
 const TOKEN_KINDS = new Set<string>(["kw", "ident", "str", "num", "op", "comment", "ws"]);
 const PLAN_TONES = new Set<string>(["neutral", "ok", "warn", "bad"]);
 const PLAN_KINDS = new Set<string>(["scan", "index", "temp", "other"]);
+const COMPLETION_KINDS = new Set<string>(["table", "view", "col", "kw", "fn", "snippet"]);
+const COMPLETION_CONTEXTS = new Set<string>(["start", "table", "qualified", "column", "clause", "literal"]);
 
 function cleanSingleLine(value: string): string {
   return value.replace(/[\r\n\t]+/g, " ");
@@ -118,6 +143,51 @@ export function parseSqlPlanOutput(raw: string): QueryPlanSummary {
   return out;
 }
 
+export function encodeSqlCompletePayload(
+  rawSql: string,
+  cursorUtf16: number,
+  schema: SqlSchemaCatalog,
+): string {
+  const cur = Number.isFinite(cursorUtf16)
+    ? Math.min(rawSql.length, Math.max(0, Math.floor(cursorUtf16)))
+    : rawSql.length;
+  const lines = ["COMPLETE", String(cur)];
+  for (const t of schema.tables) {
+    lines.push(`TBL\t${cleanSingleLine(t.name)}\t${t.kind === "view" ? "view" : "table"}`);
+  }
+  for (const c of schema.columns) {
+    lines.push(`COL\t${cleanSingleLine(c.table)}\t${cleanSingleLine(c.name)}\t${cleanSingleLine(c.type)}`);
+  }
+  lines.push("---");
+  return `${lines.join("\n")}\n${rawSql}`;
+}
+
+export function parseSqlCompleteOutput(raw: string): SqlCompletionResult {
+  const out: SqlCompletionResult = { replaceStart: 0, replaceEnd: 0, context: "start", items: [] };
+  if (!raw) return out;
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("SPAN\t")) {
+      const p = line.split("\t");
+      out.replaceStart = Math.max(0, Number(p[1]) || 0);
+      out.replaceEnd = Math.max(out.replaceStart, Number(p[2]) || 0);
+      const ctx = p[3] ?? "start";
+      out.context = COMPLETION_CONTEXTS.has(ctx) ? (ctx as SqlCompletionContext) : "start";
+    } else if (line.startsWith("SUG\t")) {
+      const p = line.split("\t");
+      if (p.length < 4) continue;
+      const rawKind = p[1] ?? "kw";
+      const kind: SqlCompletionKind = COMPLETION_KINDS.has(rawKind) ? (rawKind as SqlCompletionKind) : "kw";
+      out.items.push({
+        kind,
+        label: p[2] ?? "",
+        insert: p[3] ?? "",
+        detail: p.slice(4).join("\t"),
+      });
+    }
+  }
+  return out;
+}
+
 export function createDbEngine(module: WebAssembly.Module): DbEngine {
   const bridge = createWasmBridge(module);
   return {
@@ -127,6 +197,8 @@ export function createDbEngine(module: WebAssembly.Module): DbEngine {
       parseSqlHighlightOutput(bridge.call(encodeSqlHighlightPayload(rawSql))),
     analyzePlan: (steps) =>
       parseSqlPlanOutput(bridge.call(encodeSqlPlanPayload(steps))),
+    completeSql: (rawSql, cursorUtf16, schema) =>
+      parseSqlCompleteOutput(bridge.call(encodeSqlCompletePayload(rawSql, cursorUtf16, schema))),
   };
 }
 

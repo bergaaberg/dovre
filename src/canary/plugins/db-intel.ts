@@ -1,0 +1,112 @@
+/** Cached D1/SQLite schema reader and read-only SQL assist handler (#747). */
+import type { D1 } from "../../db.ts";
+import type { PackAssistHandler } from "../pack.ts";
+import type { DbEngine, SqlSchemaCatalog, SqlSchemaColumn, SqlSchemaTable } from "./db-engine.ts";
+
+/** Match db.ts: exclude SQLite internal and D1 `_cf_*` tables (SQLITE_AUTH on read). */
+const USER_OBJECT = "name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'";
+const MAX_SCHEMA_TABLES = 40;
+const DEFAULT_CACHE_TTL_MS = 30_000;
+
+export const SQL_QUICK_KEYS: readonly string[] = ["*", "=", "!=", "''", "()", ",", "LIMIT 25"];
+
+type MasterObjRow = { name: string; type: string };
+type PragmaColRow = { name: string; type: string | null };
+
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+export type DbSchemaCache = {
+  get(): Promise<SqlSchemaCatalog>;
+  clear(): void;
+};
+
+export function createDbSchemaCache(
+  db: D1,
+  opts: { ttlMs?: number; now?: () => number } = {},
+): DbSchemaCache {
+  const ttlMs = opts.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  const now = opts.now ?? Date.now;
+  let cached: { schema: SqlSchemaCatalog; at: number } | undefined;
+  let inflight: Promise<SqlSchemaCatalog> | undefined;
+
+  async function safeRead<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await fn();
+    } catch (err) {
+      console.error(`db schema cache ${what} failed:`, err);
+      return undefined;
+    }
+  }
+
+  async function load(): Promise<SqlSchemaCatalog> {
+    const master = await safeRead("sqlite_master", () =>
+      db
+        .prepare(
+          `SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND ${USER_OBJECT} ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name LIMIT ${MAX_SCHEMA_TABLES}`,
+        )
+        .all<MasterObjRow>(),
+    );
+    const tables: SqlSchemaTable[] = (master?.results ?? [])
+      .filter((r) => typeof r.name === "string" && r.name.length > 0)
+      .map((r) => ({ name: r.name, kind: r.type === "view" ? "view" : "table" }));
+
+    const colLists = await Promise.all(
+      tables.map(async (tbl): Promise<SqlSchemaColumn[]> => {
+        const res = await safeRead(`table_info(${tbl.name})`, () =>
+          db.prepare(`PRAGMA table_info(${quoteIdent(tbl.name)})`).all<PragmaColRow>(),
+        );
+        return (res?.results ?? [])
+          .filter((c) => typeof c.name === "string" && c.name.length > 0)
+          .map((c) => ({
+            table: tbl.name,
+            name: c.name,
+            type: typeof c.type === "string" ? c.type : "",
+          }));
+      }),
+    );
+
+    return { tables, columns: colLists.flat() };
+  }
+
+  return {
+    async get() {
+      const ts = now();
+      if (cached && ts - cached.at < ttlMs) return cached.schema;
+      if (inflight) return inflight;
+      inflight = load()
+        .then((schema) => {
+          cached = { schema, at: now() };
+          return schema;
+        })
+        .finally(() => {
+          inflight = undefined;
+        });
+      return inflight;
+    },
+    clear() {
+      cached = undefined;
+    },
+  };
+}
+
+export function createDbAssistHandler(
+  db: D1,
+  dbEngine: DbEngine,
+  opts: { ttlMs?: number; now?: () => number; cache?: DbSchemaCache } = {},
+): PackAssistHandler {
+  const cache = opts.cache ?? createDbSchemaCache(db, opts);
+  return async (input) => {
+    if (input.action !== "sql") return undefined;
+    const schema = await cache.get();
+    const res = dbEngine.completeSql(input.text, input.cursor, schema);
+    return {
+      replaceStart: res.replaceStart,
+      replaceEnd: res.replaceEnd,
+      context: res.context,
+      items: res.items,
+      quick: SQL_QUICK_KEYS,
+    };
+  };
+}

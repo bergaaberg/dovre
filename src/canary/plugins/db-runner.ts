@@ -107,6 +107,7 @@ export function sqlQueryAction(
         required: true,
         maxLength: 4000,
         placeholder: "SELECT name, type FROM sqlite_master LIMIT 25",
+        assist: { pack: packId, action: "sql" },
         ...(defaultSql ? { defaultValue: defaultSql } : {}),
       },
       {

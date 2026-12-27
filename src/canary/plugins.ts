@@ -59,9 +59,11 @@ export {
 
 export {
   createDbEngine,
+  encodeSqlCompletePayload,
   encodeSqlGuardPayload,
   encodeSqlHighlightPayload,
   encodeSqlPlanPayload,
+  parseSqlCompleteOutput,
   parseSqlGuardOutput,
   parseSqlHighlightOutput,
   parseSqlPlanOutput,
@@ -71,11 +73,24 @@ export {
   type QueryPlanInputStep,
   type QueryPlanNode,
   type QueryPlanSummary,
+  type SqlCompletionContext,
+  type SqlCompletionItem,
+  type SqlCompletionKind,
+  type SqlCompletionResult,
   type SqlLine,
   type SqlQueryKind,
+  type SqlSchemaCatalog,
+  type SqlSchemaColumn,
+  type SqlSchemaTable,
   type SqlToken,
   type SqlTokenKind,
 } from "./plugins/db-engine.ts";
+export {
+  createDbAssistHandler,
+  createDbSchemaCache,
+  SQL_QUICK_KEYS,
+  type DbSchemaCache,
+} from "./plugins/db-intel.ts";
 export {
   createDbPluginBundle,
   dbPack,
