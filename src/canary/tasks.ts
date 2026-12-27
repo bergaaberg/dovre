@@ -1,0 +1,44 @@
+/**
+ * Barrel export for the canary Tasks complex pilot (#666).
+ */
+export {
+  applyCanaryMigrations,
+  createMemoryKv,
+  scopedKv,
+  validatePackMigrationSql,
+  type CanaryKv,
+  type CanaryMigration,
+} from "./persistence.ts";
+export {
+  RUN_STATUSES,
+  STAGE_LABEL,
+  TASK_KINDS,
+  TASK_KIND_PREFIX,
+  TASK_PRIORITIES,
+  TASK_SORTS,
+  TASK_STAGES,
+  TASK_STATUSES,
+  filterAndSortTasks,
+  isOpenTask,
+  normalizeViewer,
+  parseTaskId,
+  sanitizeTaskText,
+  stageOfTask,
+  taskLabel,
+  taskVersion,
+  visibleToViewer,
+  type TaskFilter,
+  type TaskKind,
+  type TaskPriority,
+  type TaskRecord,
+  type TaskRunRecord,
+  type TaskRunStatus,
+  type TaskSort,
+  type TaskStage,
+  type TaskStatus,
+  type TodoImportItem,
+} from "./tasks/model.ts";
+export { TASKS_MIGRATIONS, createTasksStore, type NewTaskInput, type TaskPrefs, type TasksStore } from "./tasks/store.ts";
+export { TASKS_OPERATIONS, tasksCanaryPack, type TasksProjectionInput } from "./tasks/project.ts";
+export { tasksContributions } from "./tasks/contributions.ts";
+export { executeTaskAction, taskStartPrompt, type RexLaunchRequest, type TaskActionDeps } from "./tasks/actions.ts";

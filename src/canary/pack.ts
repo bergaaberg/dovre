@@ -45,6 +45,7 @@ export type Entry = {
   blocks?: LeafBlock[];
   actions?: ActionDescriptor[];
 };
+export type PackViewResolver = (command: string, base: View) => View | undefined;
 export type CanaryPack = {
   id: string;
   name: string;
@@ -56,16 +57,32 @@ export type CanaryPack = {
   summary?: string;
   page?: PackPage;
   contributions?: PackContribution;
+  replaces?: readonly string[];
+  operations?: readonly OperationSpec[];
+  resolveView?: PackViewResolver;
 };
 
 export function workspace(label: string, packs: CanaryPack[],
   home: (views: ReadonlyMap<string, View>) => View[]) {
   if (!packs.length) throw new Error("A workspace needs a pack");
+  const replaced = new Map<string, string>();
+  for (const p of packs) {
+    for (const target of p.replaces ?? []) {
+      if (!/^[a-z][a-z0-9-]*$/.test(target) || target === p.id) {
+        throw new Error(`Invalid replaces target "${target}" in pack "${p.id}"`);
+      }
+      replaced.set(target, p.id);
+    }
+  }
+  const activePacks = packs.filter((p) => !replaced.has(p.id));
+  const packResolvers = new Map<string, PackViewResolver>();
   const views = Object.assign(new Map<string, View>(), {
     label,
     routes: [] as string[],
     operations: [] as OperationSpec[],
     jumps: new Map([["now", "h"], ["today", "y"], ["packs", "x"]]),
+    replaced: replaced as ReadonlyMap<string, string>,
+    packResolvers,
   });
   const add = (v: View) => {
     if (v.command.length > 250 || views.has(v.command) || !/^[a-zA-Z0-9-]+(?: [a-zA-Z0-9-]+)*$/.test(v.command)) throw new Error("Invalid canary command");
@@ -73,9 +90,10 @@ export function workspace(label: string, packs: CanaryPack[],
   };
   const directory: Row[] = [];
   const pendingValidation: { view: View; page?: PackPage; entry?: Entry }[] = [];
-  for (const p of packs) {
+  for (const p of activePacks) {
     const command = "packs " + p.id;
     if ((command + " list --limit 100").length > 250 || !/^[a-z][a-z0-9-]*$/.test(p.id) || p.id === "info") throw new Error("Invalid pack id");
+    if (p.resolveView) packResolvers.set(p.id, p.resolveView);
     if (p.shortcut !== undefined) {
       if (!/^[a-z]$/.test(p.shortcut) || [...views.jumps.values()].includes(p.shortcut)) throw new Error("Invalid pack shortcut");
       views.jumps.set(command, p.shortcut);
@@ -111,8 +129,9 @@ export function workspace(label: string, packs: CanaryPack[],
   for (const view of homeViews) add(view);
   if (!views.has("now") || !views.has("today")) throw new Error("Missing workspace pages");
   views.operations = buildOperations(
-    packs.map((p) => ({ id: p.id, name: p.name, about: p.about })),
+    activePacks.map((p) => ({ id: p.id, name: p.name, about: p.about })),
     homeViews.filter((v) => v.layout !== "detail").map((v) => ({ command: v.command, title: v.title, summary: v.summary })),
+    activePacks.flatMap((p) => p.operations ?? []),
   );
   views.routes = routesFromOperations(views.operations);
   const refCheck = { isValidCommand: (cmd: string) => !!viewFor(views, cmd) };
@@ -148,9 +167,21 @@ export function workspace(label: string, packs: CanaryPack[],
 export type Workspace = ReturnType<typeof workspace>;
 
 /** Only registered records are addressable. A limited list is local to this request. */
-export function viewFor(views: ReadonlyMap<string, View> & { operations?: readonly OperationSpec[] }, command: string): View | undefined {
+export function viewFor(
+  views: ReadonlyMap<string, View> & { operations?: readonly OperationSpec[]; packResolvers?: ReadonlyMap<string, PackViewResolver> },
+  command: string,
+): View | undefined {
   const exact = views.get(command);
   if (exact) return exact;
+  const words = command.split(" ");
+  if (words[0] === "packs" && words.length >= 3) {
+    const resolver = views.packResolvers?.get(words[1]);
+    const base = views.get(`packs ${words[1]}`);
+    if (resolver && base) {
+      const resolved = resolver(command, base);
+      if (resolved) return resolved;
+    }
+  }
   const parsed = parseCanonicalList(command, views.operations);
   if (!parsed) return;
   const source = views.get(parsed.packCommand);
