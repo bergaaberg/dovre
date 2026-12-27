@@ -1,0 +1,214 @@
+/**
+ * Deployable hosted Cloudflare Worker entrypoint for the Dovre 2.0 canary (#695).
+ * Wires Access auth, D1 persistence, GitHub/deploys reads, SKRIBB service binding,
+ * unified 1C actions, and scheduled cron Web Push delivery.
+ */
+import { recentActions } from "../actions/deploys.ts";
+import type { D1 } from "../db.ts";
+import { sendPush, vapidOf } from "../push.ts";
+import { createGhe, loadDeploys } from "../sources/ghe.ts";
+import { createCanary } from "./app.ts";
+import { hostedAccessAuthFromEnv } from "./auth.ts";
+import { createCanaryHost, type CanaryHost } from "./host.ts";
+import { createHostedActionHandler } from "./hosted-actions.ts";
+import type { ServiceBinding, ServiceEnvelope } from "./hosted.ts";
+import { createCanaryNotifier } from "./notifications.ts";
+import type { CanaryPack } from "./pack.ts";
+import { createMemoryKv, d1Kv, type CanaryKv } from "./persistence.ts";
+import { createShellPrefs } from "./prefs.ts";
+import { resolver } from "./resolve.ts";
+import {
+  createSkribbClient,
+  skribbCanaryPack,
+  skribbContributions,
+  type SkribbSnapshot,
+} from "./skribb.ts";
+import { createTasksStore } from "./tasks.ts";
+
+export type HostedCanaryBindings = {
+  DB?: D1;
+  KV?: CanaryKv;
+  CF_ACCESS_TEAM?: string;
+  CF_ACCESS_AUD?: string;
+  AUTH_ISSUER?: string;
+  AUTH_AUD?: string;
+  AUTH_JWKS_URL?: string;
+  ALLOWED_EMAILS?: string;
+  WORKERS_DEV_HOST?: string;
+  GHE_HOST?: string;
+  GHE_ORG?: string;
+  GITHUB_USER?: string;
+  GITHUB_TOKEN?: string;
+  REPO_OWNERS?: string;
+  CANARY_REPOS?: string;
+  SKRIBB?: ServiceBinding;
+  OPS_JOBS?: string;
+  SKRIBB_OPS_SECRET?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+  TZ_NAME?: string;
+  CANARY_LABEL?: string;
+};
+
+export type HostedCanaryWorkerOptions = {
+  wasm: WebAssembly.Module;
+  repos?: readonly string[];
+  label?: string;
+  timeZone?: string;
+  extraPacks?: (env: HostedCanaryBindings) => Promise<readonly CanaryPack[]> | readonly CanaryPack[];
+  authOverrides?: Pick<NonNullable<Parameters<typeof hostedAccessAuthFromEnv>[1]>, "fetchFn" | "now" | "waitMs">;
+  fetchFn?: typeof fetch;
+  now?: () => number;
+};
+
+type Runtime = {
+  app: ReturnType<typeof createCanary>;
+  host: CanaryHost;
+  notifier: ReturnType<typeof createCanaryNotifier>;
+  refreshAll: () => Promise<void>;
+  skribbState: () => { envelope: ServiceEnvelope<SkribbSnapshot>; env: Record<string, string | undefined> };
+};
+
+const stringsOf = (env: HostedCanaryBindings): Record<string, string | undefined> =>
+  Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string")) as Record<string, string | undefined>;
+
+function parseRepos(env: HostedCanaryBindings, fallback?: readonly string[]): { repos: string[]; owners: string } {
+  const fromEnv = (env.CANARY_REPOS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(s));
+  const rawRepos = fromEnv.length > 0 ? fromEnv : fallback?.length ? [...fallback] : ["local/canary"];
+  const repos = [...new Set(rawRepos.map((r) => r.trim().toLowerCase()))];
+  const explicitOwners = (env.REPO_OWNERS ?? env.GHE_ORG ?? env.GITHUB_USER ?? "").trim();
+  const owners = explicitOwners || [...new Set(repos.map((r) => r.split("/")[0]!))].join(",");
+  return { repos, owners };
+}
+
+export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
+  const now = opts.now ?? Date.now;
+  let runtimePromise: Promise<Runtime> | undefined;
+
+  async function init(env: HostedCanaryBindings): Promise<Runtime> {
+    const envStrings = stringsOf(env);
+    const { repos, owners } = parseRepos(env, opts.repos);
+    const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
+    const kv = env.KV ?? (env.DB ? d1Kv(env.DB, { now }) : createMemoryKv({ now }));
+    const prefs = createShellPrefs(kv);
+    const tasksStore = env.DB ? createTasksStore(env.DB, { kv, now }) : undefined;
+    if (tasksStore) await tasksStore.migrate();
+
+    const skribbClient = createSkribbClient({ binding: env.SKRIBB, env: envStrings, now });
+    let skribbCached: { data: SkribbSnapshot; fetchedAt: number } | undefined;
+    let skribbEnvelope: ServiceEnvelope<SkribbSnapshot> = skribbClient.available
+      ? { state: "offline", reason: "Loading initial snapshot." }
+      : { state: "offline", reason: "SKRIBB service binding is not configured." };
+    let customPacks: readonly CanaryPack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
+
+    const refreshSkribb = async () => {
+      if (!skribbClient.available) return;
+      skribbEnvelope = await skribbClient.fetchSnapshot(skribbCached);
+      if (skribbEnvelope.state === "ok") {
+        skribbCached = { data: skribbEnvelope.data, fetchedAt: skribbEnvelope.fetchedAt };
+      }
+    };
+    await refreshSkribb();
+
+    const ghe = env.GITHUB_TOKEN
+      ? createGhe({ host: env.GHE_HOST || "github.com", token: env.GITHUB_TOKEN, fetchFn: opts.fetchFn, now })
+      : undefined;
+
+    const host = await createCanaryHost({
+      repos,
+      owners,
+      label: opts.label ?? env.CANARY_LABEL,
+      timeZone: opts.timeZone ?? env.TZ_NAME ?? "UTC",
+      now,
+      github: ghe,
+      viewerLogin: env.GITHUB_USER,
+      loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
+      loadDeployLog: env.DB ? () => recentActions(env.DB!, 20) : undefined,
+      loadTasks: tasksStore ? () => tasksStore.list("") : undefined,
+      rexControlEnabled: false,
+      extraPacks: () => [
+        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now() }),
+        ...customPacks,
+      ],
+    });
+
+    const refreshAll = async () => {
+      await refreshSkribb();
+      if (opts.extraPacks) customPacks = await opts.extraPacks(env);
+      await host.refresh();
+    };
+
+    const actionHandler = createHostedActionHandler({
+      owners,
+      tasks: tasksStore,
+      skribb: skribbClient,
+      now,
+      onMutate: refreshAll,
+    });
+
+    const app = createCanary(
+      resolver(opts.wasm),
+      auth,
+      host.current(),
+      undefined,
+      { db: env.DB, handle: actionHandler },
+      host,
+      prefs,
+    );
+
+    return {
+      app,
+      host,
+      notifier: createCanaryNotifier(),
+      refreshAll,
+      skribbState: () => ({ envelope: skribbEnvelope, env: envStrings }),
+    };
+  }
+
+  const ensure = (env: HostedCanaryBindings): Promise<Runtime> => {
+    if (!runtimePromise) {
+      runtimePromise = init(env).catch((err) => {
+        runtimePromise = undefined;
+        throw err;
+      });
+    }
+    return runtimePromise;
+  };
+
+  return {
+    async fetch(request: Request, env: HostedCanaryBindings, _ctx?: unknown): Promise<Response> {
+      const rt = await ensure(env);
+      return rt.app.fetch(request);
+    },
+    async scheduled(
+      _event: unknown,
+      env: HostedCanaryBindings,
+      _ctx?: unknown,
+    ): Promise<{ refreshed: boolean; notified: number; delivered: number }> {
+      const rt = await ensure(env);
+      await rt.refreshAll();
+      const s = rt.skribbState();
+      const fresh = rt.notifier.observe([
+        skribbContributions({ runtime: "hosted", envelope: s.envelope, env: s.env, now: now() }),
+      ]);
+      const vapid = env.DB ? vapidOf(env) : null;
+      let delivered = 0;
+      if (env.DB && vapid && fresh.length > 0) {
+        for (const note of fresh) {
+          const report = await sendPush({ db: env.DB, vapid, fetchFn: opts.fetchFn }, note, { now: now() }).catch(() => ({
+            sent: 0,
+            failed: 1,
+            dropped: 0,
+            total: 0,
+          }));
+          delivered += report.sent;
+        }
+      }
+      return { refreshed: true, notified: fresh.length, delivered };
+    },
+  };
+}

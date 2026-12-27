@@ -143,3 +143,54 @@ export async function applyCanaryMigrations(
   }
   return applied;
 }
+
+/** D1-backed KV store with lazy `canary_kv` table creation and TTL expiry (#695). */
+export function d1Kv(db: D1, opts?: { now?: () => number }): CanaryKv {
+  const now = opts?.now ?? Date.now;
+  let ready: Promise<void> | undefined;
+  const ensure = () => {
+    if (!ready) {
+      ready = db
+        .prepare(
+          "CREATE TABLE IF NOT EXISTS canary_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)",
+        )
+        .run()
+        .then(() => undefined)
+        .catch((err) => {
+          ready = undefined;
+          throw err;
+        });
+    }
+    return ready;
+  };
+  return {
+    async get(key) {
+      await ensure();
+      const row = await db
+        .prepare("SELECT value, expires_at FROM canary_kv WHERE key = ?")
+        .bind(key)
+        .first<{ value: string; expires_at: number | null }>();
+      if (!row) return null;
+      if (row.expires_at !== null && now() >= row.expires_at) {
+        await db.prepare("DELETE FROM canary_kv WHERE key = ?").bind(key).run();
+        return null;
+      }
+      return row.value;
+    },
+    async put(key, value, putOpts) {
+      await ensure();
+      const ttl = putOpts?.expirationTtl;
+      const expiresAt = ttl !== undefined && Number.isFinite(ttl) && ttl > 0
+        ? now() + ttl * 1000
+        : null;
+      await db
+        .prepare("INSERT OR REPLACE INTO canary_kv (key, value, expires_at) VALUES (?, ?, ?)")
+        .bind(key, value, expiresAt)
+        .run();
+    },
+    async delete(key) {
+      await ensure();
+      await db.prepare("DELETE FROM canary_kv WHERE key = ?").bind(key).run();
+    },
+  };
+}

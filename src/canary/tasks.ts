@@ -4,6 +4,7 @@
 export {
   applyCanaryMigrations,
   createMemoryKv,
+  d1Kv,
   scopedKv,
   validatePackMigrationSql,
   type CanaryKv,

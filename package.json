@@ -25,7 +25,8 @@
     "./ui/charts.view.ts": "./src/ui/charts.view.ts",
     "./pages/parts.ts": "./src/pages/parts.ts",
     "./actions/deploys.ts": "./src/actions/deploys.ts",
-    "./packs/types.ts": "./src/packs/types.ts"
+    "./packs/types.ts": "./src/packs/types.ts",
+    "./canary/worker.ts": "./src/canary/worker.ts"
   },
   "description": "Dovre: the view from the top. A cockpit over your repos, your apps and your coding agents.",
   "engines": {
