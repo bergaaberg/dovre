@@ -164,4 +164,8 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-assist-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .cx-assist-key { min-height: 30px; padding: 4px 10px; border: 1px solid var(--cx-edge); border-radius: 6px; background: var(--cx-fill); color: var(--cx-ink); font: 500 12px/1.2 var(--cx-mono); cursor: pointer; white-space: nowrap; }
 .cx-assist-key:hover { background: var(--cx-accent-wash); }
+.cx-assist-fmt { border-color: var(--cx-accent); color: var(--cx-accent); background: var(--cx-accent-wash); }
+.cx-assist-status { font: 400 12px/1.4 var(--cx-sans); color: var(--cx-muted); }
+.cx-assist-status[data-tone="bad"] { color: var(--cx-bad); }
+.cx-assist-status[hidden] { display: none; }
 `;

@@ -52,11 +52,16 @@ export type SqlCompletionResult = {
   items: SqlCompletionItem[];
 };
 
+export type SqlFormatResult =
+  | { ok: true; sql: string }
+  | { ok: false; code: string; message: string };
+
 export type DbEngine = {
   guardSql(rawSql: string, maxRows?: number): GuardedSql;
   highlightSql(rawSql: string): SqlLine[];
   analyzePlan(steps: readonly QueryPlanInputStep[]): QueryPlanSummary;
   completeSql(rawSql: string, cursorUtf16: number, schema: SqlSchemaCatalog): SqlCompletionResult;
+  formatSql(rawSql: string): SqlFormatResult;
 };
 
 const TOKEN_KINDS = new Set<string>(["kw", "ident", "str", "num", "op", "comment", "ws"]);
@@ -188,6 +193,23 @@ export function parseSqlCompleteOutput(raw: string): SqlCompletionResult {
   return out;
 }
 
+export function encodeSqlFormatPayload(rawSql: string): string {
+  return `FORMAT\n${rawSql}`;
+}
+
+export function parseSqlFormatOutput(raw: string): SqlFormatResult {
+  if (!raw) return { ok: false, code: "empty", message: "Empty response from db engine." };
+  if (raw.startsWith("OK\n")) {
+    return { ok: true, sql: raw.slice(3) };
+  }
+  if (raw.startsWith("ERR\t")) {
+    const first = raw.indexOf("\t", 4);
+    if (first === -1) return { ok: false, code: raw.slice(4), message: "Format failed." };
+    return { ok: false, code: raw.slice(4, first), message: raw.slice(first + 1) };
+  }
+  return { ok: false, code: "invalid_response", message: "Malformed response from db engine." };
+}
+
 export function createDbEngine(module: WebAssembly.Module): DbEngine {
   const bridge = createWasmBridge(module);
   return {
@@ -199,6 +221,8 @@ export function createDbEngine(module: WebAssembly.Module): DbEngine {
       parseSqlPlanOutput(bridge.call(encodeSqlPlanPayload(steps))),
     completeSql: (rawSql, cursorUtf16, schema) =>
       parseSqlCompleteOutput(bridge.call(encodeSqlCompletePayload(rawSql, cursorUtf16, schema))),
+    formatSql: (rawSql) =>
+      parseSqlFormatOutput(bridge.call(encodeSqlFormatPayload(rawSql))),
   };
 }
 

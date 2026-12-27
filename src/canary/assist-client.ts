@@ -34,13 +34,20 @@ function mountAssistInputs(root) {
     const tools = document.createElement("div");
     tools.className = "cx-assist-tools";
     tools.setAttribute("role", "group");
-    tools.setAttribute("aria-label", "Quick SQL symbols");
+    tools.setAttribute("aria-label", action === "sql" ? "Quick SQL symbols" : "Input tools");
+
+    const canFormat = el.dataset.assistFormat === "true";
+    const status = document.createElement("span");
+    status.className = "cx-assist-status";
+    status.setAttribute("role", "status");
+    status.hidden = true;
 
     wrap.appendChild(ribbon);
     wrap.appendChild(tools);
+    if (canFormat) wrap.appendChild(status);
 
-    const defaultQuick = ["*", "=", "!=", "''", "()", ",", "LIMIT 25"];
-    let timer, blurTimer, ctl;
+    const defaultQuick = action === "sql" ? ["*", "=", "!=", "''", "()", ",", "LIMIT 25"] : [];
+    let timer, blurTimer, ctl, fmtCtl;
     let items = [];
     let replaceStart = 0;
     let replaceEnd = 0;
@@ -50,7 +57,7 @@ function mountAssistInputs(root) {
     let tabWaits = false;
     let activeIdx = -1;
     let navigated = false;
-    let renderedQuick = "";
+    let renderedQuick = null;
 
     function hideRibbon() {
       ribbon.hidden = true;
@@ -149,6 +156,17 @@ function mountAssistInputs(root) {
         });
         frag.appendChild(btn);
       });
+      if (canFormat) {
+        const fmtBtn = document.createElement("button");
+        fmtBtn.type = "button";
+        fmtBtn.className = "cx-assist-key cx-assist-fmt";
+        fmtBtn.tabIndex = -1;
+        fmtBtn.textContent = "Format";
+        fmtBtn.title = "Format (Shift+Alt+F)";
+        fmtBtn.addEventListener("pointerdown", e => e.preventDefault());
+        fmtBtn.addEventListener("click", runFormat);
+        frag.appendChild(fmtBtn);
+      }
       const clearBtn = document.createElement("button");
       clearBtn.type = "button";
       clearBtn.className = "cx-assist-key";
@@ -161,6 +179,44 @@ function mountAssistInputs(root) {
       });
       frag.appendChild(clearBtn);
       tools.replaceChildren(frag);
+    }
+
+    function showStatus(msg, isError) {
+      if (!canFormat) return;
+      status.textContent = msg;
+      status.dataset.tone = isError ? "bad" : "muted";
+      status.hidden = !msg;
+    }
+
+    async function runFormat() {
+      if (!canFormat) return;
+      fmtCtl?.abort();
+      const sentText = el.value || "";
+      if (!sentText.trim()) return;
+      const myCtl = new AbortController();
+      fmtCtl = myCtl;
+      try {
+        const res = await fetch("/api/format", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pack, action, text: sentText }),
+          signal: myCtl.signal,
+          redirect: "error",
+        });
+        const data = await res.json().catch(() => null);
+        if (myCtl.signal.aborted || el.value !== sentText) return;
+        if (res.ok && data && data.ok && typeof data.text === "string") {
+          showStatus("", false);
+          if (data.text !== el.value) {
+            applyText(data.text, 0, el.value.length);
+          }
+          if (document.activeElement === el) scheduleFetch(0);
+        } else {
+          showStatus((data && data.message) || "Format failed.", true);
+        }
+      } catch {
+        if (!myCtl.signal.aborted) showStatus("Format request failed.", true);
+      }
     }
 
     function renderItems(nextItems) {
@@ -259,6 +315,7 @@ function mountAssistInputs(root) {
     });
     el.addEventListener("input", () => {
       tabWaits = false;
+      if (canFormat && !status.hidden) showStatus("", false);
       scheduleFetch(80);
     });
     el.addEventListener("click", () => scheduleFetch(40));
@@ -268,6 +325,11 @@ function mountAssistInputs(root) {
     });
     el.addEventListener("keydown", e => {
       if (e.isComposing) return;
+      if (canFormat && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        runFormat();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
         dismiss();

@@ -76,7 +76,7 @@ test("db.wasm and resolve.wasm stay within size budgets", (t) => {
     t.skip("dist/canary/*.wasm not built");
     return;
   }
-  assert.ok(statSync("dist/canary/db.wasm").size < 75 * 1024, "db.wasm exceeded 75 KiB");
+  assert.ok(statSync("dist/canary/db.wasm").size < 85 * 1024, "db.wasm exceeded 85 KiB");
   assert.ok(statSync("dist/canary/resolve.wasm").size <= 110 * 1024, "resolve.wasm exceeded 110 KiB");
 });
 

@@ -183,9 +183,13 @@ export function validateActions(
             throw new Error(`Only text or textarea fields may define assist at ${fp}.assist`);
           }
           if (!isRecord(f.assist)) throw new Error(`Expected object at ${fp}.assist`);
+          if (f.assist.format !== undefined && typeof f.assist.format !== "boolean") {
+            throw new Error(`Invalid format flag at ${fp}.assist.format`);
+          }
           assist = {
             pack: assertKey(f.assist.pack, `${fp}.assist.pack`),
             action: assertKey(f.assist.action, `${fp}.assist.action`),
+            ...(f.assist.format !== undefined ? { format: f.assist.format } : {}),
           };
         }
         return {

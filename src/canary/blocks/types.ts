@@ -10,7 +10,7 @@ export type FieldValue = {
 
 export type ActionOption = { value: string; label: string };
 
-export type ActionFieldAssist = { pack: string; action: string };
+export type ActionFieldAssist = { pack: string; action: string; format?: boolean };
 
 export type ActionField = {
   name: string;

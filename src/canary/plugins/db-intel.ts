@@ -1,6 +1,6 @@
 /** Cached D1/SQLite schema reader and read-only SQL assist handler (#747). */
 import type { D1 } from "../../db.ts";
-import type { PackAssistHandler } from "../pack.ts";
+import type { PackAssistHandler, PackFormatHandler } from "../pack.ts";
 import type { DbEngine, SqlSchemaCatalog, SqlSchemaColumn, SqlSchemaTable } from "./db-engine.ts";
 
 /** Match db.ts: exclude SQLite internal and D1 `_cf_*` tables (SQLITE_AUTH on read). */
@@ -120,5 +120,13 @@ export function createDbAssistHandler(
       items: res.items,
       quick: SQL_QUICK_KEYS,
     };
+  };
+}
+
+export function createDbFormatHandler(dbEngine: DbEngine): PackFormatHandler {
+  return (input) => {
+    if (input.action !== "sql") return undefined;
+    const res = dbEngine.formatSql(input.text);
+    return res.ok ? { ok: true, text: res.sql } : res;
   };
 }

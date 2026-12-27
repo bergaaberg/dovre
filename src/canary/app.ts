@@ -75,7 +75,8 @@ export function createWorkspaceApp(
     const isRexPost = desk && c.req.method === "POST" && c.req.path === "/rex";
     const isActPost = act && c.req.method === "POST" && c.req.path === "/act";
     const isCheckoutPost = hasSwitcher && c.req.method === "POST" && c.req.path === "/checkout";
-    const action = isRexPost || isActPost || isCheckoutPost;
+    const isFormatPost = c.req.method === "POST" && c.req.path === "/api/format";
+    const action = isRexPost || isActPost || isCheckoutPost || isFormatPost;
     if (!action && !["GET", "HEAD"].includes(c.req.method)) return c.notFound();
     const res = await auth.authenticate(c.req.raw, new URL(c.req.url));
     if (res.kind === "login") {
@@ -202,6 +203,41 @@ export function createWorkspaceApp(
       return c.json({ error: "Assist handler not found.", code: "not_found" }, 404);
     }
     return c.json(result);
+  });
+  app.post("/api/format", strictOrigin, async c => {
+    const ct = c.req.header("content-type") ?? "";
+    if (!ct.toLowerCase().startsWith("application/json")) {
+      return c.json({ ok: false, code: "invalid_content_type", message: "Expected application/json." }, 400);
+    }
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "invalid_json", message: "Malformed JSON request body." }, 400);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ ok: false, code: "invalid_body", message: "Expected JSON object." }, 400);
+    }
+    const { pack, action, text, mode } = body as Record<string, unknown>;
+    if (typeof pack !== "string" || typeof action !== "string" || typeof text !== "string" || (mode !== undefined && typeof mode !== "string")) {
+      return c.json({ ok: false, code: "invalid_body", message: "Expected string pack, action, and text." }, 400);
+    }
+    if (text.length > 20_000 || new TextEncoder().encode(text).length > 20_000) {
+      return c.json({ ok: false, code: "too_long", message: "Text is too long (max 20000 bytes)." }, 400);
+    }
+    const viewer = c.get("viewer");
+    const handler = pack && action ? currentViews(viewer).packFormats?.get(pack) : undefined;
+    if (!handler) {
+      return c.json({ ok: false, code: "not_found", message: "Format handler not found." }, 404);
+    }
+    const res = await handler({ action, text, ...(mode !== undefined ? { mode } : {}), viewer });
+    if (!res) {
+      return c.json({ ok: false, code: "not_found", message: "Format handler not found." }, 404);
+    }
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, message: res.message }, 400);
+    }
+    return c.json({ ok: true, text: res.text, changed: res.text !== text });
   });
   for (const path of ["/", "/api/view"]) {
     app.get(path, async c => {

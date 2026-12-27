@@ -3,6 +3,7 @@ import { html } from "../../html.ts";
 import { safeUrl } from "../../pages/parts.ts";
 import type { Child } from "../../ui/kit.ts";
 import type { SurfaceBlock } from "../blocks.ts";
+import type { PackFormatHandler } from "../pack.ts";
 import type { Plugin } from "../plugin.ts";
 import { createWasmBridge } from "../wasm-bridge.ts";
 
@@ -16,9 +17,31 @@ export type MarkdownBlock =
   | { kind: "list"; ordered: boolean; items: MarkdownListItem[] };
 export type ParsedMarkdown = { blocks: MarkdownBlock[] };
 
+export type MarkdownFormatResult =
+  | { ok: true; text: string }
+  | { ok: false; code: string; message: string };
+
 export type MarkdownEngine = {
   parseMarkdown(rawMarkdown: string): ParsedMarkdown;
+  formatMarkdown(rawMarkdown: string): MarkdownFormatResult;
 };
+
+export function encodeMarkdownFormatPayload(rawMarkdown: string): string {
+  return `FORMAT\n${rawMarkdown}`;
+}
+
+export function parseMarkdownFormatOutput(raw: string): MarkdownFormatResult {
+  if (!raw) return { ok: false, code: "empty", message: "Empty response from markdown engine." };
+  if (raw.startsWith("OK\n")) {
+    return { ok: true, text: raw.slice(3) };
+  }
+  if (raw.startsWith("ERR\t")) {
+    const first = raw.indexOf("\t", 4);
+    if (first === -1) return { ok: false, code: raw.slice(4), message: "Format failed." };
+    return { ok: false, code: raw.slice(4, first), message: raw.slice(first + 1) };
+  }
+  return { ok: false, code: "invalid_response", message: "Malformed response from markdown engine." };
+}
 
 export function encodeMarkdownPayload(rawMarkdown: string): string {
   return `MARKDOWN\n${rawMarkdown}`;
@@ -86,6 +109,15 @@ export function createMarkdownEngine(module: WebAssembly.Module): MarkdownEngine
   const bridge = createWasmBridge(module);
   return {
     parseMarkdown: (raw) => parseMarkdownOutput(bridge.call(encodeMarkdownPayload(raw))),
+    formatMarkdown: (raw) => parseMarkdownFormatOutput(bridge.call(encodeMarkdownFormatPayload(raw))),
+  };
+}
+
+export function createMarkdownFormatHandler(engine: MarkdownEngine): PackFormatHandler {
+  return (input) => {
+    if (input.action !== "markdown") return undefined;
+    const res = engine.formatMarkdown(input.text);
+    return res.ok ? { ok: true, text: res.text } : res;
   };
 }
 

@@ -14,6 +14,9 @@ mod wasm_abi;
 //   QUERY\n<path>\n<raw_json_or_ndjson>
 //     -> MATCHES\t<count>\t<truncated:0|1>
 //        VAL\t<record_idx>\t<type>\t<value>
+//   FORMAT\n<pretty|compact>\n<raw_json_or_ndjson>
+//     -> OK\t<json|ndjson>\n<formatted>
+//     -> ERR\t<code>\t<message>
 
 const MAX_DEPTH: usize = 64;
 const MAX_RECORDS: usize = 500;
@@ -813,6 +816,122 @@ fn query_json(rest: &str) -> String {
     out.join("\n")
 }
 
+fn write_json_string(s: &str, out: &mut String) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let b = c as u8;
+                out.push_str("\\u00");
+                out.push(HEX[(b >> 4) as usize] as char);
+                out.push(HEX[(b & 0x0f) as usize] as char);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn push_indent(out: &mut String, depth: usize) {
+    for _ in 0..depth {
+        out.push_str("  ");
+    }
+}
+
+fn write_json_val(val: &JsonVal, out: &mut String, pretty: bool, depth: usize) {
+    match val {
+        JsonVal::Null => out.push_str("null"),
+        JsonVal::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        JsonVal::Num(n) => out.push_str(n),
+        JsonVal::Str(s) => write_json_string(s, out),
+        JsonVal::Arr(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                if pretty {
+                    out.push('\n');
+                    push_indent(out, depth + 1);
+                }
+                write_json_val(item, out, pretty, depth + 1);
+            }
+            if pretty {
+                out.push('\n');
+                push_indent(out, depth);
+            }
+            out.push(']');
+        }
+        JsonVal::Obj(entries) => {
+            if entries.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            out.push('{');
+            for (i, (k, v)) in entries.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                if pretty {
+                    out.push('\n');
+                    push_indent(out, depth + 1);
+                }
+                write_json_string(k, out);
+                out.push_str(if pretty { ": " } else { ":" });
+                write_json_val(v, out, pretty, depth + 1);
+            }
+            if pretty {
+                out.push('\n');
+                push_indent(out, depth);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn format_json(rest: &str) -> String {
+    let (style_line, raw) = match rest.split_once('\n') {
+        Some((s, r)) => (s.trim(), r),
+        None => return "ERR\tempty\tJSON input is empty.".to_string(),
+    };
+    let pretty = style_line != "compact";
+    let parsed = match parse_doc_or_ndjson(raw) {
+        Ok(p) => p,
+        Err((code, msg)) => return format!("ERR\t{code}\t{msg}"),
+    };
+    if parsed.parse_errors > 0 {
+        return "ERR\tinvalid_json\tCannot format NDJSON containing invalid lines.".to_string();
+    }
+    if parsed.more {
+        return "ERR\ttoo_large\tDocument exceeds 500 records.".to_string();
+    }
+    let sep = if parsed.format == "ndjson" {
+        if pretty { "\n\n" } else { "\n" }
+    } else {
+        ""
+    };
+    let mut out = format!("OK\t{}\n", parsed.format);
+    for (i, rec) in parsed.records.iter().enumerate() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        write_json_val(rec, &mut out, pretty, 0);
+    }
+    out
+}
+
 pub fn exec(input: &str) -> String {
     if let Some(rest) = input.strip_prefix("HIGHLIGHT\n") {
         highlight_json(rest)
@@ -820,6 +939,8 @@ pub fn exec(input: &str) -> String {
         schema_json(rest)
     } else if let Some(rest) = input.strip_prefix("QUERY\n") {
         query_json(rest)
+    } else if let Some(rest) = input.strip_prefix("FORMAT\n") {
+        format_json(rest)
     } else {
         "ERR\tunknown_mode\tUnknown json engine mode.".to_string()
     }
@@ -905,5 +1026,39 @@ mod tests {
     #[test]
     fn a_repeated_key_means_its_last_value() {
         assert_eq!(exec("QUERY\n$.a\n{\"a\":1,\"a\":2}"), "MATCHES\t1\t0\nVAL\t0\tnumber\t2");
+    }
+
+    #[test]
+    fn formats_json_and_ndjson_pretty_and_compact() {
+        let raw = r#"{"a":123456789012345678901234567890,"s":"hi\n\"q\"\u0007","empty":[],"obj":{}}"#;
+        let pretty = exec(&format!("FORMAT\npretty\n{raw}"));
+        assert_eq!(
+            pretty,
+            concat!(
+                "OK\tjson\n",
+                "{\n",
+                "  \"a\": 123456789012345678901234567890,\n",
+                "  \"s\": \"hi\\n\\\"q\\\"\\u0007\",\n",
+                "  \"empty\": [],\n",
+                "  \"obj\": {}\n",
+                "}"
+            )
+        );
+        let compact = exec(&format!("FORMAT\ncompact\n{raw}"));
+        assert_eq!(compact, format!("OK\tjson\n{raw}").replace("\\u0007", "\\u0007"));
+
+        let nd = "{\"a\":1}\n{\"a\":2}";
+        assert_eq!(
+            exec(&format!("FORMAT\npretty\n{nd}")),
+            "OK\tndjson\n{\n  \"a\": 1\n}\n\n{\n  \"a\": 2\n}"
+        );
+        assert_eq!(
+            exec(&format!("FORMAT\ncompact\n{nd}")),
+            "OK\tndjson\n{\"a\":1}\n{\"a\":2}"
+        );
+        assert!(exec("FORMAT\npretty\n{\"a\":1}\n{\"a\":2}\nbad").starts_with("ERR\tinvalid_json\t"));
+        assert!(exec("FORMAT\npretty\n{broken").starts_with("ERR\tinvalid_json\t"));
+        let over = vec!["{\"a\":1}"; 501].join("\n");
+        assert!(exec(&format!("FORMAT\ncompact\n{over}")).starts_with("ERR\ttoo_large\t"));
     }
 }
