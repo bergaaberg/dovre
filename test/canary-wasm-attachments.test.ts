@@ -101,3 +101,28 @@ test("SurfaceRegistry lets packs register custom SSR mounts without touching cor
   const reg = createSurfaceRegistry();
   assert.throws(() => reg.register("BAD_NAME!", () => html``), /Invalid surface mount/);
 });
+
+test("a crashed engine starts afresh, so the next call works", () => {
+  // run(1) locks the instance and traps; every later run() on that same instance traps too.
+  const crashy = new Uint8Array([
+    0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+    1, 10, 2, 0x60, 1, 0x7f, 1, 0x7f, 0x60, 0, 1, 0x7f, // (i32) -> i32, () -> i32
+    3, 4, 3, 0, 0, 1,
+    5, 3, 1, 0, 1,
+    6, 6, 1, 0x7f, 1, 0x41, 0, 0x0b,
+    7, 56, 5,
+    6, ...Buffer.from("memory"), 2, 0,
+    9, ...Buffer.from("input_buf"), 0, 0,
+    3, ...Buffer.from("run"), 0, 1,
+    10, ...Buffer.from("output_ptr"), 0, 2,
+    12, ...Buffer.from("max_capacity"), 0, 2,
+    10, 37, 3,
+    5, 0, 0x41, 0x80, 0x08, 0x0b,
+    23, 0, 0x23, 0, 0x04, 0x40, 0, 0x0b, 0x20, 0, 0x41, 1, 0x46, 0x04, 0x40, 0x41, 1, 0x24, 0, 0, 0x0b, 0x41, 0, 0x0b,
+    5, 0, 0x41, 0x80, 0x08, 0x0b,
+  ]);
+  const bridge = createWasmBridge(new WebAssembly.Module(crashy));
+  assert.equal(bridge.call("ok"), "");
+  assert.throws(() => bridge.call("x"), WebAssembly.RuntimeError);
+  assert.equal(bridge.call("ok"), "");
+});

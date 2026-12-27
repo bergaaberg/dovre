@@ -21,6 +21,8 @@ export type QueryPlanNode = {
   detail: string;
 };
 export type QueryPlanSummary = {
+  /** The plan couldn't be read, so its zeros are not counts. */
+  unread?: boolean;
   steps: number;
   scans: number;
   indexes: number;

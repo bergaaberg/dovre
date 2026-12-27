@@ -219,8 +219,12 @@ pub(crate) fn do_table(rest: &str) -> String {
         matched.sort_by(|a, b| {
             let ca = a.1.get(si).copied().unwrap_or("");
             let cb = b.1.get(si).copied().unwrap_or("");
+            // Numbers before text: comparing a number as text here and as a number there has no total
+            // order (9 < 10 < 1a < 9), and sort_by panics on that.
             let ord = match (parse_num(ca), parse_num(cb)) {
                 (Some(na), Some(nb)) => na.cmp(&nb),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
                 _ => ca.to_lowercase().cmp(&cb.to_lowercase()),
             };
             let directed = if desc { ord.reverse() } else { ord };
@@ -289,5 +293,19 @@ mod tests {
         assert_eq!(lines[5], "CSV\tBeta,\"$1,200\",12.5%,-42");
         assert_eq!(lines[6], "CSV\tGamma,$350,5.0%,\"hello, \"\"world\"\"\"");
         assert_eq!(lines[7], "CSV\tAlpha,$90,2.1%,'=SUM(A1)");
+    }
+
+    #[test]
+    fn sorts_a_column_that_mixes_numbers_and_text() {
+        let mut raw = String::from("TABLE\nv\tasc\t\t\t\t0\t0\t1\nHDR\tv\n");
+        for i in 0..240usize {
+            let n = (i * 97) % 211;
+            let v = if i % 3 == 0 { format!("{n}{}", (b'a' + (i % 6) as u8) as char) } else { n.to_string() };
+            raw.push_str(&format!("ROW\t{i}\t{v}\n"));
+        }
+        let out = exec(raw.trim_end());
+        assert!(out.starts_with("META\t240\t240"), "{out}");
+        let small = exec("TABLE\nv\tasc\t\t\t\t0\t0\t1\nHDR\tv\nROW\t0\t1a\nROW\t1\t10\nROW\t2\tNULL\nROW\t3\t9");
+        assert_eq!(small, "META\t4\t4\nIDX\t3\nIDX\t1\nIDX\t0\nIDX\t2");
     }
 }

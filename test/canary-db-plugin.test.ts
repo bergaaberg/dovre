@@ -297,7 +297,12 @@ test("dbPlugin isolates SQLITE_AUTH failures on PRAGMA index_list / EXPLAIN QUER
     assert.ok(objTbl && objTbl.kind === "table");
     assert.ok(objTbl.rows.some((r) => r.command === "packs db table v_orders"));
 
+    const logged = t.mock.method(console, "error", () => {});
     const viewDetail = await openView(ws, "packs db table v_orders");
+    // What couldn't be read is named and logged, and shows a dash rather than a zero.
+    assert.equal(logged.mock.callCount(), 2);
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "properties" && b.fields[0].value === "indexes, query plan"));
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "metrics" && b.items.some((m) => m.label === "Indexes" && m.value === "\u2014")));
     assert.equal(viewDetail.problem, undefined);
     assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "surface" && b.mount === "sql"));
     assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "table" && b.title === "Columns"));

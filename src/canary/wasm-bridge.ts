@@ -26,7 +26,8 @@ type BridgeExports = {
 };
 
 export function createWasmBridge(module: WebAssembly.Module): WasmBridge {
-  const wasm = new WebAssembly.Instance(module).exports as BridgeExports;
+  const start = () => new WebAssembly.Instance(module).exports as BridgeExports;
+  let wasm = start();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const legacyCapacity = typeof wasm.capacity === "function" ? wasm.capacity() : 0;
@@ -58,7 +59,14 @@ export function createWasmBridge(module: WebAssembly.Module): WasmBridge {
     if (inPtr === 0 && bytes.length > 0) throw new RangeError("Wasm attachment payload rejected");
     // Re-read wasm.memory.buffer after input_buf() and run() in case memory grew.
     new Uint8Array(wasm.memory.buffer, inPtr, bytes.length).set(bytes);
-    const outLen = wasm.run!(bytes.length);
+    let outLen: number;
+    try {
+      outLen = wasm.run!(bytes.length);
+    } catch (err) {
+      // A crash leaves the instance's buffers locked, so every later call would crash too. Start afresh.
+      wasm = start();
+      throw err;
+    }
     if (outLen === 0) return "";
     const outPtr = wasm.output_ptr!();
     return decoder.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen));

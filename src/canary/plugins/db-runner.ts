@@ -10,6 +10,7 @@ import {
   runSafeDbQuery,
   sanitizeCell,
   sanitizeSqlFallback,
+  scansOf,
   type SafeDbQueryResult,
 } from "./db.ts";
 import type { TableEngine } from "./table.ts";
@@ -38,16 +39,18 @@ function normViewer(viewer?: string): string | undefined {
   return !v || v === "local" ? undefined : v;
 }
 
+/**
+ * Runs live in one Worker copy's memory. Their ids are random, so a link that reaches another copy
+ * finds nothing there instead of that copy's own first query.
+ */
 export function createDbRunStore(maxPerViewer = 20): DbRunStore {
   const cap = Math.max(1, Math.min(100, Math.floor(maxPerViewer)));
   const items: DbRunEntry[] = [];
-  let seq = 0;
 
   return {
     save(entry) {
-      seq += 1;
       const owner = normViewer(entry.owner);
-      const saved: DbRunEntry = { ...entry, id: `q-${seq}`, ...(owner ? { owner } : {}) };
+      const saved: DbRunEntry = { ...entry, id: `q-${crypto.randomUUID().slice(0, 13)}`, ...(owner ? { owner } : {}) };
       items.push(saved);
       let owned = 0;
       for (let i = items.length - 1; i >= 0; i--) {
@@ -230,7 +233,7 @@ export function createDbActionHandler(opts: {
           items: [
             { label: "Matched rows", value: `${matchedRows.length} / ${rows.length}`, tone: matchedRows.length > 0 ? "ok" : "warn" },
             { label: "Columns", value: String(columns.length) },
-            { label: "Table scans", value: String(plan.scans), tone: plan.scans > 0 ? "bad" : "ok" },
+            { label: "Table scans", ...scansOf(plan) },
             { label: "Sort", value: sortCol ? `${sanitizeCell(sortCol, 24)} ${dir}` : "original" },
           ],
         },
@@ -330,9 +333,9 @@ export function buildQueryViewBlocks(baseCmd: string, recentRuns: readonly DbRun
       id: run.id,
       sql: sanitizeCell(run.sql, 100),
       rows: String(run.result.rows.length),
-      scans: String(run.result.plan.scans),
+      scans: scansOf(run.result.plan).value,
     },
-    tones: { scans: run.result.plan.scans > 0 ? "bad" : "ok" },
+    tones: { scans: scansOf(run.result.plan).tone },
   }));
   return [
     dbTabsBlock(baseCmd, "query"),

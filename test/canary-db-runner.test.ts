@@ -7,8 +7,15 @@ import { createWorkspaceApp } from "../src/canary/app.ts";
 import { hostedAccessAuth } from "../src/canary/auth.ts";
 import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import { openView, viewFor, workspace } from "../src/canary/pack.ts";
-import { composePlugins, createDbPluginBundle, defaultSurfacePlugins, logsPlugin } from "../src/canary/plugins.ts";
+import { composePlugins, createDbPluginBundle, createTableEngine, defaultSurfacePlugins, logsPlugin } from "../src/canary/plugins.ts";
 import { resolver } from "../src/canary/resolve.ts";
+
+/** The run a redirect points to. */
+function runIdOf(location: string): string {
+  const id = /packs db run (q-[0-9a-f-]+)/.exec(decodeURIComponent(location))?.[1];
+  assert.ok(id, `expected a saved run in ${location}`);
+  return id;
+}
 
 let cachedRunnerMods:
   | {
@@ -118,7 +125,7 @@ test("db runner UI: hosted viewer isolation, guarded POST /act, safe CSV, and er
     }));
     assert.equal(runPost.status, 303);
     const loc = runPost.headers.get("location") ?? "";
-    assert.ok(loc.includes("packs%20db%20run%20q-1") || loc.includes("packs+db+run+q-1"), `unexpected redirect: ${loc}`);
+    assert.match(decodeURIComponent(loc), /packs db run q-[0-9a-f-]{13}$/);
 
     // Alice views saved run with SSR SQL highlight, plan, sanitized rows, and safe CSV.
     const aliceRun = await app.fetch(new Request(`${origin}${loc}`, { headers: { "x-test-user": "alice@example.com" } }));
@@ -258,7 +265,7 @@ test("localLive connects dbPlugin and runs guarded SQL queries against its SQLit
     }));
     assert.equal(post.status, 303);
     const loc = post.headers.get("location") ?? "";
-    assert.match(decodeURIComponent(loc), /packs db run q-1/);
+    assert.match(decodeURIComponent(loc), /packs db run q-[0-9a-f-]{13}$/);
     const page = await (await app.fetch(new Request(`http://localhost${loc}`, {
       headers: { cookie: "dovre_canary=live-tok" },
     }))).text();
@@ -319,6 +326,7 @@ test("db.filter filters and numerically sorts saved runs via table.wasm with zer
     }));
     assert.equal(qPost.status, 303);
     const qLoc = qPost.headers.get("location") ?? "";
+    const runId = runIdOf(qLoc);
     const runHtml = await (await app.fetch(new Request(`${origin}${qLoc}`, { headers: { "x-test-user": "alice@example.com" } }))).text();
     assert.ok(runHtml.includes("Filter &amp; sort") || runHtml.includes("Filter & sort"));
 
@@ -328,10 +336,10 @@ test("db.filter filters and numerically sorts saved runs via table.wasm with zer
       method: "POST",
       headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-test-user": "alice@example.com" },
       body: new URLSearchParams({
-        command: "packs db run q-1",
+        command: `packs db run ${runId}`,
         actionId: "filter-sql",
         op: "db.filter",
-        version: "q-1",
+        version: runId,
         field_query: "a",
         field_sort_col: "amount",
         field_dir: "desc",
@@ -341,7 +349,7 @@ test("db.filter filters and numerically sorts saved runs via table.wasm with zer
     assert.equal(fPost.status, 303);
     assert.equal(prepareCount, beforeFilter, "db.filter must not execute any extra DB queries");
     const fLoc = fPost.headers.get("location") ?? "";
-    assert.match(decodeURIComponent(fLoc), /packs db run q-2/);
+    assert.notEqual(runIdOf(fLoc), runId);
 
     const fHtml = await (await app.fetch(new Request(`${origin}${fLoc}`, { headers: { "x-test-user": "alice@example.com" } }))).text();
     const posDelta = fHtml.indexOf("Delta unrelated");
@@ -357,10 +365,10 @@ test("db.filter filters and numerically sorts saved runs via table.wasm with zer
       method: "POST",
       headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-test-user": "bob@example.com" },
       body: new URLSearchParams({
-        command: "packs db run q-1",
+        command: `packs db run ${runId}`,
         actionId: "filter-sql",
         op: "db.filter",
-        version: "q-1",
+        version: runId,
         field_query: "beta",
         field_sort_col: "amount",
         field_dir: "desc",
@@ -382,10 +390,27 @@ test("db.filter filters and numerically sorts saved runs via table.wasm with zer
     const worker = createHostedWorker({ wasm: new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")), dbWasm, tableWasm, authOverrides: { fetchFn: jwksFetch } });
     const wq = await worker.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: "packs db query", actionId: "run-sql", op: "db.query", version: "readonly-v1", field_sql: "SELECT label, amount FROM invoices", field_limit: "25" }) }), env);
     assert.equal(wq.status, 303);
-    const wf = await worker.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: "packs db run q-1", actionId: "filter-sql", op: "db.filter", version: "q-1", field_query: "beta", field_sortCol: "amount", field_dir: "desc", field_csv: "on" }) }), env);
+    const wid = runIdOf(wq.headers.get("location") ?? "");
+    const wf = await worker.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: `packs db run ${wid}`, actionId: "filter-sql", op: "db.filter", version: wid, field_query: "beta", field_sort_col: "amount", field_dir: "desc", field_csv: "on" }) }), env);
     assert.equal(wf.status, 303);
-    assert.match(decodeURIComponent(wf.headers.get("location") ?? ""), /packs db run q-2/);
+    assert.notEqual(runIdOf(wf.headers.get("location") ?? ""), wid);
+
+    // Another copy of the Worker says it doesn't have that run, instead of showing its own first one.
+    const other = createHostedWorker({ wasm: new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")), dbWasm, tableWasm, authOverrides: { fetchFn: jwksFetch } });
+    await other.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: "packs db query", actionId: "run-sql", op: "db.query", version: "readonly-v1", field_sql: "SELECT 'elsewhere' AS label", field_limit: "25" }) }), env);
+    const missed = await (await other.fetch(new Request(`${origin}/?q=${encodeURIComponent(`packs db run ${wid}`)}`, { headers: jwtHeaders }), env)).text();
+    assert.ok(missed.includes("was not found for this viewer") && !missed.includes("elsewhere"));
   } finally {
     raw.close();
   }
+});
+
+test("sorting a column that mixes numbers and text puts the numbers first", (t) => {
+  const mods = loadRunnerTestMods(t);
+  if (!mods) return;
+  const engine = createTableEngine(mods.tableWasm);
+  const rows = Array.from({ length: 240 }, (_, i) => [`${(i * 97) % 211}${i % 3 === 0 ? "abcdef"[i % 6] : ""}`]);
+  assert.equal(engine.queryTable(["v"], rows, { sortCol: "v", dir: "asc" }).matchedRows, 240);
+  const mixed = [["1a"], ["10"], ["NULL"], ["9"]];
+  assert.deepEqual(engine.queryTable(["v"], mixed, { sortCol: "v", dir: "asc" }).indices, [3, 1, 0, 2]);
 });
