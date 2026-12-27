@@ -2,6 +2,7 @@ import type { Logged } from "../../actions/deploys.ts";
 import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
+import type { AppsReader } from "../launchpad.ts";
 import type { Pack, Workspace } from "../pack.ts";
 import type { CommandEngine } from "../resolve.ts";
 import type { Plugin } from "../plugin.ts";
@@ -40,6 +41,8 @@ export type WorkspaceHostOptions = {
   loadTasks?: () => Promise<TasksPayload>;
   loadSessions?: () => Promise<AgentSessionRecord[]>;
   extraPacks?: () => readonly Pack[];
+  /** The apps Launchpad shows; without it there's no Launchpad. */
+  apps?: AppsReader;
   rexAgents?: readonly AgentHarness[];
   rexControlEnabled?: boolean;
   timeZone?: string;

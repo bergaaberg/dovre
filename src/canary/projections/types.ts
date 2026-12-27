@@ -13,6 +13,8 @@ export type AttentionItem = {
   id: string;
   dedupeKey?: string;
   kind: AttentionKind;
+  /** What to call it, where the kind's own label (such as "CI failed") would be wrong. */
+  label?: string;
   title: string;
   note?: string;
   timestamp: number;

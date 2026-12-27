@@ -48,7 +48,7 @@ function dedupeBy<T extends { id: string; dedupeKey?: string }>(
 function attentionRows(items: readonly AttentionItem[]): Row[] {
   return items.map((item) => ({
     title: item.title,
-    note: item.note ?? ATTENTION_LABEL[item.kind],
+    note: item.note ?? item.label ?? ATTENTION_LABEL[item.kind],
     ...(item.command ? { command: item.command } : {}),
     ...(item.icon ? { icon: item.icon } : {}),
   }));
@@ -168,7 +168,7 @@ export function projectHomeViews(
         { key: "status", label: "Status", priority: "primary" },
         { key: "note", label: "Context", priority: "secondary" },
       ],
-      rows: tableRows(nowUrgent, (i) => ATTENTION_LABEL[i.kind], (i) => ({ status: ATTENTION_TONE[i.kind] })),
+      rows: tableRows(nowUrgent, (i) => i.label ?? ATTENTION_LABEL[i.kind], (i) => ({ status: ATTENTION_TONE[i.kind] })),
       empty: staleSummary ? `Nothing urgent yet. ${staleSummary}.` : "Nothing waiting for you right now.",
     },
     ...(active.length > 0

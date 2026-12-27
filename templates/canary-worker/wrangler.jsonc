@@ -34,9 +34,11 @@
       "migrations_dir": "../dovre/migrations"
     }
   ],
-  // Optional service binding for hosted Skribb ops pack:
+  // Optional service bindings: Skribb's ops pack, and one APP_<NAME> for each app on Launchpad
+  // (`pnpm launchpad new ../my-app` in ../dovre starts one).
   // "services": [
-  //   { "binding": "SKRIBB", "service": "skribb-web", "entrypoint": "Ops" }
+  //   { "binding": "SKRIBB", "service": "skribb-web", "entrypoint": "Ops" },
+  //   { "binding": "APP_MY_APP", "service": "my-app", "entrypoint": "Ops" }
   // ],
   "triggers": { "crons": ["*/5 * * * *"] },
   "build": {

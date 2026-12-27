@@ -59,7 +59,11 @@ Uncomment the `services` block in `wrangler.jsonc` to bind `SKRIBB`.
 
 A report that fails says so on its tab. If it worked earlier, its last answer stays up, marked with the time it's from; a failure never shows as a zero.
 
-## 6. Develop locally and deploy
+## 6. Connect your apps to Launchpad
+
+Each app is one service binding named `APP_<NAME>`. See [LAUNCHPAD.md](LAUNCHPAD.md).
+
+## 7. Develop locally and deploy
 
 ```bash
 pnpm typecheck
