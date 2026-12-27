@@ -24,6 +24,7 @@ import {
   validateFields,
 } from "./validate-actions.ts";
 import { validateStreamBlock } from "./validate-stream.ts";
+import { validateSurfaceBlock } from "./validate-surface.ts";
 
 function validateLeafBlock(
   block: unknown,
@@ -228,6 +229,8 @@ function validateLeafBlock(
     }
     case "stream":
       return validateStreamBlock(block, path);
+    case "surface":
+      return validateSurfaceBlock(block, path);
     case "tabs": {
       if (!Array.isArray(block.items) || block.items.length === 0 || block.items.length > BLOCK_LIMITS.maxTabs) {
         throw new Error(`Invalid tabs items at ${path}.items`);

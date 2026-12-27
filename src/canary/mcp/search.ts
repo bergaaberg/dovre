@@ -28,6 +28,9 @@ function pushLeafTexts(block: LeafBlock, out: string[]): void {
     case "tabs":
       for (const t of block.items) out.push(t.label);
       return;
+    case "surface":
+      out.push(`${block.title ?? ""} ${block.fallback.slice(0, 500)}`.trim());
+      return;
     case "bar":
     case "chart":
       return;

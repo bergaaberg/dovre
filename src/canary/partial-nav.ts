@@ -64,6 +64,7 @@ if (!prompt) {
       const curAside = document.querySelector(".cx-frame aside");
       if (nextAside && curAside) curAside.replaceWith(nextAside);
       curMain.replaceWith(nextMain);
+      mountCanarySurfaces(document);
       const nextSkin = page.querySelector(".cx-skin-toggle");
       const curSkin = document.querySelector(".cx-skin-toggle");
       if (nextSkin && curSkin) curSkin.replaceWith(nextSkin);

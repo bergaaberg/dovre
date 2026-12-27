@@ -172,6 +172,19 @@ export type TabsBlock = {
   items: TabItem[];
 };
 
+export type SurfaceMount = "diff" | "terminal" | "sql" | "markdown";
+export type SurfacePropValue = string | number | boolean;
+
+/** Host-owned declarative mount point for interactive pack surfaces with deterministic text fallback. */
+export type SurfaceBlock = {
+  kind: "surface";
+  id: string;
+  mount: SurfaceMount;
+  title?: string;
+  fallback: string;
+  props?: Record<string, SurfacePropValue>;
+};
+
 export type LeafBlock =
   | MetricsBlock
   | BarBlock
@@ -180,7 +193,8 @@ export type LeafBlock =
   | PropertiesBlock
   | ColumnsBlock
   | StreamBlock
-  | TabsBlock;
+  | TabsBlock
+  | SurfaceBlock;
 
 export type SectionBlock = {
   kind: "section";
@@ -206,6 +220,9 @@ export const BLOCK_LIMITS = {
   maxStreamEntries: 100,
   maxStreamText: 2000,
   maxTabs: 12,
+  maxSurfaceFallback: 16_000,
+  maxSurfaceProps: 16,
+  maxSurfacePropValue: 1000,
   maxBulkItems: 50,
   maxTableColumns: 10,
   maxTableRows: 200,
