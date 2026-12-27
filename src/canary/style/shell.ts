@@ -3,11 +3,13 @@ export const SHELL_CSS = String.raw`
 .cx a:hover, .cx a[aria-current] { background: var(--cx-accent-wash); color: var(--cx-accent); }
 .cx svg { width: 19px; height: 19px; flex: none; color: var(--cx-accent); }
 .cx header, .cx header strong, .cx header nav, .cx form { display: flex; align-items: center; gap: 10px; }
-.cx header { border-bottom: 1px solid var(--cx-edge); padding: 8px 24px; }
+.cx header { border-bottom: 1px solid var(--cx-edge); padding: 8px 24px; flex-wrap: wrap; row-gap: 6px; }
+.cx header :is(strong, button, a, select) { white-space: nowrap; flex-shrink: 0; }
 .cx header strong { font: 600 24px var(--cx-display); letter-spacing: -.8px; }
 .cx[data-skin="workbench"] header strong { font-size: 20px; letter-spacing: -.4px; }
 .cx header strong svg { width: 28px; height: 28px; }
 .cx header nav { margin-left: auto; gap: 2px; font-size: 14px; }
+.cx header small { white-space: nowrap; }
 .cx small { display: block; color: var(--cx-muted); font: 400 13px/1.55 var(--cx-sans); }
 .cx-frame { display: grid; grid-template-columns: clamp(188px,15vw,260px) minmax(0,1fr); min-height: calc(100dvh - 61px); }
 .cx aside { padding: 20px 12px; background: var(--cx-surface); border-right: 1px solid var(--cx-edge); font-size: 14px; }
@@ -107,5 +109,7 @@ export const SHELL_CSS = String.raw`
 .cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: 7px; white-space: nowrap; }
 .cx-checkout-form { display: flex; align-items: center; gap: 6px; }
 .cx-checkout-form select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--cx-edge); border-radius: 7px; background: var(--cx-bg); color: inherit; font: 500 13px var(--cx-mono); max-width: 180px; }
-@media(max-width: 780px) { .cx-skin-toggle, .cx-checkout-form { display: none; } }
+@media(max-width: 1080px) { .cx header small, #cx-find kbd { display: none; } }
+@media(max-width: 900px) { #cx-find span { display: none; } }
+@media(max-width: 780px) { .cx .cx-skin-toggle, .cx .cx-checkout-form { display: none; } }
 `;

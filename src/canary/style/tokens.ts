@@ -41,7 +41,7 @@ body > svg:first-child { display: none; }
   font-family: var(--cx-sans);
   min-height: 100dvh;
   overflow-x: clip;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .cx[data-skin="workbench"] {
   /* Semantic tokens: Slate Workbench (compact preset) */

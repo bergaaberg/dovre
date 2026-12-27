@@ -107,6 +107,12 @@ test("CANARY_STYLE defines semantic tokens, legacy aliases, block primitives, an
 
   assert.match(CANARY_STYLE, /max-width:\s*1680px/);
   assert.match(CANARY_STYLE, /overflow-x:\s*clip/);
+  assert.match(CANARY_STYLE, /overflow-wrap:\s*break-word/);
+  assert.doesNotMatch(CANARY_STYLE, /overflow-wrap:\s*anywhere/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-bar-svg\s*\{/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-chart-svg\s*\{/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-skin-toggle,\s*\.cx \.cx-checkout-form\s*\{\s*display:\s*none;/);
+  assert.match(CANARY_STYLE, /\.cx-table thead th\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(CANARY_STYLE, /@media\(max-width:\s*760px\)/);
   assert.match(CANARY_STYLE, /@media\(max-height:\s*500px\)/);
   assert.doesNotMatch(STYLE, /--cx-/);
