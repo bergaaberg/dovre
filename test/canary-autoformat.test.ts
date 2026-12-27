@@ -115,6 +115,65 @@ test("dbEngine.formatSql formats clauses, subqueries, BETWEEN, comments, and pre
   if (!empty.ok) assert.equal(empty.code, "empty");
 });
 
+test("a formatted query runs the same: same rows, same column names", (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const dbEngine = createDbEngine(mods.dbWasm);
+  const { raw } = openDb({ path: ":memory:" });
+  raw.exec(`CREATE TABLE fmt (id INTEGER, "Størrelse" TEXT, key TEXT, a REAL, b REAL, j TEXT);
+    INSERT INTO fmt VALUES (1, 'x', 'k', 5, 2, '{"q":{"w":3}}'), (2, 'y', NULL, -1, 7, '{"q":4}')`);
+  const run = (sql: string) => {
+    const stmt = raw.prepare(sql);
+    return [stmt.columns().map((c) => c.name), stmt.all().map((r) => Object.values(r as object))];
+  };
+  for (const sql of [
+    "select id, Størrelse as på from fmt",
+    "select x'4142' as v, 0x1F as w, 1e-3 as z",
+    "select - -1 as v, 3 - -1 as w, - - a as x from fmt",
+    "select j->'$.q' as v, j->>'$.q' as w from fmt",
+    "select 1<<2 as v, 5>>1 as w, 5&1 as x, 'a'||'b' as y, ~5 as z, a<>b as q from fmt",
+    "select .5 as v, a*.5 as w from fmt",
+    "select count(*) as count from fmt",
+    "select id as key, a text from fmt where a is not distinct from 5",
+    "select id, -- the id\n a -- the a\nfrom fmt -- all\n-- of them\norder by id",
+    "select id, sum(a) over (partition by key order by b) as s from fmt",
+    "select id from fmt where a between -5 and 5 and b in(2,7) union all select 9 as id",
+  ]) {
+    const res = dbEngine.formatSql(sql);
+    assert.ok(res.ok, sql);
+    assert.deepEqual(run(res.sql), run(sql), res.sql);
+    assert.deepEqual(dbEngine.formatSql(res.sql), res, "formatting twice changes nothing");
+  }
+  const over = dbEngine.formatSql("select id, sum(a) over (partition by key order by b) as s from fmt");
+  assert.ok(over.ok && over.sql.includes("OVER (PARTITION BY key ORDER BY b)"));
+  const notes = dbEngine.formatSql("select id, -- the id\n a from fmt");
+  assert.ok(notes.ok && notes.sql.startsWith("SELECT\n  id, -- the id\n  a\n"));
+  assert.equal(dbEngine.formatSql("select 'open").ok, false);
+  raw.close();
+});
+
+test("formatting JSON copies strings and numbers as they were written", (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const jsonEngine = createJsonEngine(mods.jsonWasm);
+  const raw = String.raw`{"half":"\ud800x","mark":"\u202e","n":1.0,"e":1E5,"a":1,"a":2,"s":"{ [ , : \" "}`;
+  const res = jsonEngine.formatJson(raw, "compact");
+  assert.ok(res.ok);
+  assert.equal(res.text, raw);
+});
+
+test("formatting Markdown leaves hashtags, rules and code alone", (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const mdEngine = createMarkdownEngine(mods.mdWasm);
+  for (const text of [
+    "#123 is fixed\n#tag",
+    "* * *",
+    "text\n\n    # a comment\n    * code\n\nend",
+    "````md\n```\n* a\n```\n#b\n````",
+  ]) assert.deepEqual(mdEngine.formatMarkdown(text), { ok: true, text });
+});
+
 test("jsonEngine.formatJson formats JSON/NDJSON pretty & compact and refuses lossy input", (t) => {
   const mods = loadMods(t);
   if (!mods) return;
@@ -293,6 +352,10 @@ test("POST /api/format enforces auth, strictOrigin, byte limits, and formats SQL
   const jCompact = await post({ pack: "json", action: "json", text: '{\n  "a": 1\n}', mode: "compact" });
   assert.equal(jCompact.status, 200);
   assert.deepEqual(await jCompact.json(), { ok: true, text: '{"a":1}', changed: true });
+
+  // NDJSON keeps one record per line.
+  const jLines = await post({ pack: "json", action: "json", text: '{"a": 1}\n{"a": 2}' });
+  assert.deepEqual(await jLines.json(), { ok: true, text: '{"a":1}\n{"a":2}', changed: true });
 
   // Invalid JSON returns 400 cleanly.
   const jBad = await post({ pack: "json", action: "json", text: "{oops" });

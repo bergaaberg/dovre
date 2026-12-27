@@ -816,87 +816,54 @@ fn query_json(rest: &str) -> String {
     out.join("\n")
 }
 
-fn write_json_string(s: &str, out: &mut String) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push('"');
-    for ch in s.chars() {
+/// Lay out a document that parsed, copying every string and number as written.
+fn write_json_layout(raw: &str, out: &mut String, pretty: bool) {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut opened = false;
+    let newline = |out: &mut String, depth: usize| {
+        if pretty {
+            out.push('\n');
+            for _ in 0..depth {
+                out.push_str("  ");
+            }
+        }
+    };
+    for ch in raw.chars() {
+        if in_str {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if matches!(ch, ' ' | '\t' | '\r' | '\n') {
+            continue;
+        }
+        let closes = matches!(ch, '}' | ']');
+        if closes {
+            depth = depth.saturating_sub(1);
+        }
+        // An empty object or array stays `{}` or `[]`.
+        if opened != closes {
+            newline(out, depth);
+        }
+        opened = false;
+        out.push(ch);
         match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let b = c as u8;
-                out.push_str("\\u00");
-                out.push(HEX[(b >> 4) as usize] as char);
-                out.push(HEX[(b & 0x0f) as usize] as char);
+            '"' => in_str = true,
+            '{' | '[' => {
+                depth += 1;
+                opened = true;
             }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-fn push_indent(out: &mut String, depth: usize) {
-    for _ in 0..depth {
-        out.push_str("  ");
-    }
-}
-
-fn write_json_val(val: &JsonVal, out: &mut String, pretty: bool, depth: usize) {
-    match val {
-        JsonVal::Null => out.push_str("null"),
-        JsonVal::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        JsonVal::Num(n) => out.push_str(n),
-        JsonVal::Str(s) => write_json_string(s, out),
-        JsonVal::Arr(items) => {
-            if items.is_empty() {
-                out.push_str("[]");
-                return;
-            }
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if pretty {
-                    out.push('\n');
-                    push_indent(out, depth + 1);
-                }
-                write_json_val(item, out, pretty, depth + 1);
-            }
-            if pretty {
-                out.push('\n');
-                push_indent(out, depth);
-            }
-            out.push(']');
-        }
-        JsonVal::Obj(entries) => {
-            if entries.is_empty() {
-                out.push_str("{}");
-                return;
-            }
-            out.push('{');
-            for (i, (k, v)) in entries.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if pretty {
-                    out.push('\n');
-                    push_indent(out, depth + 1);
-                }
-                write_json_string(k, out);
-                out.push_str(if pretty { ": " } else { ":" });
-                write_json_val(v, out, pretty, depth + 1);
-            }
-            if pretty {
-                out.push('\n');
-                push_indent(out, depth);
-            }
-            out.push('}');
+            ',' => newline(out, depth),
+            ':' if pretty => out.push(' '),
+            _ => {}
         }
     }
 }
@@ -917,17 +884,18 @@ fn format_json(rest: &str) -> String {
     if parsed.more {
         return "ERR\ttoo_large\tDocument exceeds 500 records.".to_string();
     }
-    let sep = if parsed.format == "ndjson" {
-        if pretty { "\n\n" } else { "\n" }
-    } else {
-        ""
-    };
-    let mut out = format!("OK\t{}\n", parsed.format);
-    for (i, rec) in parsed.records.iter().enumerate() {
+    if parsed.format != "ndjson" {
+        let mut out = "OK\tjson\n".to_string();
+        write_json_layout(raw, &mut out, pretty);
+        return out;
+    }
+    let sep = if pretty { "\n\n" } else { "\n" };
+    let mut out = "OK\tndjson\n".to_string();
+    for (i, line) in raw.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         if i > 0 {
             out.push_str(sep);
         }
-        write_json_val(rec, &mut out, pretty, 0);
+        write_json_layout(line.trim(), &mut out, pretty);
     }
     out
 }

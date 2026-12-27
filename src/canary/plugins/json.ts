@@ -43,7 +43,9 @@ export function createJsonFormatHandler(jsonEngine: JsonEngine): PackFormatHandl
   return (input) => {
     if (input.action !== "json") return undefined;
     const style = input.mode === "compact" ? "compact" : "pretty";
-    const res = jsonEngine.formatJson(input.text, style);
+    let res = jsonEngine.formatJson(input.text, style);
+    // One record per line is what makes it NDJSON.
+    if (res.ok && res.format === "ndjson" && style === "pretty") res = jsonEngine.formatJson(input.text, "compact");
     return res.ok ? { ok: true, text: res.text } : res;
   };
 }

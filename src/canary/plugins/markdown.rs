@@ -289,7 +289,10 @@ fn format_markdown_heading(line: &str) -> Option<String> {
     if after.is_empty() {
         return None;
     }
-    // Skip hashtags like "#foo" only if no space and not strictly ATX? Plan: "#{1,6} followed by non-# text".
+    // `#123` and `#tag` are text; only `##` and up without a space is a heading someone mistyped.
+    if hashes == 1 && !after.starts_with([' ', '\t']) {
+        return None;
+    }
     if after.starts_with('#') {
         return None;
     }
@@ -300,7 +303,40 @@ fn format_markdown_heading(line: &str) -> Option<String> {
     Some(format!("{} {text}", &trimmed[..hashes]))
 }
 
+/// `* * *` is a line across the page, not a list.
+fn is_markdown_rule(line: &str) -> bool {
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first) = marks.next() else { return false };
+    matches!(first, '*' | '-' | '_') && {
+        let rest: Vec<char> = marks.collect();
+        rest.len() >= 2 && rest.iter().all(|&c| c == first)
+    }
+}
+
+/// Columns of indentation; four or more outside a list is a code block.
+fn markdown_indent(line: &str) -> usize {
+    let mut width = 0;
+    for b in line.bytes() {
+        match b {
+            b' ' => width += 1,
+            b'\t' => width += 4 - width % 4,
+            _ => break,
+        }
+    }
+    width
+}
+
+fn is_markdown_item(line: &str) -> bool {
+    let rest = line.trim_start();
+    let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let numbered = digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") "));
+    numbered || rest.starts_with("* ") || rest.starts_with("+ ") || rest.starts_with("- ")
+}
+
 fn format_markdown_list(line: &str) -> Option<String> {
+    if is_markdown_rule(line) {
+        return None;
+    }
     let indent_len = line.bytes().take_while(|&b| b == b' ' || b == b'\t').count();
     let indent = &line[..indent_len];
     let rest = &line[indent_len..];
@@ -338,7 +374,9 @@ fn format_markdown(raw: &str) -> String {
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut out: Vec<String> = Vec::new();
-    let mut in_fence: Option<char> = None;
+    let mut in_fence: Option<(char, usize)> = None;
+    let mut in_list = false;
+    let mut in_code = false;
     let mut prev_was_heading = false;
     let mut just_closed_fence = false;
 
@@ -351,11 +389,11 @@ fn format_markdown(raw: &str) -> String {
     };
 
     for line in lines {
-        if let Some(ch) = in_fence {
+        if let Some((ch, open)) = in_fence {
             out.push(line.to_string());
             let trimmed = line.trim_start();
             let count = trimmed.bytes().take_while(|&b| b == ch as u8).count();
-            if count >= 3 && trimmed[count..].trim().is_empty() {
+            if count >= open && trimmed[count..].trim().is_empty() {
                 in_fence = None;
                 prev_was_heading = false;
                 just_closed_fence = true;
@@ -363,11 +401,31 @@ fn format_markdown(raw: &str) -> String {
             continue;
         }
 
+        // An indented code block is copied as written.
+        if !line.trim().is_empty() {
+            let deep = markdown_indent(line) >= 4;
+            let after_blank = out.last().map_or(true, |l| l.is_empty());
+            in_code = deep && !in_list && (in_code || after_blank);
+            if in_code {
+                out.push(line.to_string());
+                prev_was_heading = false;
+                just_closed_fence = false;
+                continue;
+            }
+            if is_markdown_item(line) && !is_markdown_rule(line) {
+                in_list = true;
+            } else if markdown_indent(line) == 0 {
+                in_list = false;
+            }
+        }
+
         let trimmed_start = line.trim_start();
-        if let Some(fence_ch) = if trimmed_start.starts_with("```") {
-            Some('`')
-        } else if trimmed_start.starts_with("~~~") {
-            Some('~')
+        let ticks = trimmed_start.bytes().take_while(|&b| b == b'`').count();
+        let tildes = trimmed_start.bytes().take_while(|&b| b == b'~').count();
+        if let Some(fence_ch) = if ticks >= 3 && !trimmed_start[ticks..].contains('`') {
+            Some(('`', ticks))
+        } else if tildes >= 3 {
+            Some(('~', tildes))
         } else {
             None
         } {
@@ -381,6 +439,10 @@ fn format_markdown(raw: &str) -> String {
 
         let cleaned = strip_trailing_ws_keep_break(line);
         if cleaned.is_empty() {
+            if in_code {
+                out.push(line.to_string());
+                continue;
+            }
             if out.last().is_some_and(|l| !l.is_empty()) {
                 out.push(String::new());
             }

@@ -206,6 +206,11 @@ function mountAssistInputs(root) {
         const data = await res.json().catch(() => null);
         if (myCtl.signal.aborted || el.value !== sentText) return;
         if (res.ok && data && data.ok && typeof data.text === "string") {
+          // The browser would cut the text off at the field's limit.
+          if (el.maxLength >= 0 && data.text.length > el.maxLength) {
+            showStatus("Formatted, this is longer than the " + el.maxLength + " characters the field takes.", true);
+            return;
+          }
           showStatus("", false);
           if (data.text !== el.value) {
             applyText(data.text, 0, el.value.length);
@@ -325,7 +330,7 @@ function mountAssistInputs(root) {
     });
     el.addEventListener("keydown", e => {
       if (e.isComposing) return;
-      if (canFormat && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "f") {
+      if (canFormat && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyF" || e.key.toLowerCase() === "f")) {
         e.preventDefault();
         runFormat();
         return;
