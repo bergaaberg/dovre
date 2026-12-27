@@ -75,14 +75,26 @@ export {
   type SqlTokenKind,
 } from "./plugins/db-engine.ts";
 export {
+  createDbPluginBundle,
   dbPack,
   dbPlugin,
   runSafeDbQuery,
   sanitizeCell,
   type DbPackOptions,
+  type DbPluginBundle,
   type DbPluginOptions,
   type SafeDbQueryResult,
 } from "./plugins/db.ts";
+export {
+  buildQueryViewBlocks,
+  buildRunViewBlocks,
+  createDbActionHandler,
+  createDbRunStore,
+  dbTabsBlock,
+  sqlQueryAction,
+  type DbRunEntry,
+  type DbRunStore,
+} from "./plugins/db-runner.ts";
 
 export function defaultSurfacePlugins(modules: {
   markdown?: WebAssembly.Module;
