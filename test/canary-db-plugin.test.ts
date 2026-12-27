@@ -259,3 +259,65 @@ test("dbPlugin explores live SQLite schema, resolves underscore table names, and
     raw.close();
   }
 });
+
+test("dbPlugin isolates SQLITE_AUTH failures on PRAGMA index_list / EXPLAIN QUERY PLAN and loads views", async (t) => {
+  const mods = loadDbTestMods(t);
+  if (!mods) return;
+  const { dbWasm, tableWasm, dbEngine, core } = mods;
+  const { DB, raw } = openDb({ path: ":memory:" });
+  try {
+    raw.exec(`
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, amount TEXT NOT NULL);
+      INSERT INTO orders (id, amount) VALUES (1, '$90'), (2, '$1,200');
+      CREATE VIEW v_orders AS SELECT id, amount FROM orders;
+    `);
+    const restricted = new Proxy(DB, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            if (/^PRAGMA index_list/i.test(sql) || /^EXPLAIN QUERY PLAN/i.test(sql)) {
+              throw new Error("D1_ERROR: not authorized: SQLITE_AUTH");
+            }
+            return target.prepare(sql);
+          };
+        }
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+
+    const composed = composePlugins([dbPlugin({ wasm: dbWasm, db: restricted, tableWasm })]);
+    const ws = workspace("DB View Test", composed.packsFor({ now: Date.now() }), () => [
+      { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
+      { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
+    ]);
+
+    const overview = await openView(ws, "packs db");
+    const objTbl = overview.view?.blocks?.find((b) => b.kind === "table");
+    assert.ok(objTbl && objTbl.kind === "table");
+    assert.ok(objTbl.rows.some((r) => r.command === "packs db table v_orders"));
+
+    const logged = t.mock.method(console, "error", () => {});
+    const viewDetail = await openView(ws, "packs db table v_orders");
+    // What couldn't be read is named and logged, and shows a dash rather than a zero.
+    assert.equal(logged.mock.callCount(), 2);
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "properties" && b.fields[0].value === "indexes, query plan"));
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "metrics" && b.items.some((m) => m.label === "Indexes" && m.value === "\u2014")));
+    assert.equal(viewDetail.problem, undefined);
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "surface" && b.mount === "sql"));
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "table" && b.title === "Columns"));
+    assert.ok(viewDetail.view?.blocks?.some((b) => b.kind === "table" && b.title === "Sample rows"));
+
+    const qr = await runSafeDbQuery(restricted, dbEngine, "SELECT * FROM v_orders");
+    assert.equal(qr.ok, true);
+    if (qr.ok) {
+      assert.equal(qr.rows.length, 2);
+      assert.equal(qr.plan.steps, 0);
+    }
+
+    const resolved = core.resolve(ws.operations, "packs db table v_orders");
+    assert.equal(resolved.ok, true);
+  } finally {
+    raw.close();
+  }
+});

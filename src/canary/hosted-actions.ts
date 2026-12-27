@@ -77,7 +77,7 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
       return { ok: true, message: "Refreshed all sources." };
     }
 
-    if (input.op === "db.query") {
+    if (input.op === "db.query" || input.op === "db.filter") {
       if (!deps.database) return { ok: false, message: "The database plugin is not enabled." };
       return deps.database(input, descriptor, view);
     }
