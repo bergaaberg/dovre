@@ -23,6 +23,8 @@ import {
 } from "./db-runner.ts";
 import { createTableEngine, type TableEngine } from "./table.ts";
 
+/** D1 lists its own `_cf_*` tables but refuses every read of them (SQLITE_AUTH), so they are left out with SQLite's. */
+const USER_OBJECT = "name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'";
 const TABLE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const CONTROL_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g;
 const INLINE_STYLE_RE = /\bstyle\s*=/gi;
@@ -207,7 +209,7 @@ export function dbPack(opts: DbPackOptions): Pack {
 
   async function loadOverview(base: View): Promise<{ view: View }> {
     const master = await opts.db
-      .prepare("SELECT name, type, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+      .prepare(`SELECT name, type, tbl_name, sql FROM sqlite_master WHERE ${USER_OBJECT} ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 ELSE 2 END, name`)
       .all<MasterRow>();
     const objs = master.results ?? [];
     const tables = objs.filter((o) => o.type === "table");
@@ -215,12 +217,16 @@ export function dbPack(opts: DbPackOptions): Pack {
     const indexes = objs.filter((o) => o.type === "index");
 
     const counts = new Map<string, string>();
-    for (const tbl of tables.slice(0, 25)) {
-      const c = await opts.db
-        .prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(tbl.name)}`)
-        .first<{ n: number }>();
-      counts.set(tbl.name, String(c?.n ?? 0));
-    }
+    await Promise.all(
+      tables.slice(0, 25).map(async (tbl) => {
+        try {
+          const c = await opts.db.prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(tbl.name)}`).first<{ n: number }>();
+          counts.set(tbl.name, String(c?.n ?? 0));
+        } catch {
+          // One table that can't be counted shows a dash; the rest of the page still loads.
+        }
+      }),
+    );
 
     const rows: TableRow[] = objs.slice(0, BLOCK_LIMITS.maxTableRows).map((o, i) => ({
       id: `obj-${i}`,
@@ -321,7 +327,7 @@ export function dbPack(opts: DbPackOptions): Pack {
 
   async function loadTable(tableName: string, base: View): Promise<{ view: View }> {
     const obj = await opts.db
-      .prepare("SELECT name, type, tbl_name, sql FROM sqlite_master WHERE name = ? AND type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'")
+      .prepare(`SELECT name, type, tbl_name, sql FROM sqlite_master WHERE name = ? AND type IN ('table', 'view') AND ${USER_OBJECT}`)
       .bind(tableName)
       .first<MasterRow>();
 

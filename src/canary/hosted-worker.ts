@@ -305,7 +305,17 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
 
   return {
     async fetch(request: Request, env: HostedBindings, ctx?: unknown): Promise<Response> {
-      const rt = await ensure(env);
+      let rt: Runtime;
+      try {
+        rt = await ensure(env);
+      } catch (err) {
+        // Nobody is signed in yet at this point, so say no more than that; the next request starts afresh.
+        console.error("Start-up failed:", err);
+        return new Response("Dovre couldn't start. Reload to try again.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "5" },
+        });
+      }
       rt.maybeRevalidate(ctx);
       return rt.app.fetch(request);
     },
