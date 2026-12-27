@@ -5,6 +5,7 @@ import { localLive } from "../scripts/canary-live.ts";
 import { openDb } from "../src/db.ts";
 import { createWorkspaceApp } from "../src/canary/app.ts";
 import { hostedAccessAuth } from "../src/canary/auth.ts";
+import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import { openView, viewFor, workspace } from "../src/canary/pack.ts";
 import { composePlugins, createDbPluginBundle, defaultSurfacePlugins, logsPlugin } from "../src/canary/plugins.ts";
 import { resolver } from "../src/canary/resolve.ts";
@@ -265,5 +266,126 @@ test("localLive connects dbPlugin and runs guarded SQL queries against its SQLit
     assert.ok(page.includes("Safe CSV"));
   } finally {
     live.close();
+  }
+});
+
+test("db.filter filters and numerically sorts saved runs via table.wasm with zero extra DB queries", async (t) => {
+  const mods = loadRunnerTestMods(t);
+  if (!mods) return;
+  const { core, dbWasm, tableWasm, logsWasm } = mods;
+  const { DB, raw } = openDb({ path: ":memory:" });
+  try {
+    raw.exec(`
+      CREATE TABLE invoices (id INTEGER PRIMARY KEY, label TEXT NOT NULL, amount TEXT NOT NULL, note TEXT NOT NULL);
+      INSERT INTO invoices (id, label, amount, note) VALUES
+        (1, 'Alpha small', '$90', 'ok'),
+        (2, 'Beta huge', '$1,200', '=SUM(A1)'),
+        (3, 'Gamma mid', '$350', 'ok'),
+        (4, 'Delta unrelated', '$5,000', 'skip');
+    `);
+    let prepareCount = 0;
+    const countedDb = new Proxy(DB, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            prepareCount += 1;
+            return target.prepare(sql);
+          };
+        }
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const { bundle, plugins, ws } = makeWorkspace(countedDb, { dbWasm, tableWasm, logsWasm });
+    const auth = hostedAccessAuth(async (req) => {
+      const user = req.headers.get("x-test-user");
+      return user ? { email: user } : undefined;
+    });
+    const app = createWorkspaceApp(core, auth, ws, undefined, { handle: bundle.handleAction }, undefined, undefined, undefined, plugins);
+    const origin = "https://canary.example.com";
+
+    // Run initial query as Alice.
+    const qPost = await app.fetch(new Request(`${origin}/act`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-test-user": "alice@example.com" },
+      body: new URLSearchParams({
+        command: "packs db query",
+        actionId: "run-sql",
+        op: "db.query",
+        version: "readonly-v1",
+        field_sql: "SELECT label, amount, note FROM invoices",
+        field_limit: "50",
+      }).toString(),
+    }));
+    assert.equal(qPost.status, 303);
+    const qLoc = qPost.headers.get("location") ?? "";
+    const runHtml = await (await app.fetch(new Request(`${origin}${qLoc}`, { headers: { "x-test-user": "alice@example.com" } }))).text();
+    assert.ok(runHtml.includes("Filter &amp; sort") || runHtml.includes("Filter & sort"));
+
+    // Filter + numeric descending sort without touching DB again.
+    const beforeFilter = prepareCount;
+    const fPost = await app.fetch(new Request(`${origin}/act`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-test-user": "alice@example.com" },
+      body: new URLSearchParams({
+        command: "packs db run q-1",
+        actionId: "filter-sql",
+        op: "db.filter",
+        version: "q-1",
+        field_query: "a",
+        field_sort_col: "amount",
+        field_dir: "desc",
+        field_csv: "on",
+      }).toString(),
+    }));
+    assert.equal(fPost.status, 303);
+    assert.equal(prepareCount, beforeFilter, "db.filter must not execute any extra DB queries");
+    const fLoc = fPost.headers.get("location") ?? "";
+    assert.match(decodeURIComponent(fLoc), /packs db run q-2/);
+
+    const fHtml = await (await app.fetch(new Request(`${origin}${fLoc}`, { headers: { "x-test-user": "alice@example.com" } }))).text();
+    const posDelta = fHtml.indexOf("Delta unrelated");
+    const posBeta = fHtml.indexOf("Beta huge");
+    const posGamma = fHtml.indexOf("Gamma mid");
+    const posAlpha = fHtml.indexOf("Alpha small");
+    assert.ok(posDelta > 0 && posBeta > posDelta && posGamma > posBeta && posAlpha > posGamma, "expected numeric descending order $5,000 > $1,200 > $350 > $90");
+    assert.ok(fHtml.includes("Safe CSV"));
+    assert.ok(fHtml.includes("&#39;=SUM(A1)") || fHtml.includes("'=SUM(A1)"));
+
+    // Bob cannot filter Alice's saved run.
+    const bobFilter = await app.fetch(new Request(`${origin}/act`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-test-user": "bob@example.com" },
+      body: new URLSearchParams({
+        command: "packs db run q-1",
+        actionId: "filter-sql",
+        op: "db.filter",
+        version: "q-1",
+        field_query: "beta",
+        field_sort_col: "amount",
+        field_dir: "desc",
+      }).toString(),
+    }));
+    assert.equal(bobFilter.status, 303);
+    assert.ok((bobFilter.headers.get("location") ?? "").includes("act=err"));
+
+    // Verify db.filter routes cleanly through createHostedWorker too.
+    const b64url = (data: string | Uint8Array) => Buffer.from(data).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+    const pubJwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "df1", alg: "RS256", use: "sig" };
+    const jwksFetch: typeof fetch = async () => new Response(JSON.stringify({ keys: [pubJwk] }), { status: 200 });
+    const hdr = b64url(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "df1" }));
+    const bdy = b64url(JSON.stringify({ iss: "https://team.cloudflareaccess.com", aud: "aud-df", exp: Math.floor(Date.now() / 1000) + 300, email: "alice@example.com" }));
+    const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(`${hdr}.${bdy}`)));
+    const jwtHeaders = { "cf-access-jwt-assertion": `${hdr}.${bdy}.${b64url(sig)}` };
+    const env: HostedBindings = { DB, CF_ACCESS_TEAM: "team", CF_ACCESS_AUD: "aud-df", ALLOWED_EMAILS: "alice@example.com", CANARY_REPOS: "owner/app", REPO_OWNERS: "owner" };
+    const worker = createHostedWorker({ wasm: new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")), dbWasm, tableWasm, authOverrides: { fetchFn: jwksFetch } });
+    const wq = await worker.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: "packs db query", actionId: "run-sql", op: "db.query", version: "readonly-v1", field_sql: "SELECT label, amount FROM invoices", field_limit: "25" }) }), env);
+    assert.equal(wq.status, 303);
+    const wf = await worker.fetch(new Request(`${origin}/act`, { method: "POST", headers: { ...jwtHeaders, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ command: "packs db run q-1", actionId: "filter-sql", op: "db.filter", version: "q-1", field_query: "beta", field_sortCol: "amount", field_dir: "desc", field_csv: "on" }) }), env);
+    assert.equal(wf.status, 303);
+    assert.match(decodeURIComponent(wf.headers.get("location") ?? ""), /packs db run q-2/);
+  } finally {
+    raw.close();
   }
 });
