@@ -37,6 +37,23 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       : [...document.querySelectorAll("a")].find(a => a.getAttribute("href") === key.href);
     target?.focus?.({ preventScroll: true });
   }
+  function captureStreamScroll() {
+    const map = new Map();
+    document.querySelectorAll(".cx-stream-log[data-stream-id]").forEach(el => {
+      map.set(el.dataset.streamId, {
+        scrollTop: el.scrollTop,
+        atBottom: el.scrollHeight - el.scrollTop - el.clientHeight < 36,
+      });
+    });
+    return map;
+  }
+  function restoreStreamScroll(map) {
+    document.querySelectorAll(".cx-stream-log[data-stream-id]").forEach(el => {
+      const prev = map.get(el.dataset.streamId);
+      if (!prev) return;
+      el.scrollTop = prev.atBottom ? el.scrollHeight : prev.scrollTop;
+    });
+  }
   async function refreshTerminalMeta() {
     const menu = document.querySelector("#cx-complete");
     if (!menu) return;
@@ -61,6 +78,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
     refreshing = true;
     const seq = ++refreshSeq;
     const scrollY = window.scrollY;
+    const streams = captureStreamScroll();
     const focusKey = focusTargetKey(document.activeElement);
     const keepSheet = Boolean(sheet?.open);
     try {
@@ -105,6 +123,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       updateSearchMenus(page);
       updateModes(page);
       setLiveStatus("");
+      restoreStreamScroll(streams);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);
     } catch {

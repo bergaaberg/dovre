@@ -73,6 +73,17 @@ function leafToText(block: LeafBlock, out: string[]): void {
         }
       }
       return;
+    case "stream":
+      if (block.title) out.push(`${block.title.toUpperCase()}${block.status ? ` (${block.status})` : ""}`);
+      if (block.entries.length === 0) {
+        out.push(`  ${block.empty ?? "No output yet."}`);
+        return;
+      }
+      for (const entry of block.entries) {
+        const who = entry.label ?? entry.role;
+        out.push(`  [${who}] ${entry.text.replace(/\s+/g, " ").trim()}`);
+      }
+      return;
   }
 }
 
@@ -159,6 +170,16 @@ function leafToSections(block: LeafBlock): BlockSection[] {
             }))
           : [{ title: group.empty ?? "Empty", note: "" }],
       }));
+    case "stream":
+      return [{
+        title: block.title ?? "Stream",
+        rows: block.entries.length > 0
+          ? block.entries.map((entry) => ({
+              title: entry.label ?? entry.role,
+              note: entry.text.replace(/\s+/g, " ").trim(),
+            }))
+          : [{ title: block.empty ?? "No output yet.", note: "" }],
+      }];
   }
 }
 

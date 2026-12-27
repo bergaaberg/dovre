@@ -1,4 +1,13 @@
-import type { Tone } from "../blocks.ts";
+import type { StreamRole, Tone } from "../blocks.ts";
+
+export type AgentTurnRecord = {
+  id: string;
+  role: StreamRole;
+  label?: string;
+  text: string;
+  at?: number;
+  tone?: Tone;
+};
 
 export type AgentLifecycleState =
   | "working"
@@ -24,6 +33,7 @@ export type AgentSessionRecord = {
   title: string;
   updatedAt: number;
   headSha?: string;
+  turns?: readonly AgentTurnRecord[];
 };
 
 export type AgentActionMode = "start" | "resume" | "blocked";

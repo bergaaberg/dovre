@@ -13,9 +13,11 @@ export type {
   AgentIntent,
   AgentLifecycleState,
   AgentSessionRecord,
+  AgentTurnRecord,
   LaunchResult,
   LaunchTarget,
 } from "./agents/types.ts";
+export { agentStreamBlock } from "./agents/stream.ts";
 export {
   classifyAgentAction,
   guardInteractiveLaunch,

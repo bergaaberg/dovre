@@ -22,6 +22,7 @@ import {
   isRecord,
   validateFields,
 } from "./validate-actions.ts";
+import { validateStreamBlock } from "./validate-stream.ts";
 
 function validateLeafBlock(
   block: unknown,
@@ -224,6 +225,8 @@ function validateLeafBlock(
       });
       return { kind: "columns", ...(title !== undefined ? { title } : {}), columns };
     }
+    case "stream":
+      return validateStreamBlock(block, path);
     case "section":
       throw new Error(`Nested section block rejected at ${path}`);
     default:

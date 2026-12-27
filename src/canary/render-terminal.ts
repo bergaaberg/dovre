@@ -57,6 +57,10 @@ export function renderTerminalBlocks(
         return html`${block.columns.map((group) => html`<section><h2>${group.title}</h2>${group.items.length > 0
           ? group.items.map((item) => line(item.title, [item.note, ...(item.meta ?? [])].filter(Boolean).join(" · "), item.command))
           : line(group.empty ?? "Empty", "")}</section>`)}`;
+      case "stream":
+        return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.entries.length > 0
+          ? block.entries.slice(-8).map((entry) => line(entry.label ?? entry.role, entry.text.replace(/\s+/g, " ").trim()))
+          : line(block.empty ?? "No output yet.", "")}</section>`;
     }
   };
   return html`${blocks.map((block) =>

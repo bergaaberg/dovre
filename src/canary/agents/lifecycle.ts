@@ -12,6 +12,7 @@ import { owns } from "../../owners.ts";
 import type { ActionDescriptor, TableRow } from "../blocks.ts";
 import type { CanaryPack, Entry } from "../pack.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
+import { agentStreamBlock } from "./stream.ts";
 import {
   AGENT_STATE_LABEL,
   AGENT_STATE_ORDER,
@@ -154,6 +155,7 @@ export function projectAgentPack(
                 : "Pane disconnected. Start a new session instead.",
         },
       ],
+      blocks: [agentStreamBlock(s)],
       ...(controlEnabled && resumable && s.pane
         ? {
             actions: [{
