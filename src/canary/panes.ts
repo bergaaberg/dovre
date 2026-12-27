@@ -40,5 +40,11 @@ function showLeftRecord(before) {
   row?.scrollIntoView({ block: "center", behavior: "instant" });
   return Boolean(row);
 }
+// What was opened to act on: the menu, and the question asked about one action.
+const openedKey = el => el.closest("form")?.elements.actionId?.value ?? "menu";
+const captureOpened = () => new Set([...document.querySelectorAll(".cx-rex details[open]")].map(openedKey));
+function restoreOpened(keys) {
+  document.querySelectorAll(".cx-rex details").forEach(el => { if (keys.has(openedKey(el))) el.open = true; });
+}
 if (!prompt) showCurrentRow();
 `;

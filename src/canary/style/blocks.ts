@@ -74,6 +74,17 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-action-long textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); color: var(--cx-ink); font: 400 15px/1.5 var(--cx-sans); resize: vertical; }
 .cx-action-form:has(textarea) { flex: 1 1 100%; }
 .cx-actions button, .cx-actions summary { white-space: nowrap; }
+.cx .cx-rex:has(> .cx-act-menu) { margin: 14px 0 20px; padding: 0; background: none; border: 0; }
+.cx .cx-act-menu { max-width: 420px; }
+.cx .cx-act-menu summary, .cx .cx-act-menu[open] summary, .cx .cx-act-menu .cx-action-form > button { min-height: 44px; padding: 10px 14px; background: transparent; color: var(--cx-ink); border-color: var(--cx-edge); font: 500 14px/1.5 var(--cx-sans); }
+.cx-act-menu > summary { width: fit-content; }
+.cx-act-menu > summary::after { content: " ▾"; color: var(--cx-muted); }
+.cx-act-menu[open] > summary::after { content: " ▴"; }
+.cx-act-menu > .cx-actions { flex-direction: column; align-items: stretch; gap: 0; margin: 8px 0 0; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); overflow: hidden; }
+.cx-act-menu .cx-action-form { display: block; }
+.cx-act-menu .cx-action-form + .cx-action-form { border-top: 1px solid var(--cx-edge); }
+.cx .cx-act-menu .confirm > summary, .cx .cx-act-menu .cx-action-form > button { width: 100%; box-sizing: border-box; border: 0; border-radius: 0; text-align: left; }
+.cx .cx-act-menu .confirm-body { margin: 0; padding: 0 14px 14px; border: 0; }
 .cx-action-field :is(input[type="text"],select) { min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); color: var(--cx-ink); font: 400 14px var(--cx-sans); }
 .cx-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--cx-edge); background: var(--cx-surface); color: var(--cx-ink); font: 500 12px/1.4 var(--cx-mono); white-space: nowrap; }
 .cx-empty { padding: 20px 16px; border: 1px dashed var(--cx-edge); border-radius: var(--cx-radius); color: var(--cx-muted); font-size: 14px; background: var(--cx-surface); }
