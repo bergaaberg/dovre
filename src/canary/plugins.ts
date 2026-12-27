@@ -3,6 +3,7 @@
  * Use `defaultSurfacePlugins({ markdown, diff, logs })` to attach the standard kit in one call.
  */
 import { type Plugin, type PluginContext, composePlugins } from "./plugin.ts";
+import { dbPlugin } from "./plugins/db.ts";
 import { diffPlugin } from "./plugins/diff.ts";
 import { logsPlugin } from "./plugins/logs.ts";
 import { markdownPlugin } from "./plugins/markdown.ts";
@@ -54,14 +55,45 @@ export {
   type TableQueryResult,
 } from "./plugins/table.ts";
 
+export {
+  createDbEngine,
+  encodeSqlGuardPayload,
+  encodeSqlHighlightPayload,
+  encodeSqlPlanPayload,
+  parseSqlGuardOutput,
+  parseSqlHighlightOutput,
+  parseSqlPlanOutput,
+  renderSqlSurface,
+  type DbEngine,
+  type GuardedSql,
+  type QueryPlanInputStep,
+  type QueryPlanNode,
+  type QueryPlanSummary,
+  type SqlLine,
+  type SqlQueryKind,
+  type SqlToken,
+  type SqlTokenKind,
+} from "./plugins/db-engine.ts";
+export {
+  dbPack,
+  dbPlugin,
+  runSafeDbQuery,
+  sanitizeCell,
+  type DbPackOptions,
+  type DbPluginOptions,
+  type SafeDbQueryResult,
+} from "./plugins/db.ts";
+
 export function defaultSurfacePlugins(modules: {
   markdown?: WebAssembly.Module;
   diff?: WebAssembly.Module;
   logs?: WebAssembly.Module;
+  db?: WebAssembly.Module;
 }): Plugin[] {
   const out: Plugin[] = [];
   if (modules.markdown) out.push(markdownPlugin(modules.markdown));
   if (modules.diff) out.push(diffPlugin(modules.diff));
   if (modules.logs) out.push(logsPlugin(modules.logs));
+  if (modules.db) out.push(dbPlugin({ wasm: modules.db }));
   return out;
 }

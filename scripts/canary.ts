@@ -41,6 +41,11 @@ const wasmTargets = [
     deps: ["src/canary/plugins/table.rs", "src/canary/resolve/fuzzy.rs", "src/canary/wasm_abi.rs"],
   },
   {
+    entry: "src/canary/plugins/db.rs",
+    out: "dist/canary/db.wasm",
+    deps: ["src/canary/plugins/db.rs", "src/canary/wasm_abi.rs"],
+  },
+  {
     entry: "src/canary/tasks/engine.rs",
     out: "dist/canary/tasks.wasm",
     deps: ["src/canary/tasks/engine.rs", "src/canary/wasm_abi.rs"],
@@ -66,6 +71,7 @@ if (mode !== "build") {
     markdown: loadMod("dist/canary/markdown.wasm"),
     diff: loadMod("dist/canary/diff.wasm"),
     logs: loadMod("dist/canary/logs.wasm"),
+    db: loadMod("dist/canary/db.wasm"),
   });
   const isLive = args[0] === "--live";
   if (isLive) args.shift();
