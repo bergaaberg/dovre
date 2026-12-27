@@ -1,8 +1,11 @@
 /**
- * Unified 1C write-action dispatcher for the hosted canary Worker (#695).
- * Routes `tasks.*` (without local Rex control) and `skribb.*` actions.
+ * Unified 1C write-action dispatcher for the hosted canary Worker (#695, #704, #708).
+ * Routes `tasks.*` (without local Rex control), `deploys.*`, `skribb.*`, and `system.refresh`.
  */
+import type { D1 } from "../db.ts";
+import type { Deploy, Ghe } from "../sources/ghe.ts";
 import type { CanaryActionHandler } from "./actions.ts";
+import { decideHostedDeploy, executeDeployAction, rejectHostedSuperseded, type DeployActionOp } from "./deploys.ts";
 import { createSkribbActionHandler, type SkribbClient } from "./skribb.ts";
 import { executeTaskAction, type TasksStore } from "./tasks.ts";
 
@@ -10,9 +13,16 @@ export type HostedActionDeps = {
   owners: string;
   tasks?: TasksStore;
   skribb?: SkribbClient;
+  deploys?: {
+    ghe: Ghe;
+    db: D1;
+    list: () => readonly Deploy[];
+  };
   onMutate?: () => Promise<void>;
   now?: () => number;
 };
+
+const DEPLOY_OPS = new Set<string>(["deploys.approve", "deploys.reject", "deploys.reject_superseded"]);
 
 export function createHostedActionHandler(deps: HostedActionDeps): CanaryActionHandler {
   const skribbHandler = deps.skribb ? createSkribbActionHandler(deps.skribb, deps.onMutate) : undefined;
@@ -28,6 +38,36 @@ export function createHostedActionHandler(deps: HostedActionDeps): CanaryActionH
       });
       if (res.ok) await deps.onMutate?.();
       return res;
+    }
+
+    if (DEPLOY_OPS.has(input.op)) {
+      if (!deps.deploys) return { ok: false, message: "Deploy approvals require GitHub and D1 bindings." };
+      const m = /^packs deploys show (\d+)$/.exec(input.command.trim());
+      if (!m) return { ok: false, message: "Invalid deploy target." };
+      const runId = Number(m[1]);
+      const list = deps.deploys.list();
+      const deploy = list.find((d) => d.id === runId);
+      if (!deploy) return { ok: false, message: `Deploy run ${runId} is no longer waiting.` };
+      const res = await executeDeployAction(
+        {
+          op: input.op as DeployActionOp,
+          repo: deploy.repo,
+          runId: deploy.id,
+          workflow: deploy.name,
+          version: input.version,
+        },
+        {
+          ghe: deps.deploys.ghe,
+          db: deps.deploys.db,
+          owners: deps.owners,
+          approve: true,
+          currentDeploys: deps.deploys.list,
+          decide: decideHostedDeploy,
+          rejectSuperseded: rejectHostedSuperseded,
+        },
+      );
+      if (res.ok) await deps.onMutate?.();
+      return { ok: res.ok, message: res.message };
     }
 
     if (input.op === "system.refresh") {
