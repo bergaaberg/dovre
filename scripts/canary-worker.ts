@@ -12,6 +12,7 @@ await build({
       import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
       import { resolver } from "./src/canary/resolve.ts";
+      import { renderSurface } from "./src/canary/render-surface.ts";
       const app = canaryWorker(wasm, "fixture");
       const engine = resolver(wasm);
       const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
@@ -42,6 +43,10 @@ await build({
           if (ranked[0]?.index !== 1) throw Error("rank");
           const diff = engine.parseDiff("--- a/f.ts\\n+++ b/f.ts\\n@@ -1,1 +1,2 @@\\n a\\n+b\\n");
           if (diff.totalAdded !== 1 || diff.files[0]?.path !== "f.ts") throw Error("diff");
+          const md = engine.parseMarkdown("## Hello\\n- [x] Done [docs](https://example.com) [x](javascript:alert(1))");
+          if (md.blocks.length !== 2 || JSON.stringify(md).includes("javascript:")) throw Error("markdown");
+          const ssrHtml = String(renderSurface({ kind: "surface", id: "md-1", mount: "markdown", fallback: "## Hello\\n- [x] Done" }, engine));
+          if (!ssrHtml.includes('data-surface-ssr="true"') || !ssrHtml.includes("cx-md-check")) throw Error("ssr markdown");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");

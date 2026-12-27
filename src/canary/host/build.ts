@@ -127,6 +127,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
         now: at,
         timeZone,
         ...(activeViewer ? { viewer: activeViewer } : {}),
+        ...(opts.engine ? { engine: opts.engine } : {}),
       });
       return [
         home.now,

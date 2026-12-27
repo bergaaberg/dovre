@@ -14,6 +14,7 @@ import {
   parseRankOutput,
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
+import { encodeMarkdownPayload, parseMarkdownOutput } from "../src/canary/resolve-markdown.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const native = "dist/canary/resolve";
@@ -247,4 +248,28 @@ assert.equal(diffWasm.totalRemoved, 1);
 assert.equal(diffWasm.truncated, true);
 assert.equal(diffWasm.files[1].binary, true);
 
-console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, and diff matched on native Rust and Wasm`);
+// MARKDOWN parity (native vs Wasm).
+const sampleMd = [
+  "## Spec",
+  "",
+  "> Important **note** with *emphasis*",
+  "",
+  "- [x] Ship `wasm`",
+  "- [ ] Open [docs](https://example.com) and [bad](javascript:alert(1))",
+  "",
+  "```ts",
+  "\tconst x = 1;",
+  "```",
+].join("\n");
+const mdNative = execFileSync(native, { input: encodeMarkdownPayload(sampleMd), encoding: "utf8" });
+const mdWasm = engine.parseMarkdown(sampleMd);
+assert.deepEqual(mdWasm, parseMarkdownOutput(mdNative), "MARKDOWN parity mismatch");
+assert.equal(mdWasm.blocks.length, 4);
+assert.equal(mdWasm.blocks[0].kind, "h");
+assert.equal(mdWasm.blocks[1].kind, "quote");
+assert.equal(mdWasm.blocks[2].kind, "list");
+assert.equal(mdWasm.blocks[3].kind, "code");
+if (mdWasm.blocks[3].kind === "code") assert.equal(mdWasm.blocks[3].lines[0], "\tconst x = 1;");
+assert.ok(!JSON.stringify(mdWasm).includes("javascript:"));
+
+console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, and markdown matched on native Rust and Wasm`);

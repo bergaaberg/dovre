@@ -118,7 +118,7 @@ for (const kind of ["terminal", "sql"]) {
 function mountCanarySurfaces(root) {
   const scope = root && root.querySelectorAll ? root : document;
   scope.querySelectorAll("[data-surface-mount]").forEach(el => {
-    if (el.dataset.surfaceMounted === "true") return;
+    if (el.dataset.surfaceMounted === "true" || el.dataset.surfaceSsr === "true") return;
     const mount = el.dataset.surfaceMount || "";
     const fn = surfaceRenderers.get(mount);
     if (!fn) return;

@@ -33,7 +33,7 @@ if (mode !== "build") {
   ], { encoding: "utf8", timeout: 5000 }) : "";
   const useRex = local && args[0] === "--rex";
   if (useRex) args.shift();
-  const live = isLive ? await (await import("./canary-live.ts")).localLive(mode === "serve") : undefined;
+  const live = isLive ? await (await import("./canary-live.ts")).localLive(mode === "serve", resolve) : undefined;
   const desk = useRex ? await (await import("./canary-rex.ts")).localRex(log, mode === "serve") : undefined;
   const views = live?.host.current() ?? desk?.current() ?? (local ? checkout(log) : catalog());
   if (mode === "serve") {

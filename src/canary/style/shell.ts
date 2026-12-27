@@ -93,6 +93,7 @@ export const SHELL_CSS = String.raw`
 #cx-results { max-height: 52dvh; overflow: auto; margin-top: 12px; }
 #cx-results a { justify-content: space-between; }
 #cx-results a[aria-selected="true"] { box-shadow: inset 3px 0 var(--cx-accent); }
+.cx-jump-remote { border-top: 1px solid var(--cx-edge); margin-top: 6px; padding-top: 6px; }
 .cx-jumps { display: flex; flex-wrap: wrap; gap: 12px 18px; font-size: 14px; }
 #cx-prefix { position: fixed; z-index: 1; bottom: 20px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; padding: 16px; }
 .cx .cx-step { display: flex; align-items: center; gap: 10px; margin: 16px 0; border-bottom: 1px solid var(--cx-edge); padding-bottom: 12px; }

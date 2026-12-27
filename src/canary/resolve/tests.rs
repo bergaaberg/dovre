@@ -76,6 +76,38 @@ fn rank_enforces_viewer_dedupe_and_order() {
 }
 
 #[test]
+fn markdown_parses_blocks_tabs_checklists_and_filters_unsafe_urls() {
+    let raw = concat!(
+        "MARKDOWN\n",
+        "## Release notes\n\n",
+        "> Quoted **bold** and *italic* note\n\n",
+        "- [x] Ship `wasm` core\n",
+        "- [ ] Check [docs](https://example.com/docs) and [xss](javascript:alert(1)) and [data](data:text/html,hi)\n\n",
+        "```ts\n",
+        "\tconst ok = true;\n",
+        "```\n",
+        "Final paragraph with <script>alert(1)</script>."
+    );
+    let out = exec(raw);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines.contains(&"BLK\t0\th\t2"), "{out}");
+    assert!(lines.contains(&"BLK\t1\tquote\t"), "{out}");
+    assert!(lines.iter().any(|l| *l == "SPAN\t1\t\tstrong\t\tbold"), "{out}");
+    assert!(lines.iter().any(|l| *l == "SPAN\t1\t\tem\t\titalic"), "{out}");
+    assert!(lines.contains(&"BLK\t2\tlist\tul"), "{out}");
+    assert!(lines.contains(&"ITEM\t2\t0\tdone"), "{out}");
+    assert!(lines.contains(&"ITEM\t2\t1\ttodo"), "{out}");
+    assert!(lines.contains(&"SPAN\t2\t0\tcode\t\twasm"), "{out}");
+    assert!(lines.contains(&"SPAN\t2\t1\tlink\thttps://example.com/docs\tdocs"), "{out}");
+    assert!(!out.contains("javascript:"), "{out}");
+    assert!(!out.contains("data:text/html"), "{out}");
+    assert!(lines.contains(&"SPAN\t2\t1\ttext\t\txss"), "{out}");
+    assert!(lines.contains(&"BLK\t3\tcode\tts"), "{out}");
+    assert!(lines.contains(&"CODE\t3\t\tconst ok = true;"), "{out}");
+    assert!(lines.contains(&"BLK\t4\tp\t"), "{out}");
+}
+
+#[test]
 fn diff_parses_multifile_binary_tabs_and_truncates() {
     let raw = concat!(
         "5\n",

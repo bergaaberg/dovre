@@ -7,6 +7,7 @@ import type { Workspace } from "./pack.ts";
 import { renderActions, type ActionFeedback } from "./render-actions.ts";
 import { renderBlocks } from "./render-blocks.ts";
 import { renderTerminalBlocks } from "./render-terminal.ts";
+import type { CommandEngine } from "./resolve.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
 <circle cx="258" cy="39" r="21" fill="#d99554" opacity=".52"/>
@@ -37,6 +38,7 @@ export function canaryPage(
   live = false,
   actFeedback?: ActionFeedback,
   checkout?: CheckoutSwitcher,
+  engine?: CommandEngine,
 ) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
@@ -165,7 +167,7 @@ export function canaryPage(
         <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${v.blocks?.length
-          ? renderBlocks(v.blocks, href, inspect.source.command)
+          ? renderBlocks(v.blocks, href, inspect.source.command, engine)
           : v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
         ${actions()}
@@ -174,13 +176,13 @@ export function canaryPage(
     </div>`;
     switch (v.layout) {
       case "overview": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command)
+        ? renderBlocks(v.blocks, href, v.command, engine)
         : html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
       case "timeline": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command)
+        ? renderBlocks(v.blocks, href, v.command, engine)
         : html`<div class="cx-timeline">${groups}</div>`;
       case "board": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command)
+        ? renderBlocks(v.blocks, href, v.command, engine)
         : html`<div class="cx-board">${groups}</div>`;
       case "directory": {
         const selected = v.pack ? v : views.get(directory[0].command!)!;
@@ -191,7 +193,7 @@ export function canaryPage(
           <h3>Current work</h3><div class="cx-rows">${selected.sections[0].rows.map(r => row(r, selected.command))}</div></article></div>`;
       }
       default: return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command)
+        ? renderBlocks(v.blocks, href, v.command, engine)
         : html`<div class="cx-list">${groups}</div>`;
     }
   };

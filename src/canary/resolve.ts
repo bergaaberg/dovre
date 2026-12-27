@@ -24,12 +24,26 @@ import {
   parseRankOutput,
   parseSearchOutput,
 } from "./resolve-codec.ts";
+import {
+  type MarkdownBlock,
+  type MarkdownListItem,
+  type MarkdownSpan,
+  type MarkdownSpanKind,
+  type ParsedMarkdown,
+  encodeMarkdownPayload,
+  parseMarkdownOutput,
+} from "./resolve-markdown.ts";
 
 export type {
   DiffFileSummary,
   DiffLine,
   DiffLineKind,
+  MarkdownBlock,
+  MarkdownListItem,
+  MarkdownSpan,
+  MarkdownSpanKind,
   ParsedDiff,
+  ParsedMarkdown,
   RankGroup,
   RankItem,
   RankOptions,
@@ -46,6 +60,7 @@ export type CommandEngine = {
   search(docs: readonly SearchDoc[], query: string, limit?: number): SearchHit[];
   rank(items: readonly RankItem[], opts: RankOptions): RankedRef[];
   parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
+  parseMarkdown(rawMarkdown: string): ParsedMarkdown;
 };
 
 type WasmExports = {
@@ -154,6 +169,9 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   const parseDiff = (rawDiff: string, maxLines = 200): ParsedDiff =>
     parseDiffOutput(callDynamic(encodeDiffPayload(rawDiff, maxLines)));
 
+  const parseMarkdown = (rawMarkdown: string): ParsedMarkdown =>
+    parseMarkdownOutput(callDynamic(encodeMarkdownPayload(rawMarkdown)));
+
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
     return res.ok ? res.command : undefined;
@@ -163,5 +181,6 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   engine.search = search;
   engine.rank = rank;
   engine.parseDiff = parseDiff;
+  engine.parseMarkdown = parseMarkdown;
   return engine;
 }
