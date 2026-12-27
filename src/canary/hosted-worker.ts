@@ -114,6 +114,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
   let runtimePromise: Promise<Runtime> | undefined;
 
   async function init(env: HostedCanaryBindings): Promise<Runtime> {
+    const engine = resolver(opts.wasm);
     const envStrings = stringsOf(env);
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
@@ -148,6 +149,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       label: opts.label ?? env.CANARY_LABEL,
       timeZone: opts.timeZone ?? env.TZ_NAME ?? "UTC",
       now,
+      engine,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
@@ -200,7 +202,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
     });
 
     const app = createCanary(
-      resolver(opts.wasm),
+      engine,
       auth,
       host.current(),
       undefined,
@@ -212,7 +214,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
     return {
       app,
       host,
-      notifier: createCanaryNotifier(),
+      notifier: createCanaryNotifier({ engine }),
       refreshAll,
       maybeRevalidate,
       skribbState: () => ({ envelope: skribbEnvelope, env: envStrings }),

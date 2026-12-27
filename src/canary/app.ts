@@ -210,6 +210,7 @@ export function createCanary(
           Boolean(liveHub),
           actFeedback,
           switcherOf(),
+          "parseMarkdown" in resolve ? resolve : undefined,
         ),
         view ? 200 : 400,
       );

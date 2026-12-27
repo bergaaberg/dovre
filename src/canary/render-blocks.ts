@@ -18,6 +18,7 @@ import type {
 import { renderChart } from "./render-chart.ts";
 import { renderStream } from "./render-stream.ts";
 import { renderSurface } from "./render-surface.ts";
+import type { CommandEngine } from "./resolve.ts";
 
 export type BlockHref = (command: string, cli?: boolean, source?: string) => string;
 
@@ -118,7 +119,7 @@ function renderTabs(block: TabsBlock, href: BlockHref, source: string): Child {
   )}</nav>`;
 }
 
-function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
+function renderLeaf(block: LeafBlock, href: BlockHref, source: string, engine?: CommandEngine): Child {
   let body: Child;
   switch (block.kind) {
     case "metrics": body = renderMetrics(block, href, source); break;
@@ -129,7 +130,7 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
     case "columns": body = renderColumns(block, href, source); break;
     case "stream": body = renderStream(block); break;
     case "tabs": body = renderTabs(block, href, source); break;
-    case "surface": body = renderSurface(block); break;
+    case "surface": body = renderSurface(block, engine); break;
   }
   // A row of tabs shows what it is; its title names it for a screen reader.
   return block.title && block.kind !== "tabs"
@@ -138,10 +139,10 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
 }
 
 /** Render composable `#639` blocks into escaped Workspace HTML. */
-export function renderBlocks(blocks: readonly Block[], href: BlockHref, source: string): Child {
+export function renderBlocks(blocks: readonly Block[], href: BlockHref, source: string, engine?: CommandEngine): Child {
   return html`${blocks.map((block) =>
     block.kind === "section"
-      ? html`<section class="cx-section"><h2>${block.title}</h2>${block.note ? html`<p>${block.note}</p>` : ""}${block.blocks.map((child) => renderLeaf(child, href, source))}</section>`
-      : renderLeaf(block, href, source),
+      ? html`<section class="cx-section"><h2>${block.title}</h2>${block.note ? html`<p>${block.note}</p>` : ""}${block.blocks.map((child) => renderLeaf(child, href, source, engine))}</section>`
+      : renderLeaf(block, href, source, engine),
   )}`;
 }

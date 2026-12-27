@@ -1,0 +1,270 @@
+// Pure Rust Markdown block & inline parser (MARKDOWN mode).
+//
+// Output protocol (newline-separated TSV):
+//   BLK\t<idx>\t<h|p|quote|code|list>\t<meta>   (meta: level / lang / ul|ol)
+//   CODE\t<idx>\t<raw_line>                     (preserves literal tabs)
+//   ITEM\t<idx>\t<item_idx>\t<none|todo|done>
+//   SPAN\t<idx>\t<item_idx_or_empty>\t<text|code|strong|em|link>\t<href>\t<text>
+
+const MAX_BLOCKS: usize = 400;
+
+fn clean_tsv(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\t' | '\r' | '\n' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn sanitize_http_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim_matches(|c: char| c.is_ascii_whitespace());
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return None;
+    }
+    if trimmed
+        .bytes()
+        .any(|b| b <= 0x20 || b == 0x7f || b == b'"' || b == b'\'' || b == b'<' || b == b'>')
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn push_span(out: &mut Vec<String>, bidx: usize, item: &str, kind: &str, href: &str, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    out.push(format!(
+        "SPAN\t{}\t{}\t{}\t{}\t{}",
+        bidx,
+        item,
+        kind,
+        clean_tsv(href),
+        clean_tsv(text)
+    ));
+}
+
+fn emit_inline(out: &mut Vec<String>, bidx: usize, item: &str, input: &str) {
+    let mut i = 0usize;
+    let mut plain_start = 0usize;
+
+    while i < input.len() {
+        let rest = &input[i..];
+        if rest.starts_with('`') {
+            if let Some(end) = rest[1..].find('`') {
+                push_span(out, bidx, item, "text", "", &input[plain_start..i]);
+                let content = &rest[1..1 + end];
+                push_span(out, bidx, item, "code", "", content);
+                i += end + 2;
+                plain_start = i;
+                continue;
+            }
+        } else if rest.starts_with("**") {
+            if let Some(end) = rest[2..].find("**") {
+                if end > 0 {
+                    push_span(out, bidx, item, "text", "", &input[plain_start..i]);
+                    push_span(out, bidx, item, "strong", "", &rest[2..2 + end]);
+                    i += end + 4;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        } else if rest.starts_with('*') && !rest.starts_with("* ") {
+            if let Some(end) = rest[1..].find('*') {
+                if end > 0 {
+                    push_span(out, bidx, item, "text", "", &input[plain_start..i]);
+                    push_span(out, bidx, item, "em", "", &rest[1..1 + end]);
+                    i += end + 2;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        } else if rest.starts_with('[') {
+            if let Some(close_bracket) = rest[1..].find("](") {
+                let label = &rest[1..1 + close_bracket];
+                let url_start = 1 + close_bracket + 2;
+                let mut depth = 1usize;
+                let mut close_paren: Option<usize> = None;
+                for (off, ch) in rest[url_start..].char_indices() {
+                    if ch == '(' {
+                        depth += 1;
+                    } else if ch == ')' {
+                        depth -= 1;
+                        if depth == 0 {
+                            close_paren = Some(off);
+                            break;
+                        }
+                    }
+                }
+                if let Some(cp) = close_paren {
+                    let raw_url = &rest[url_start..url_start + cp];
+                    push_span(out, bidx, item, "text", "", &input[plain_start..i]);
+                    if let Some(url) = sanitize_http_url(raw_url) {
+                        push_span(out, bidx, item, "link", &url, label);
+                    } else {
+                        push_span(out, bidx, item, "text", "", label);
+                    }
+                    i += url_start + cp + 1;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+
+    push_span(out, bidx, item, "text", "", &input[plain_start..]);
+}
+
+fn parse_heading(line: &str) -> Option<(u8, &str)> {
+    let trimmed = line.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("### ") {
+        return Some((3, rest.trim()));
+    }
+    if let Some(rest) = trimmed.strip_prefix("## ") {
+        return Some((2, rest.trim()));
+    }
+    if let Some(rest) = trimmed.strip_prefix("# ") {
+        return Some((1, rest.trim()));
+    }
+    None
+}
+
+fn parse_list_item(line: &str) -> Option<(bool, &'static str, &str)> {
+    let trimmed = line.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        if let Some(t) = rest.strip_prefix("[x] ").or_else(|| rest.strip_prefix("[X] ")) {
+            return Some((false, "done", t));
+        }
+        if let Some(t) = rest.strip_prefix("[ ] ") {
+            return Some((false, "todo", t));
+        }
+        return Some((false, "none", rest));
+    }
+    let digit_end = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digit_end > 0 && trimmed[digit_end..].starts_with(". ") {
+        return Some((true, "none", &trimmed[digit_end + 2..]));
+    }
+    None
+}
+
+fn parse_quote_line(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("> ") {
+        Some(rest)
+    } else if let Some(rest) = trimmed.strip_prefix('>') {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn is_fence(line: &str) -> Option<&str> {
+    line.trim_start().strip_prefix("```").map(|s| s.trim())
+}
+
+pub(crate) fn do_markdown(input: &str) -> String {
+    let lines: Vec<&str> = input
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut bidx = 0usize;
+    let mut i = 0usize;
+
+    while i < lines.len() && bidx < MAX_BLOCKS {
+        let line = lines[i];
+        if line.trim().is_empty() {
+            i += 1;
+            continue;
+        }
+        if let Some(lang) = is_fence(line) {
+            out.push(format!("BLK\t{}\tcode\t{}", bidx, clean_tsv(lang)));
+            i += 1;
+            while i < lines.len() && is_fence(lines[i]).is_none() {
+                out.push(format!("CODE\t{}\t{}", bidx, lines[i]));
+                i += 1;
+            }
+            if i < lines.len() {
+                i += 1;
+            }
+            bidx += 1;
+            continue;
+        }
+        if let Some((level, text)) = parse_heading(line) {
+            out.push(format!("BLK\t{}\th\t{}", bidx, level));
+            emit_inline(&mut out, bidx, "", text);
+            bidx += 1;
+            i += 1;
+            continue;
+        }
+        if parse_quote_line(line).is_some() {
+            let mut parts = Vec::new();
+            while i < lines.len() {
+                if let Some(q) = parse_quote_line(lines[i]) {
+                    if !q.trim().is_empty() {
+                        parts.push(q.trim());
+                    }
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.push(format!("BLK\t{}\tquote\t", bidx));
+            emit_inline(&mut out, bidx, "", &parts.join(" "));
+            bidx += 1;
+            continue;
+        }
+        if let Some((ordered, _, _)) = parse_list_item(line) {
+            out.push(format!(
+                "BLK\t{}\tlist\t{}",
+                bidx,
+                if ordered { "ol" } else { "ul" }
+            ));
+            let mut item_idx = 0usize;
+            while i < lines.len() {
+                if let Some((ord, checked, text)) = parse_list_item(lines[i]) {
+                    if ord != ordered {
+                        break;
+                    }
+                    out.push(format!("ITEM\t{}\t{}\t{}", bidx, item_idx, checked));
+                    let item_s = item_idx.to_string();
+                    emit_inline(&mut out, bidx, &item_s, text);
+                    item_idx += 1;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            bidx += 1;
+            continue;
+        }
+        let mut para = Vec::new();
+        while i < lines.len() {
+            let cur = lines[i];
+            if cur.trim().is_empty()
+                || is_fence(cur).is_some()
+                || parse_heading(cur).is_some()
+                || parse_quote_line(cur).is_some()
+                || parse_list_item(cur).is_some()
+            {
+                break;
+            }
+            para.push(cur.trim());
+            i += 1;
+        }
+        out.push(format!("BLK\t{}\tp\t", bidx));
+        emit_inline(&mut out, bidx, "", &para.join(" "));
+        bidx += 1;
+    }
+
+    out.join("\n")
+}

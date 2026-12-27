@@ -16,6 +16,7 @@ import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
 import { createCanaryHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { CanaryPack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
+import type { CommandEngine } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 import { createGhe } from "../src/sources/ghe.ts";
@@ -101,7 +102,7 @@ async function seedTasksIfEmpty(store: ReturnType<typeof createTasksStore>, repo
   await store.create({ title: "Explore keyboard chord for skin toggle", kind: "task", status: "inbox", priority: "low", private: true }, "");
 }
 
-export async function localLive(serve: boolean) {
+export async function localLive(serve: boolean, engine?: CommandEngine) {
   const { checkouts, owner } = discoverCheckouts();
   const primaryRepo = checkouts[0].repo;
   const repos = checkouts.map((c) => c.repo);
@@ -142,6 +143,7 @@ export async function localLive(serve: boolean) {
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
     refreshMs: serve ? 30_000 : 0,
+    engine,
     label: checkouts.length > 1 ? `${owner} · ${checkouts.length} repos` : primaryRepo,
   });
 

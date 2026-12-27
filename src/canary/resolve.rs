@@ -16,6 +16,8 @@ mod diff;
 mod dispatch;
 #[path = "resolve/fuzzy.rs"]
 mod fuzzy;
+#[path = "resolve/markdown.rs"]
+mod markdown;
 #[path = "resolve/rank.rs"]
 mod rank;
 #[path = "resolve/schema.rs"]
@@ -36,6 +38,7 @@ pub(crate) fn exec(input: &str) -> String {
         "SEARCH" => search::do_search(rest),
         "RANK" => rank::do_rank(rest),
         "DIFF" => diff::do_diff(rest),
+        "MARKDOWN" => markdown::do_markdown(rest),
         "RESOLVE" | "COMPLETE" => {
             let mut lines = rest.split('\n');
             let raw = lines.next().unwrap_or("");

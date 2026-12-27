@@ -3,6 +3,7 @@ import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
 import type { CanaryPack, Workspace } from "../pack.ts";
+import type { CommandEngine } from "../resolve.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
 import type { TaskRecord, TaskRunRecord } from "../tasks.ts";
 
@@ -44,6 +45,8 @@ export type CanaryHostOptions = {
   label?: string;
   hub?: Hub;
   now?: () => number;
+  /** Optional Rust/Wasm engine for deterministic projection ranking. */
+  engine?: CommandEngine;
 };
 
 export type CanaryHost = {

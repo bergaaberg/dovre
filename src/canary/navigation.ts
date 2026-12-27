@@ -17,7 +17,12 @@ const hint = document.querySelector("#cx-prefix");
 const mobile = matchMedia("(max-width: 760px)");
 const sheet = document.querySelector("#cx-sheet");
 const packLinks = palette.querySelector(".cx-pack-links");
-let matches = [], selected, timer;
+const resultsBox = document.querySelector("#cx-results");
+const remoteBox = document.createElement("div");
+remoteBox.className = "cx-jump-remote";
+remoteBox.hidden = true;
+resultsBox.appendChild(remoteBox);
+let matches = [], selected, timer, searchTimer, searchAbort;
 
 function select(row) {
   selected?.setAttribute("aria-selected", "false");
@@ -27,24 +32,74 @@ function select(row) {
   query.setAttribute("aria-activedescendant", row.id);
   row.scrollIntoView({block:"nearest"});
 }
+function clearRemote() {
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  searchAbort = null;
+  remoteBox.replaceChildren();
+  remoteBox.hidden = true;
+}
+function scheduleRemoteSearch(raw, localCommands) {
+  clearRemote();
+  if (raw.length < 2) return;
+  searchTimer = setTimeout(async () => {
+    const ctl = new AbortController();
+    searchAbort = ctl;
+    try {
+      const res = await fetch("/api/search?q=" + encodeURIComponent(raw) + "&limit=12", { signal: ctl.signal, redirect: "error" });
+      if (!res.ok || ctl.signal.aborted) return;
+      const data = await res.json();
+      if (ctl.signal.aborted || !Array.isArray(data.hits)) return;
+      const fresh = data.hits.filter(h => h && typeof h.command === "string" && !localCommands.has(h.command));
+      if (!fresh.length) return;
+      const frag = document.createDocumentFragment();
+      fresh.forEach((hit, i) => {
+        const a = document.createElement("a");
+        a.setAttribute("role", "option");
+        a.tabIndex = -1;
+        a.id = "cx-opt-remote-" + i;
+        a.dataset.command = hit.command;
+        a.href = "/?q=" + encodeURIComponent(hit.command);
+        const span = document.createElement("span");
+        span.textContent = hit.title || hit.command;
+        const small = document.createElement("small");
+        small.textContent = hit.snippet || ("dovre " + hit.command);
+        span.appendChild(small);
+        a.appendChild(span);
+        frag.appendChild(a);
+      });
+      remoteBox.replaceChildren(frag);
+      remoteBox.hidden = false;
+      const remoteLinks = [...remoteBox.querySelectorAll("[role=option]")];
+      matches = [...matches.filter(el => el.parentElement !== remoteBox), ...remoteLinks];
+      palette.querySelector("[role=status]").hidden = matches.length !== 0;
+      if (!selected || !matches.includes(selected)) select(matches[0]);
+    } catch {}
+  }, 120);
+}
 function filter() {
   const browse = palette.hasAttribute("data-browse") && !query.value.trim();
   packLinks.hidden = !browse;
-  document.querySelector("#cx-results").hidden = browse;
+  resultsBox.hidden = browse;
   if (browse) {
+    clearRemote();
     matches = [];
     select(null);
     palette.querySelector("[role=status]").hidden = true;
     return;
   }
-  const terms = query.value.toLowerCase().trim().split(/\s+/);
+  const raw = query.value.trim();
+  const terms = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  const localVisible = new Set();
   matches = options.filter(row => {
     const text = row.textContent.toLowerCase();
-    row.hidden = !terms.every(term => text.includes(term));
+    row.hidden = terms.length > 0 && !terms.every(term => text.includes(term));
+    if (!row.hidden && row.dataset.command) localVisible.add(row.dataset.command);
     return !row.hidden;
   });
   palette.querySelector("[role=status]").hidden = matches.length !== 0;
   select(matches[0]);
+  scheduleRemoteSearch(raw, localVisible);
 }
 function openJump(browse = false) {
   palette.toggleAttribute("data-browse", browse);
