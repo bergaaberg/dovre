@@ -6,7 +6,7 @@ import type { Hub } from "../live.ts";
 import { owns } from "../owners.ts";
 import type { Ghe } from "../sources/ghe.ts";
 import { checkout } from "./checkout.ts";
-import type { CanaryPack, Workspace } from "./pack.ts";
+import type { Pack, Workspace } from "./pack.ts";
 import { createSnapshotStore, type SourceStatus } from "./snapshot.ts";
 
 type GitItem = {
@@ -71,7 +71,7 @@ export async function rexDesk(o: {
     const targets = new Map<string, Target>();
     targets.set("packs agents", { kind: "session" });
     const groups: Record<string, string> = { waiting: "Needs input", busy: "Working", idle: "Idle", unknown: "Connected" };
-    const agents: CanaryPack = {
+    const agents: Pack = {
       id: "agents",
       shortcut: "a",
       name: "Agents",

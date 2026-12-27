@@ -12,7 +12,7 @@ import {
 import { plain } from "../src/canary/model.ts";
 import { workspace } from "../src/canary/pack.ts";
 import { projectHomeViews } from "../src/canary/projections.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 
 const sha1 = "a".repeat(40);
@@ -48,12 +48,12 @@ test("normalizeAgentState and projectAgentPack distinguish all 5 states and prio
   assert.equal(views.get("needs")!.sections[0].rows[1].title, "Moved pane");
 
   // Renders cleanly in Workspace HTML, mobile sheet inspector, Terminal, and CLI.
-  const pageHtml = String(canaryPage(views, views.get("packs agents")!, false));
+  const pageHtml = String(renderWorkspacePage(views, views.get("packs agents")!, false));
   assert.match(pageHtml, /Needs input/);
   assert.match(pageHtml, /Disconnected/);
   assert.match(pageHtml, /Ended/);
 
-  const endedDetail = String(canaryPage(views, views.get("packs agents show s-ended")!, false, false, "packs agents"));
+  const endedDetail = String(renderWorkspacePage(views, views.get("packs agents show s-ended")!, false, false, "packs agents"));
   assert.match(endedDetail, /Process has ended and cannot be resumed\./);
   assert.match(endedDetail, /id="cx-sheet"/);
 

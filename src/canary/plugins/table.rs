@@ -1,3 +1,8 @@
+// Standalone Wasm plugin for Dovre 2.0 (TABLE mode, #725).
+#[path = "../wasm_abi.rs"]
+mod wasm_abi;
+#[path = "../resolve/fuzzy.rs"]
+mod fuzzy;
 // Pure Rust tabular filter, numeric-aware sorter, and formula-safe RFC 4180 CSV exporter (TABLE mode).
 //
 // Input (after "TABLE\n"):
@@ -9,7 +14,7 @@
 //   IDX\t<orig_idx>
 //   CSV\t<rfc4180_line>
 
-use crate::fuzzy::term_match_score;
+use fuzzy::term_match_score;
 
 fn parse_num(raw: &str) -> Option<i128> {
     let mut s = raw.trim();
@@ -239,4 +244,50 @@ pub(crate) fn do_table(rest: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+
+pub(crate) fn exec(input: &str) -> String {
+    let (m, rest) = match input.split_once('\n') {
+        Some((m, r)) => (m, r),
+        None => (input, ""),
+    };
+    if m != "TABLE" {
+        return "ERR\tunknown_command\tUnknown table engine mode.".to_string();
+    }
+    do_table(rest)
+}
+
+wasm_abi::export_wasm_plugin!(exec);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let out = exec(&input);
+    if !out.is_empty() {
+        print!("{}", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec;
+    #[test]
+    fn filters_sorts_numerically_and_exports_safe_csv() {
+        let raw = concat!(
+            "TABLE\n",
+            "amount\tdesc\t\t\t\t0\t1\t1\n",
+            "HDR\tname\tamount\tshare\tnote\n",
+            "ROW\t0\tAlpha\t$90\t2.1%\t=SUM(A1)\n",
+            "ROW\t1\tBeta\t$1,200\t12.5%\t-42\n",
+            "ROW\t2\tGamma\t$350\t5.0%\thello, \"world\"\n",
+        );
+        let out = exec(raw);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "META\t3\t3", "{out}");
+        assert_eq!(&lines[1..4], &["IDX\t1", "IDX\t2", "IDX\t0"], "{out}");
+        assert_eq!(lines[5], "CSV\tBeta,\"$1,200\",12.5%,-42");
+        assert_eq!(lines[6], "CSV\tGamma,$350,5.0%,\"hello, \"\"world\"\"\"");
+        assert_eq!(lines[7], "CSV\tAlpha,$90,2.1%,'=SUM(A1)");
+    }
 }

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import {
-  deploysCanaryPack,
+  deploysPack,
   deploysContributions,
   executeDeployAction,
   type DeployDecisionOverlay,
@@ -11,7 +11,7 @@ import {
 import { inspection, plain } from "../src/canary/model.ts";
 import { workspace } from "../src/canary/pack.ts";
 import { projectHomeViews } from "../src/canary/projections.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 import { decide, rejectSuperseded } from "../src/packs/core/deploys/act.ts";
 import type { Deploy, Ghe } from "../src/sources/ghe.ts";
@@ -85,14 +85,14 @@ function fakeGhe(opts?: { pendingIds?: number[]; waitingRuns?: number[] }) {
   return { ghe, posts };
 }
 
-test("deploysCanaryPack renders across Workspace, Terminal, CLI, JSON, and Now with sanitization", async () => {
+test("deploysPack renders across Workspace, Terminal, CLI, JSON, and Now with sanitization", async () => {
   const deploy = sampleDeploy({ title: 'Release <script>alert(1)</script> style="color:red"' });
   const input = {
     deploys: [deploy],
     log: [{ id: 1, at: "2026-12-26T11:00:00Z", kind: "deploy.approved", target: "owner/web run 99", detail: null, ok: 1, error: null }],
     now: Date.parse("2026-12-26T12:00:00Z"),
   };
-  const pack = deploysCanaryPack(input);
+  const pack = deploysPack(input);
   assert.equal(pack.entries[0].actions?.length, 3);
   const contribution = deploysContributions(input);
   const views = workspace("Deploys pilot", [pack], () => {
@@ -104,25 +104,25 @@ test("deploysCanaryPack renders across Workspace, Terminal, CLI, JSON, and Now w
   assert.equal(views.get("needs")!.sections[0].rows[0].command, "packs deploys show 101");
   assert.equal(inspection(views, views.get("packs deploys show 101")!, "now")?.source.command, "now");
 
-  const listHtml = String(canaryPage(views, views.get("packs deploys")!, false));
+  const listHtml = String(renderWorkspacePage(views, views.get("packs deploys")!, false));
   assert.match(listHtml, /class="cx-metrics"/);
   assert.match(listHtml, /class="cx-table-wrap"/);
   assert.match(listHtml, /class="cx-col-secondary"/);
   assert.doesNotMatch(listHtml, /<script>/i);
   assert.doesNotMatch(listHtml, /\sstyle="/i);
 
-  const detailHtml = String(canaryPage(views, views.get("packs deploys show 101")!, false, false, "packs deploys"));
+  const detailHtml = String(renderWorkspacePage(views, views.get("packs deploys show 101")!, false, false, "packs deploys"));
   assert.match(detailHtml, /class="cx-props"/);
   assert.match(detailHtml, /production/);
 
-  const termHtml = String(canaryPage(views, views.get("packs deploys")!, true));
+  const termHtml = String(renderWorkspacePage(views, views.get("packs deploys")!, true));
   assert.match(termHtml, /data-number="1"/);
 
   const cli = plain(views.get("packs deploys")!);
   assert.match(cli, /DEPLOY QUEUE/);
   assert.match(cli, /→ packs deploys show 101/);
 
-  const app = createCanary((_, q) => q, "tok", views);
+  const app = createWorkspaceApp((_, q) => q, "tok", views);
   const jsonRes = await app.request("http://localhost/api/view?q=packs+deploys+show+101", {
     headers: { Cookie: "dovre_canary=tok" },
   });
@@ -132,10 +132,10 @@ test("deploysCanaryPack renders across Workspace, Terminal, CLI, JSON, and Now w
 
   // Decided overlay and approve:false strip write actions.
   const decided = new Map<number, DeployDecisionOverlay>([[101, { state: "approved" }], [100, { state: "rejected" }]]);
-  const overlaid = deploysCanaryPack({ deploys: [deploy], decided });
+  const overlaid = deploysPack({ deploys: [deploy], decided });
   assert.equal(overlaid.entries[0].actions, undefined);
   assert.equal(overlaid.entries[0].group, "Decided");
-  assert.equal(deploysCanaryPack({ deploys: [deploy], approve: false }).entries[0].actions, undefined);
+  assert.equal(deploysPack({ deploys: [deploy], approve: false }).entries[0].actions, undefined);
 });
 
 test("executeDeployAction reuses decide/rejectSuperseded with owner, version, and audit guards", async () => {

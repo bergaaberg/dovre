@@ -2,11 +2,11 @@
  * KV-persisted viewer shell preferences (`skin` and `activeRepo`) (#686).
  * Type-only dependencies so `workerd` bundling stays clean.
  */
-import { scopedKv, type CanaryKv } from "./persistence.ts";
-import { normalizeSkin, type CanarySkin } from "./view.ts";
+import { scopedKv, type KvStore } from "./persistence.ts";
+import { normalizeSkin, type Skin } from "./view.ts";
 
 export type ShellPrefsData = {
-  skin?: CanarySkin;
+  skin?: Skin;
   activeRepo?: string;
 };
 
@@ -17,7 +17,7 @@ function keyFor(viewer?: string): string {
   return `viewer:${clean || "local"}`;
 }
 
-export function createShellPrefs(kv: CanaryKv) {
+export function createShellPrefs(kv: KvStore) {
   const store = scopedKv(kv, "shell");
 
   async function get(viewer?: string): Promise<ShellPrefsData> {

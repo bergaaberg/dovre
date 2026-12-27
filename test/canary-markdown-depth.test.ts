@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toCanaryPacks, type GitHubSnapshot } from "../src/canary/github.ts";
+import { githubPacks, type GitHubSnapshot } from "../src/canary/github.ts";
 import { navigation } from "../src/canary/navigation.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
-import { createTasksStore, executeTaskAction, tasksCanaryPack } from "../src/canary/tasks.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { createTasksStore, executeTaskAction, tasksPack } from "../src/canary/tasks.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 
 const home = (): View[] => [
@@ -66,7 +66,7 @@ test("GitHub Issues and PRs attach markdown surface blocks for body and escape h
     ],
   };
 
-  const views = workspace("MD", toCanaryPacks(snap), home);
+  const views = workspace("MD", githubPacks(snap), home);
   const issueWithBody = views.get("packs issues show 7")!;
   assert.ok(issueWithBody.blocks?.some((b) => b.kind === "surface" && b.mount === "markdown"));
   const issueNoBody = views.get("packs issues show 8")!;
@@ -75,7 +75,7 @@ test("GitHub Issues and PRs attach markdown surface blocks for body and escape h
   const prView = views.get("packs prs show 12")!;
   assert.ok(prView.blocks?.some((b) => b.kind === "surface" && b.mount === "markdown"));
 
-  const html = String(canaryPage(views, issueWithBody, false));
+  const html = String(renderWorkspacePage(views, issueWithBody, false));
   assert.match(html, /data-surface-mount="markdown"/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
@@ -107,7 +107,7 @@ test("Tasks render markdown notes surface, tone badge, and validate notes/due on
   assert.equal(ok.ok, true);
 
   const data = await store.list("");
-  const pack = tasksCanaryPack({ ...data, viewer: "", blockedIds: new Set([data.tasks[0]!.id]) });
+  const pack = tasksPack({ ...data, viewer: "", blockedIds: new Set([data.tasks[0]!.id]) });
   assert.deepEqual(pack.badge, { text: "1", tone: "bad" });
 
   const views = workspace("T", [pack], home);

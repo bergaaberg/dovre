@@ -2,8 +2,9 @@ import type { Logged } from "../../actions/deploys.ts";
 import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
-import type { CanaryPack, Workspace } from "../pack.ts";
+import type { Pack, Workspace } from "../pack.ts";
 import type { CommandEngine } from "../resolve.ts";
+import type { Plugin } from "../plugin.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
 import type { TaskRecord, TaskRunRecord, TasksEngine } from "../tasks.ts";
 
@@ -19,7 +20,7 @@ export type CheckoutTarget = {
   label?: string;
 };
 
-export type CanaryHostOptions = {
+export type WorkspaceHostOptions = {
   /** Portfolio repos (2C) projected across GitHub, Deploys, and Agents. */
   repos: readonly string[];
   owners: string;
@@ -38,7 +39,7 @@ export type CanaryHostOptions = {
   approveDeploys?: boolean;
   loadTasks?: () => Promise<TasksPayload>;
   loadSessions?: () => Promise<AgentSessionRecord[]>;
-  extraPacks?: () => readonly CanaryPack[];
+  extraPacks?: () => readonly Pack[];
   rexAgents?: readonly AgentHarness[];
   rexControlEnabled?: boolean;
   timeZone?: string;
@@ -50,9 +51,11 @@ export type CanaryHostOptions = {
   engine?: CommandEngine;
   /** Optional standalone `tasks.wasm` attachment engine. */
   tasksEngine?: TasksEngine;
+  /** Optional unified Plugins contributing packs/surfaces. */
+  plugins?: readonly Plugin[];
 };
 
-export type CanaryHost = {
+export type WorkspaceHost = {
   scope(): WorkspaceScope;
   checkouts(): readonly CheckoutTarget[];
   activeCheckout(): CheckoutTarget | undefined;

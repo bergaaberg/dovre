@@ -1,35 +1,26 @@
-// Dovre 2.0 Canary engine (pure std Rust, native CLI + wasm32-unknown-unknown).
+// Dovre 2.0 lean command/search/rank microkernel (pure std Rust, native CLI + wasm32).
 //
-// Input protocol (newline-separated UTF-8):
-//   Line 1: mode ("RESOLVE" | "COMPLETE" | "SEARCH" | "RANK" | "DIFF")
-//   RESOLVE / COMPLETE:
-//     Line 2: raw user input (single line, max 256 bytes for RESOLVE)
-//     Lines 3+: OP\t<id>\t<command>\t<R|W>\t<param_specs>
-//   SEARCH / RANK / DIFF:
-//     Lines 2+: mode-specific TSV or diff payload (see resolve/{search,rank,diff}.rs)
+// Format parsers (markdown, diff, logs, table) and pack engines (tasks, db, parquet)
+// live as standalone Wasm plugins under src/canary/plugins/ and src/canary/tasks/.
+//
+// Supported modes (Line 1):
+//   RESOLVE   — command validation, typed args, typo hints, 1C write refusal
+//   COMPLETE  — command / flag / enum tab completion
+//   SEARCH    — cross-pack fuzzy search & snippet ranking
+//   RANK      — viewer-scoped deduplication & priority ranking
 
 #[path = "resolve/complete.rs"]
 mod complete;
-#[path = "resolve/diff.rs"]
-mod diff;
-#[path = "resolve/diff_marks.rs"]
-mod diff_marks;
 #[path = "resolve/dispatch.rs"]
 mod dispatch;
 #[path = "resolve/fuzzy.rs"]
 mod fuzzy;
-#[path = "resolve/logs.rs"]
-mod logs;
-#[path = "resolve/markdown.rs"]
-mod markdown;
 #[path = "resolve/rank.rs"]
 mod rank;
 #[path = "resolve/schema.rs"]
 mod schema;
 #[path = "resolve/search.rs"]
 mod search;
-#[path = "resolve/table.rs"]
-mod table;
 
 #[cfg(test)]
 #[path = "resolve/tests.rs"]
@@ -43,10 +34,6 @@ pub(crate) fn exec(input: &str) -> String {
     match mode {
         "SEARCH" => search::do_search(rest),
         "RANK" => rank::do_rank(rest),
-        "DIFF" => diff::do_diff(rest),
-        "MARKDOWN" => markdown::do_markdown(rest),
-        "LOGS" => logs::do_logs(rest),
-        "TABLE" => table::do_table(rest),
         "RESOLVE" | "COMPLETE" => {
             let mut lines = rest.split('\n');
             let raw = lines.next().unwrap_or("");

@@ -1,6 +1,6 @@
 # {{name}} — Hosted Dovre 2.0 Canary
 
-This Worker runs the Dovre 2.0 canary on Cloudflare Workers using `createHostedCanaryWorker` from `dovre/canary/worker.ts`.
+This Worker runs the Dovre 2.0 canary on Cloudflare Workers using `createHostedWorker` from `dovre/canary/worker.ts`.
 
 ## Setup checklist
 

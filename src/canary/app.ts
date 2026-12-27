@@ -4,36 +4,50 @@ import { actingAs } from "../actor.ts";
 import { html } from "../html.ts";
 import { strictOrigin } from "../strict.ts";
 import { viewingAs } from "../viewer.ts";
-import type { CanaryHost } from "./host.ts";
+import type { WorkspaceHost } from "./host.ts";
 import type { RexDesk } from "./rex.ts";
 import { setCookie } from "hono/cookie";
 import { CANARY_STYLE } from "../ui/style.ts";
-import { dispatchCanaryAction, type CanaryActionConfig } from "./actions.ts";
-import { localTokenAuth, type CanaryAuth, type CanaryAuthMode } from "./auth.ts";
-import { attachCanaryEvents } from "./live-events.ts";
-import { searchCanaryWorkspace } from "./mcp/search.ts";
+import { dispatchAction, type ActionConfig } from "./actions.ts";
+import { localTokenAuth, type AuthAdapter, type AuthMode } from "./auth.ts";
+import { attachLiveEvents } from "./live-events.ts";
+import { searchWorkspace } from "./mcp/search.ts";
 import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
 import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { ShellPrefs } from "./prefs.ts";
+import { composePlugins, type Plugin } from "./plugin.ts";
 import type { CommandEngine } from "./resolve.ts";
-import type { SurfaceRegistry } from "./surface-registry.ts";
-import { canaryPage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
+import { createSurfaceRegistry, type SurfaceRegistry } from "./surface-registry.ts";
+import { renderWorkspacePage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
 
 /** Canary HTTP app supporting local token auth (default) or hosted Access/OIDC auth. */
-export function createCanary(
+export function createWorkspaceApp(
   resolve: ResolverFn,
-  authOrToken: string | CanaryAuth,
+  authOrToken: string | AuthAdapter,
   initial = catalog(),
   desk?: RexDesk,
-  act?: CanaryActionConfig,
-  host?: CanaryHost,
+  act?: ActionConfig,
+  host?: WorkspaceHost,
   prefs?: ShellPrefs,
   surfaces?: SurfaceRegistry,
+  plugins?: readonly Plugin[],
 ) {
+  const mergedSurfaces = (() => {
+    if (!surfaces && !plugins?.length) return undefined;
+    const reg = createSurfaceRegistry();
+    if (plugins?.length) {
+      const fromPlugins = composePlugins(plugins).surfaces;
+      for (const m of fromPlugins.mounts()) reg.register(m, (b, e) => fromPlugins.render(b, e));
+    }
+    if (surfaces) {
+      for (const m of surfaces.mounts()) reg.register(m, (b, e) => surfaces.render(b, e));
+    }
+    return reg;
+  })();
   const auth = typeof authOrToken === "string" ? localTokenAuth(authOrToken) : authOrToken;
   const currentViews = (viewer?: string) =>
     host?.forViewer ? host.forViewer(viewer) : (host?.current() ?? desk?.current() ?? initial);
@@ -50,7 +64,7 @@ export function createCanary(
     Variables: {
       clicks: Map<string, string>;
       viewer: string;
-      authMode: CanaryAuthMode;
+      authMode: AuthMode;
       publicOrigin?: string;
     };
   }>();
@@ -124,7 +138,7 @@ export function createCanary(
       const viewer = c.get("viewer");
       const views = currentViews(viewer);
       const data = new URLSearchParams(await c.req.text());
-      const run = () => dispatchCanaryAction(views, data, act.handle, { db: act.db, viewer });
+      const run = () => dispatchAction(views, data, act.handle, { db: act.db, viewer });
       const result = c.get("authMode") === "hosted" ? await actingAs({ email: viewer }, run) : await run();
       if (result.redirect && result.redirect.startsWith("/")) return c.redirect(result.redirect, 303);
       const query = new URLSearchParams({
@@ -139,7 +153,7 @@ export function createCanary(
       return c.redirect("/?" + query, 303);
     });
   }
-  if (liveHub) attachCanaryEvents(app, liveHub, auth.mode === "hosted" ? { pollMs: 2_000 } : {});
+  if (liveHub) attachLiveEvents(app, liveHub, auth.mode === "hosted" ? { pollMs: 2_000 } : {});
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   app.get("/api/complete", c => {
@@ -158,7 +172,7 @@ export function createCanary(
     }
     const rawLimit = Number(c.req.query("limit") ?? 20);
     const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20;
-    const hits = searchCanaryWorkspace(
+    const hits = searchWorkspace(
       views,
       rawQuery,
       limit,
@@ -200,7 +214,7 @@ export function createCanary(
         ? (prefs ? (await prefs.set(viewer, { skin: rawSkin })).skin! : rawSkin)
         : (prefs ? (await prefs.get(viewer)).skin ?? "editorial" : normalizeSkin(rawSkin));
       return c.html(
-        canaryPage(
+        renderWorkspacePage(
           views,
           view ?? views.get("help")!,
           !view || c.req.query("mode") === "terminal",
@@ -212,8 +226,8 @@ export function createCanary(
           Boolean(liveHub),
           actFeedback,
           switcherOf(),
-          "parseMarkdown" in resolve ? resolve : undefined,
-          surfaces,
+          "resolve" in resolve ? resolve : undefined,
+          mergedSurfaces,
         ),
         view ? 200 : 400,
       );
@@ -230,3 +244,6 @@ export function createCanary(
   });
   return app;
 }
+
+/** @deprecated Use `createWorkspaceApp`. */
+export const createCanary = createWorkspaceApp;

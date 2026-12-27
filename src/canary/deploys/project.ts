@@ -7,7 +7,7 @@
 import type { Logged } from "../../actions/deploys.ts";
 import type { Deploy } from "../../sources/ghe.ts";
 import type { ActionDescriptor, FieldValue, TableRow } from "../blocks.ts";
-import type { CanaryPack, Entry } from "../pack.ts";
+import type { Pack, Entry } from "../pack.ts";
 
 export type DeployDecisionOverlay = { state: "approved" | "rejected" };
 
@@ -87,7 +87,7 @@ function actionsFor(deploy: Deploy, supersededCount: number): ActionDescriptor[]
   return actions;
 }
 
-export function deploysCanaryPack(input: DeployProjectionInput): CanaryPack {
+export function deploysPack(input: DeployProjectionInput): Pack {
   const decided = input.decided ?? new Map<number, DeployDecisionOverlay>();
   const canApprove = input.approve !== false;
   const deploys = filteredDeploys(input.deploys, decided);

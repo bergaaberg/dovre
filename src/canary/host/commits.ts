@@ -1,7 +1,7 @@
 /**
  * Local Git or GitHub commit timeline pack extracted from `src/canary/host/build.ts` (#672, #720).
  */
-import type { CanaryPack, Entry, OpenedView, View } from "../pack.ts";
+import type { Pack, Entry, OpenedView, View } from "../pack.ts";
 
 const SHA_RE = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const MAX_COMMIT_DIFF = 15_000;
@@ -10,7 +10,7 @@ export function commitsPack(
   log: string,
   repoLabel: string,
   loadCommitDiff?: (sha: string) => Promise<string | undefined>,
-): CanaryPack {
+): Pack {
   const fields = log ? log.split("\0") : [""];
   const entries: Entry[] = [];
   const fullShaById = new Map<string, string>();

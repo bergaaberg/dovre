@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createGitHubProvider, toCanaryPacks } from "../src/canary/github.ts";
+import { createGitHubProvider, githubPacks } from "../src/canary/github.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
+import { createDiffEngine, diffPlugin, composePlugins } from "../src/canary/plugins.ts";
 import { renderSurface } from "../src/canary/render-surface.ts";
-import { resolver } from "../src/canary/resolve.ts";
-import { createTasksEngine, createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
+import { createTasksEngine, createTasksStore, tasksPack } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 
-const wasmPath = "dist/canary/resolve.wasm";
+const diffWasmPath = "dist/canary/diff.wasm";
 const tasksWasmPath = "dist/canary/tasks.wasm";
 const SHA_A = "a".repeat(40);
 const home = (): View[] => [
@@ -17,16 +17,17 @@ const home = (): View[] => [
   { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
 ];
 
-function loadEngine() {
-  return resolver(new WebAssembly.Module(readFileSync(wasmPath)));
+function loadDiff() {
+  const mod = new WebAssembly.Module(readFileSync(diffWasmPath));
+  return { diffEngine: createDiffEngine(mod), surfaces: composePlugins([diffPlugin(mod)]).surfaces };
 }
 
 test("word-level diff marks handle UTF-16 emoji offsets, word snapping, and XSS escaping in SSR", (t) => {
-  if (!existsSync(wasmPath)) {
-    t.skip("resolve.wasm not built");
+  if (!existsSync(diffWasmPath)) {
+    t.skip("diff.wasm not built");
     return;
   }
-  const engine = loadEngine();
+  const { diffEngine, surfaces } = loadDiff();
   const raw = [
     "diff --git a/src/ui.ts b/src/ui.ts",
     "--- a/src/ui.ts",
@@ -37,7 +38,7 @@ test("word-level diff marks handle UTF-16 emoji offsets, word snapping, and XSS 
     "-completely replaced line",
     "+x",
   ].join("\n");
-  const parsed = engine.parseDiff(raw);
+  const parsed = diffEngine.parseDiff(raw);
   const delLine = parsed.lines.find((l) => l.kind === "del" && l.oldLine === 1)!;
   const addLine = parsed.lines.find((l) => l.kind === "add" && l.newLine === 1)!;
   assert.equal(delLine.text.slice(delLine.markStart, delLine.markEnd), "old_name");
@@ -45,7 +46,7 @@ test("word-level diff marks handle UTF-16 emoji offsets, word snapping, and XSS 
   const fullDel = parsed.lines.find((l) => l.kind === "del" && l.oldLine === 2)!;
   assert.equal(fullDel.markStart, undefined);
 
-  const html = String(renderSurface({ kind: "surface", id: "d1", mount: "diff", fallback: raw }, engine));
+  const html = String(renderSurface({ kind: "surface", id: "d1", mount: "diff", fallback: raw }, undefined, surfaces));
   assert.match(html, /<mark class="cx-diff-mark">old_name<\/mark>/);
   assert.match(html, /<mark class="cx-diff-mark">new_name<\/mark>/);
   assert.doesNotMatch(html, /<script>/);
@@ -54,11 +55,11 @@ test("word-level diff marks handle UTF-16 emoji offsets, word snapping, and XSS 
 });
 
 test("GitHub provider fetches PR files best-effort and projects Changes + diff surface", async (t) => {
-  if (!existsSync(wasmPath)) {
-    t.skip("resolve.wasm not built");
+  if (!existsSync(diffWasmPath)) {
+    t.skip("diff.wasm not built");
     return;
   }
-  const engine = loadEngine();
+  const { surfaces } = loadDiff();
   const provider = createGitHubProvider({
     repos: ["owner/app"],
     owners: "owner",
@@ -101,13 +102,13 @@ test("GitHub provider fetches PR files best-effort and projects Changes + diff s
   assert.equal(pr.deletions, 1);
   assert.ok(pr.diff?.includes("diff --git a/src/app.ts b/src/app.ts"));
 
-  const views = workspace("GH", toCanaryPacks(snap), home);
+  const views = workspace("GH", githubPacks(snap), home);
   const prView = views.get("packs prs show 42")!;
   const propsBlock = prView.blocks?.find((b) => b.kind === "properties");
   assert.ok(propsBlock && propsBlock.kind === "properties" && propsBlock.fields.some((p) => p.label === "Changes" && p.value === "+2 / -1 · 1 file"));
   const diffBlock = prView.blocks?.find((b) => b.kind === "surface" && b.mount === "diff");
   assert.ok(diffBlock && diffBlock.kind === "surface");
-  const ssrDiff = String(renderSurface(diffBlock, engine));
+  const ssrDiff = String(renderSurface(diffBlock, undefined, surfaces));
   assert.match(ssrDiff, /data-surface-ssr="true"/);
   assert.match(ssrDiff, /<mark class="cx-diff-mark">foo_new<\/mark>/);
 
@@ -139,7 +140,7 @@ test("GitHub provider fetches PR files best-effort and projects Changes + diff s
   assert.equal(dSnap.repos[0].pulls[0].diff, undefined);
 });
 
-test("standalone tasks.wasm tasksCanaryPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
+test("standalone tasks.wasm tasksPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
   if (!existsSync(tasksWasmPath)) {
     t.skip("tasks.wasm not built");
     return;
@@ -160,8 +161,8 @@ test("standalone tasks.wasm tasksCanaryPack matches JS identically across filter
   const blockedIds = new Set([t1.id]);
 
   for (const viewer of ["alice@example.com", "bob@example.com"]) {
-    const jsPack = tasksCanaryPack({ ...data, viewer, blockedIds });
-    const rsPack = tasksCanaryPack({ ...data, viewer, blockedIds, tasksEngine });
+    const jsPack = tasksPack({ ...data, viewer, blockedIds });
+    const rsPack = tasksPack({ ...data, viewer, blockedIds, tasksEngine });
     assert.deepEqual(rsPack.badge, jsPack.badge);
     assert.equal(rsPack.summary, jsPack.summary);
     assert.deepEqual(rsPack.page, jsPack.page);

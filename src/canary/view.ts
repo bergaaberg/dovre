@@ -19,15 +19,15 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 <path opacity=".85" d="M167 114L266 104L321 86L360 91V114Z"/>
 </g></svg>`;
 
-export type CanarySkin = "editorial" | "workbench";
-export const CANARY_SKINS: readonly CanarySkin[] = ["editorial", "workbench"];
+export type Skin = "editorial" | "workbench";
+export const SKINS: readonly Skin[] = ["editorial", "workbench"];
 export type CheckoutSwitcher = { active: string; options: readonly { repo: string; label: string }[] };
 
-export function normalizeSkin(raw?: string): CanarySkin {
+export function normalizeSkin(raw?: string): Skin {
   return raw === "workbench" ? "workbench" : "editorial";
 }
 
-export function canaryPage(
+export function renderWorkspacePage(
   views: Workspace,
   v: View,
   terminal: boolean,
@@ -35,7 +35,7 @@ export function canaryPage(
   from?: string,
   feedback?: string,
   errorMessage?: string,
-  skin: CanarySkin = "editorial",
+  skin: Skin = "editorial",
   live = false,
   actFeedback?: ActionFeedback,
   checkout?: CheckoutSwitcher,
@@ -225,7 +225,7 @@ export function canaryPage(
       return html`<a class="cx-line" data-number="${++number}" href="${href(r.command, true, source)}"><b>${number}</b>${label}</a>`;
     })}</section>`);
   };
-  const altSkin: CanarySkin = skin === "workbench" ? "editorial" : "workbench";
+  const altSkin: Skin = skin === "workbench" ? "editorial" : "workbench";
   const skinParams = new URLSearchParams({ q: v.command, mode: terminal ? "terminal" : "workspace" });
   if (altSkin !== "editorial") skinParams.set("skin", altSkin);
   if (inspect?.source.command) skinParams.set("from", inspect.source.command);
@@ -298,3 +298,6 @@ export function canaryPage(
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,
     head: html`<script type="module" src="/canary.js"></script>` });
 }
+
+/** @deprecated Use `renderWorkspacePage`. */
+export const canaryPage = renderWorkspacePage;

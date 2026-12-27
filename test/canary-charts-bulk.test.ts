@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import {
   blocksToSections,
   blocksToText,
@@ -10,7 +10,7 @@ import {
 } from "../src/canary/blocks.ts";
 import { plain } from "../src/canary/model.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 
 const sparkline: ChartBlock = {
   kind: "chart",
@@ -102,14 +102,14 @@ test("renders sparkline, columns, and stacked charts across Workspace, Terminal,
   ]);
 
   const view = views.get("packs metrics")!;
-  const wsHtml = String(canaryPage(views, view, false));
+  const wsHtml = String(renderWorkspacePage(views, view, false));
   assert.match(wsHtml, /class="cx-chart-svg"/);
   assert.match(wsHtml, /<polyline class="cx-chart-line cx-tone-ok"/);
   assert.match(wsHtml, /<rect class="cx-chart-bar cx-tone-accent"/);
   assert.match(wsHtml, /<rect class="cx-chart-bar cx-tone-bad"/);
   assert.doesNotMatch(wsHtml, /\sstyle="/i);
 
-  const termHtml = String(canaryPage(views, view, true));
+  const termHtml = String(renderWorkspacePage(views, view, true));
   assert.match(termHtml, /latest 88 ms \(min 88, max 120\)/);
 
   const cli = plain(view);
@@ -118,7 +118,7 @@ test("renders sparkline, columns, and stacked charts across Workspace, Terminal,
   assert.match(blocksToText([grouped]).join("\n"), /Signups: latest 18/);
   assert.equal(blocksToSections([stacked])[0].title, "Deploy Outcomes");
 
-  const app = createCanary((_, q) => q, "tok", views);
+  const app = createWorkspaceApp((_, q) => q, "tok", views);
   const res = await app.request("http://localhost/api/view?q=packs+metrics", {
     headers: { Cookie: "dovre_canary=tok" },
   });

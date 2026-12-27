@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toCanaryPacks, type GitHubSnapshot } from "../src/canary/github.ts";
+import { githubPacks, type GitHubSnapshot } from "../src/canary/github.ts";
 import { viewFor, workspace, type View } from "../src/canary/pack.ts";
 import { projectHomeViews } from "../src/canary/projections.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 
 const NOW = Date.UTC(2026, 11, 27, 12, 0, 0);
 
@@ -64,7 +64,7 @@ test("Now overview has clickable metrics plus Up next and Recent activity tables
 });
 
 test("Issues and PRs packs expose filter tabs, badges, sidebar counts, Status pill, and data-tone metrics", () => {
-  const packs = toCanaryPacks(sampleGitHub());
+  const packs = githubPacks(sampleGitHub());
   const views = workspace("Depth", packs, () => {
     const home = projectHomeViews([], { now: NOW, timeZone: "UTC" });
     const status: View = {
@@ -96,7 +96,7 @@ test("Issues and PRs packs expose filter tabs, badges, sidebar counts, Status pi
   assert.doesNotMatch(JSON.stringify(draftPrs.blocks), /Broken CI PR/);
 
   // Rendered HTML has sidebar count badges, Status pill, data-tone metrics, zero inline styles
-  const prsHtml = String(canaryPage(views, views.get("packs prs")!, false));
+  const prsHtml = String(renderWorkspacePage(views, views.get("packs prs")!, false));
   assert.match(prsHtml, /class="cx-nav-count" data-tone="bad">2<\/span>/);
   assert.match(prsHtml, /class="cx-status-pill" data-tone="warn">Stale<\/span>/);
   assert.match(prsHtml, /class="cx-metric" data-tone="bad"/);

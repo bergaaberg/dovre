@@ -9,15 +9,16 @@ import type { Logged } from "../../actions/deploys.ts";
 import { owns } from "../../owners.ts";
 import type { Deploy } from "../../sources/ghe.ts";
 import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
-import { deploysCanaryPack, deploysContributions } from "../deploys.ts";
-import { createGitHubProvider, githubContributions, toCanaryPacks, type GitHubSnapshot } from "../github.ts";
-import { workspace, type CanaryPack, type Workspace } from "../pack.ts";
+import { deploysPack, deploysContributions } from "../deploys.ts";
+import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
+import { workspace, type Pack, type Workspace } from "../pack.ts";
+import { composePlugins } from "../plugin.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
-import { tasksCanaryPack, tasksContributions } from "../tasks.ts";
+import { tasksPack, tasksContributions } from "../tasks.ts";
 import { commitsPack } from "./commits.ts";
 import { statusView } from "./status.ts";
-import type { CanaryHost, CanaryHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
+import type { WorkspaceHost, WorkspaceHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
 
 const REPO_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
 
@@ -29,7 +30,7 @@ function normalizeRepo(repo: string, owners: string): string {
   return clean;
 }
 
-export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryHost> {
+export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<WorkspaceHost> {
   const now = opts.now ?? Date.now;
   const timeZone = opts.timeZone ?? "UTC";
   const repos = [...new Set(opts.repos.map((r) => normalizeRepo(r, opts.owners)))];
@@ -56,7 +57,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
     const isDefault = viewerOverride === undefined;
     if (isDefault) viewerCache.clear();
     const activeViewer = (isDefault ? defaultViewer : viewerOverride)?.trim().toLowerCase() || undefined;
-    const packs: CanaryPack[] = [];
+    const packs: Pack[] = [];
     const contributions: PackContribution[] = [];
 
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
@@ -71,14 +72,14 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
 
     if (statuses.github?.data) {
       const ghSnap = statuses.github.data as GitHubSnapshot;
-      packs.push(...toCanaryPacks(ghSnap));
+      packs.push(...githubPacks(ghSnap));
       contributions.push(...githubContributions(ghSnap));
     }
 
     if (statuses.tasks && statuses.tasks.state !== "offline") {
       const payload = (statuses.tasks.data as TasksPayload | null) ?? { tasks: [], runs: [] };
       packs.push(
-        tasksCanaryPack({
+        tasksPack({
           ...payload,
           viewer: activeViewer ?? "",
           rexEnabled: opts.rexControlEnabled !== false,
@@ -107,7 +108,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
         error: statuses.deploys.error,
         now: at,
       };
-      packs.push(deploysCanaryPack(deployInput));
+      packs.push(deploysPack(deployInput));
       contributions.push(deploysContributions(deployInput));
     }
 
@@ -124,6 +125,13 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
 
     if (opts.extraPacks) {
       for (const p of opts.extraPacks()) {
+        packs.push(p);
+        if (p.contributions) contributions.push(p.contributions);
+      }
+    }
+
+    if (opts.plugins?.length) {
+      for (const p of composePlugins(opts.plugins).packsFor({ viewer: activeViewer, now: at })) {
         packs.push(p);
         if (p.contributions) contributions.push(p.contributions);
       }

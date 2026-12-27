@@ -1,7 +1,7 @@
 /**
  * Dual-projection canary pilot for the core `deploys` pack (#662).
  */
-export { deploysCanaryPack } from "./deploys/project.ts";
+export { deploysPack } from "./deploys/project.ts";
 export type { DeployDecisionOverlay, DeployProjectionInput } from "./deploys/project.ts";
 export { deploysContributions } from "./deploys/contributions.ts";
 export { decideHostedDeploy, rejectHostedSuperseded } from "./deploys/hosted.ts";

@@ -3,7 +3,7 @@
  * Enforces viewer privacy isolation, optimistic versioning, and private-task Rex refusal.
  */
 import { repoIn } from "../../actions/deploys.ts";
-import type { CanaryActionInput, CanaryActionResult } from "../actions.ts";
+import type { ActionInput, ActionResult } from "../actions.ts";
 import {
   isTaskKind,
   isTaskPriority,
@@ -66,9 +66,9 @@ const ACTION_STATUS: Record<string, TaskStatus> = {
 const BULK_ALLOWED = new Set<TaskStatus>(["done", "next", "dropped"]);
 
 export async function executeTaskAction(
-  input: CanaryActionInput,
+  input: ActionInput,
   deps: TaskActionDeps,
-): Promise<CanaryActionResult> {
+): Promise<ActionResult> {
   const now = deps.now ?? Date.now;
   const harnesses = deps.harnesses?.length ? deps.harnesses : ["codex", "claude", "agy"];
 

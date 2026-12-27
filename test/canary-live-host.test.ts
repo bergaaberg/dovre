@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
-import type { CanaryPack } from "../src/canary/pack.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
+import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction, taskLabel } from "../src/canary/tasks.ts";
@@ -20,7 +20,7 @@ function commitLine(sha: string, ts: number, title: string): string {
   return `${sha}\0${ts}\0${title}\0`;
 }
 
-function chartPack(): CanaryPack {
+function chartPack(): Pack {
   return {
     id: "pulse",
     name: "Pulse",
@@ -48,7 +48,7 @@ async function setup() {
   await store.migrate();
   const shared = await store.create({ title: "Public doing task", kind: "bug", status: "doing", priority: "high", repo: "owner/alpha" }, "alice@example.com");
   const priv = await store.create({ title: "Private secret task", status: "doing", priority: "urgent", private: true }, "bob@example.com");
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/alpha", "owner/beta"],
     owners: "owner",
     checkouts: [
@@ -68,7 +68,7 @@ async function setup() {
   const engine = existsSync("dist/canary/resolve.wasm")
     ? resolver(new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")))
     : (routes: string[], q: string) => routes.find((r) => r === q);
-  const app = createCanary(
+  const app = createWorkspaceApp(
     engine,
     "tok",
     host.current(),
@@ -86,7 +86,7 @@ async function setup() {
   return { host, app, store, shared, priv };
 }
 
-test("CanaryHost projects Tasks, excludes private tasks from home views, and renders chart packs without inline styles", async () => {
+test("WorkspaceHost projects Tasks, excludes private tasks from home views, and renders chart packs without inline styles", async () => {
   const { app, host, shared, priv } = await setup();
   const nowJson = JSON.stringify(host.current().get("now"));
   const todayJson = JSON.stringify(host.current().get("today"));

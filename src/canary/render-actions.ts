@@ -8,7 +8,7 @@
 import { html } from "../html.ts";
 import { ConfirmSubmit, type Child } from "../ui/kit.ts";
 import type { ActionDescriptor, ActionField } from "./blocks.ts";
-import type { CanarySkin } from "./view.ts";
+import type { Skin } from "./view.ts";
 
 export type ActionFeedback = { ok: boolean; message: string };
 
@@ -36,7 +36,7 @@ export function renderActions(
     command: string;
     terminal: boolean;
     feedback?: ActionFeedback;
-    skin?: CanarySkin;
+    skin?: Skin;
     from?: string;
     /** Behind one "Actions" button, for a record with much to read. */
     menu?: boolean;

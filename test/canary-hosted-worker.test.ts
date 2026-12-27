@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { createHostedCanaryWorker, type HostedCanaryBindings } from "../src/canary/hosted-worker.ts";
+import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import { d1Kv } from "../src/canary/persistence.ts";
 import { REPORT_NAMES, type SkribbRpc } from "../src/canary/skribb.ts";
 import { openDb } from "../src/db.ts";
@@ -60,7 +60,7 @@ test("d1Kv persists values, supports delete, and expires TTL rows", async () => 
   assert.equal(await kv.get("skin"), null);
 });
 
-test("createHostedCanaryWorker serves Access-protected views, persists prefs/actions, and runs scheduled()", async (t) => {
+test("createHostedWorker serves Access-protected views, persists prefs/actions, and runs scheduled()", async (t) => {
   const wasmPath = "dist/canary/resolve.wasm";
   if (!existsSync(wasmPath)) {
     t.skip("dist/canary/resolve.wasm not built (run pnpm canary:build first)");
@@ -69,7 +69,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
   const wasm = await WebAssembly.compile(readFileSync(wasmPath));
 
   // Fail closed when Access env is unset.
-  const closedWorker = createHostedCanaryWorker({ wasm });
+  const closedWorker = createHostedWorker({ wasm });
   const closedRes = await closedWorker.fetch(new Request("https://dovre.example.com/"), {});
   assert.equal(closedRes.status, 404);
 
@@ -80,7 +80,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
   const aliceJwt = await sign({ email: "alice@example.com" });
 
   const skribb = fakeOps();
-  const env: HostedCanaryBindings = {
+  const env: HostedBindings = {
     DB: db.DB,
     CF_ACCESS_TEAM: "team",
     CF_ACCESS_AUD: aud,
@@ -89,7 +89,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
     REPO_OWNERS: "owner",
     SKRIBB: skribb.ops,
   };
-  const worker = createHostedCanaryWorker({ wasm, authOverrides: { fetchFn: jwksFetch } });
+  const worker = createHostedWorker({ wasm, authOverrides: { fetchFn: jwksFetch } });
 
   const authHeaders = { "cf-access-jwt-assertion": aliceJwt };
   assert.equal((await worker.fetch(new Request("https://dovre.example.com/"), env)).status, 404);

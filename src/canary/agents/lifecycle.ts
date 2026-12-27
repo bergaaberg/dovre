@@ -10,7 +10,7 @@ import type { InteractiveTask } from "../../bridge/rex.ts";
 import type { D1 } from "../../db.ts";
 import { owns } from "../../owners.ts";
 import type { ActionDescriptor, TableRow } from "../blocks.ts";
-import type { CanaryPack, Entry } from "../pack.ts";
+import type { Pack, Entry } from "../pack.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
 import { agentStreamBlock } from "./stream.ts";
 import {
@@ -102,7 +102,7 @@ export function classifyAgentAction(
   return { mode: "start", label, version };
 }
 
-/** Project agent sessions into a composable CanaryPack and Now/Today PackContribution. */
+/** Project agent sessions into a composable Pack and Now/Today PackContribution. */
 export function projectAgentPack(
   sessions: readonly AgentSessionRecord[],
   opts?: {
@@ -111,7 +111,7 @@ export function projectAgentPack(
     harnesses?: readonly AgentHarness[];
     defaultRepo?: string;
   },
-): { pack: CanaryPack; contribution: PackContribution } {
+): { pack: Pack; contribution: PackContribution } {
   const controlEnabled = opts?.controlEnabled !== false;
   const harnesses = opts?.harnesses?.length ? opts.harnesses : (["codex", "claude", "agy"] as const);
   const sorted = [...sessions].sort(
@@ -205,7 +205,7 @@ export function projectAgentPack(
       }]
     : [];
 
-  const pack: CanaryPack = {
+  const pack: Pack = {
     id: "agents",
     name: "Agents",
     icon: "agents",

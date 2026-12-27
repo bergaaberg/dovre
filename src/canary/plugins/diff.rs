@@ -1,3 +1,8 @@
+// Standalone Wasm plugin for Dovre 2.0 (DIFF mode, #725).
+#[path = "../wasm_abi.rs"]
+mod wasm_abi;
+#[path = "diff_marks.rs"]
+mod diff_marks;
 // Pure Rust unified diff analyzer with word-level inline marks (DIFF mode).
 //
 // Input (after "DIFF\n"):
@@ -8,7 +13,7 @@
 //   FILE\t<file_idx>\t<path>\t<added>\t<removed>\t<hunks>\t<binary:0|1>
 //   LINE\t<file_idx>\t<kind:hunk|add|del|ctx>\t<old>\t<new>\t<mark_start>\t<mark_end>\t<text>
 
-use crate::diff_marks::{compute_word_marks, RawDiffLine};
+use diff_marks::{compute_word_marks, RawDiffLine};
 
 struct FileStat {
     path: String,
@@ -217,4 +222,52 @@ pub(crate) fn do_diff(rest: &str) -> String {
         ));
     }
     out.join("\n")
+}
+
+
+pub(crate) fn exec(input: &str) -> String {
+    let (m, rest) = match input.split_once('\n') {
+        Some((m, r)) => (m, r),
+        None => (input, ""),
+    };
+    if m != "DIFF" {
+        return "ERR\tunknown_command\tUnknown diff engine mode.".to_string();
+    }
+    do_diff(rest)
+}
+
+wasm_abi::export_wasm_plugin!(exec);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let out = exec(&input);
+    if !out.is_empty() {
+        print!("{}", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec;
+    #[test]
+    fn parses_multifile_binary_tabs_and_word_marks() {
+        let raw = concat!(
+            "DIFF\n20\n",
+            "diff --git a/src/a.ts b/src/a.ts\n",
+            "--- a/src/a.ts\n+++ b/src/a.ts\n",
+            "@@ -1,2 +1,2 @@\n",
+            "-const label = \"🚀 foo_old\";\n",
+            "+const label = \"🚀 foo_new\";\n",
+            "-totally different\n+xyz\n",
+            "diff --git a/assets/logo.png b/assets/logo.png\n",
+            "Binary files a/assets/logo.png and b/assets/logo.png differ\n",
+        );
+        let out = exec(raw);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "SUMMARY\t2\t2\t2\t0");
+        assert_eq!(lines[2], "FILE\t1\tassets/logo.png\t0\t0\t0\t1");
+        assert!(lines.iter().any(|l| l.starts_with("LINE\t0\tdel\t1\t") && l.contains("\t18\t25\t")), "{out}");
+        assert!(lines.iter().any(|l| l.starts_with("LINE\t0\tdel\t2\t") && l.contains("\t\t\ttotally different")), "{out}");
+    }
 }

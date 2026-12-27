@@ -1,5 +1,5 @@
 /**
- * Unified MCP projection over `OperationSpec[]` and `CanaryPack` (#685).
+ * Unified MCP projection over `OperationSpec[]` and `Pack` (#685).
  * Enforces the 1C invariant: `mutates: true` operations are never exposed or
  * executed as direct MCP write tools.
  */
@@ -7,8 +7,8 @@ import { plain } from "../model.ts";
 import type { OperationSpec, ParamSpec } from "../operations.ts";
 import { viewFor, type Workspace } from "../pack.ts";
 import type { CommandEngine } from "../resolve.ts";
-import { searchCanaryWorkspace } from "./search.ts";
-import type { CanaryMcpResult, CanaryMcpTool } from "./types.ts";
+import { searchWorkspace } from "./search.ts";
+import type { McpResult, McpTool } from "./types.ts";
 
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,60}$/;
 
@@ -46,7 +46,7 @@ function paramToSchema(p: ParamSpec): Record<string, unknown> {
   };
 }
 
-function opToTool(op: OperationSpec): CanaryMcpTool | undefined {
+function opToTool(op: OperationSpec): McpTool | undefined {
   if (op.mutates || op.id === "core.help") return undefined;
   const name = toolNameForOp(op);
   if (!TOOL_NAME_RE.test(name)) return undefined;
@@ -69,8 +69,8 @@ function opToTool(op: OperationSpec): CanaryMcpTool | undefined {
 }
 
 /** List all read-only MCP tools projected from a canary workspace. */
-export function listCanaryMcpTools(views: Workspace): CanaryMcpTool[] {
-  const tools: CanaryMcpTool[] = [
+export function listMcpTools(views: Workspace): McpTool[] {
+  const tools: McpTool[] = [
     {
       name: "dovre_orient",
       description: "Compact workspace orientation: label, Now, Today, Needs, and active packs.",
@@ -114,12 +114,12 @@ function buildCommand(op: OperationSpec, args: Record<string, unknown>): string 
 }
 
 /** Execute a read-only MCP tool through the Rust/WASM `CommandEngine`. */
-export function callCanaryMcpTool(
+export function callMcpTool(
   views: Workspace,
   engine: CommandEngine,
   name: string,
   args: Record<string, unknown> = {},
-): CanaryMcpResult {
+): McpResult {
   if (name === "dovre_orient") {
     const now = views.get("now");
     const today = views.get("today");
@@ -145,7 +145,7 @@ export function callCanaryMcpTool(
   if (name === "dovre_search") {
     const query = typeof args.query === "string" ? args.query : "";
     const limit = typeof args.limit === "number" ? args.limit : 20;
-    const hits = searchCanaryWorkspace(views, query, limit, engine);
+    const hits = searchWorkspace(views, query, limit, engine);
     const text = hits.length
       ? hits.map((h) => `${h.title} · ${h.command}\n  ${h.snippet}`).join("\n")
       : "No matching records.";

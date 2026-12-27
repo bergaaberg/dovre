@@ -1,11 +1,11 @@
-import { workspace, type CanaryPack } from "./pack.ts";
+import { workspace, type Pack } from "./pack.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d: Date) => [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-");
 const time = (d: Date) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 
 /** Git supplies NUL-separated hash, committer timestamp and subject triples. */
-export function checkout(log: string, now = new Date(), extra: CanaryPack[] = []) {
+export function checkout(log: string, now = new Date(), extra: Pack[] = []) {
   const fields = log.split("\0");
   if (fields.pop() !== "" || fields.length % 3) throw new Error("Invalid checkout log");
   const entries = [];
@@ -26,7 +26,7 @@ export function checkout(log: string, now = new Date(), extra: CanaryPack[] = []
     about: "Recent commits on the checked-out revision, grouped by local date.",
     summary: entries.length + (entries.length === 1 ? " commit" : " commits") + " · Snapshot at " + time(now),
     entries,
-  } satisfies CanaryPack;
+  } satisfies Pack;
   return workspace("Local checkout", [...extra, pack], views => {
     const agents = views.get("packs agents");
     const active = agents?.sections.flatMap(s => s.rows).slice(0, 6) ?? [];

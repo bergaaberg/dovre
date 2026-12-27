@@ -204,7 +204,7 @@ fn do_tasks(rest: &str) -> String {
     out.join("\n")
 }
 
-wasm_abi::export_wasm_attachment!(exec);
+wasm_abi::export_wasm_plugin!(exec);
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {

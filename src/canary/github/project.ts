@@ -1,5 +1,5 @@
 import type { Tone } from "../blocks.ts";
-import type { CanaryPack, Entry, View } from "../pack.ts";
+import type { Pack, Entry, View } from "../pack.ts";
 import type { CheckRollup, GitHubSnapshot } from "./types.ts";
 import {
   GITHUB_ISSUES_OPS,
@@ -19,7 +19,7 @@ const CHECK_TONE: Record<CheckRollup, Tone> = {
 };
 
 /** Project a GitHubSnapshot into composable `issues` and `prs` CanaryPacks (`#639`, `#706`). */
-export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
+export function githubPacks(snapshot: GitHubSnapshot): Pack[] {
   const multiRepo = snapshot.repos.length > 1;
   const repoNames = snapshot.repos.map((r) => r.repo);
   const issues = snapshot.repos.flatMap((r) => r.issues);
@@ -99,7 +99,7 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
       ? "GitHub unavailable"
       : `${pulls.length} open${failingCount ? ` · ${failingCount} failing` : ""}`;
 
-  const issuesPack: CanaryPack = {
+  const issuesPack: Pack = {
     id: "issues",
     name: "Issues",
     icon: "tasks",
@@ -125,7 +125,7 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
     },
   };
 
-  const prsPack: CanaryPack = {
+  const prsPack: Pack = {
     id: "prs",
     name: "Pull requests",
     icon: "pr",

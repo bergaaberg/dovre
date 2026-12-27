@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import {
   BLOCK_LIMITS,
   blocksToSections,
@@ -8,11 +8,11 @@ import {
   validateBlocks,
   type SurfaceBlock,
 } from "../src/canary/blocks.ts";
-import { searchCanaryWorkspace } from "../src/canary/mcp.ts";
+import { searchWorkspace } from "../src/canary/mcp.ts";
 import { navigation } from "../src/canary/navigation.ts";
-import { workspace, type CanaryPack, type View } from "../src/canary/pack.ts";
+import { workspace, type Pack, type View } from "../src/canary/pack.ts";
 import { renderTerminalBlocks } from "../src/canary/render-terminal.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 
 const home = (): View[] => [
   { command: "now", title: "Now", summary: "Now", layout: "overview", sections: [] },
@@ -79,7 +79,7 @@ test("surface block renders escaped HTML, deterministic CLI/terminal/JSON fallba
     "-const oldVal = '<script>alert(1)</script>';",
     "+const newVal = 'safe-token-diff';",
   ].join("\n");
-  const pack: CanaryPack = {
+  const pack: Pack = {
     id: "review",
     name: "Review",
     icon: "code",
@@ -99,7 +99,7 @@ test("surface block renders escaped HTML, deterministic CLI/terminal/JSON fallba
   const views = workspace("Surface", [pack], home);
   const view = views.get("packs review")!;
 
-  const wsHtml = String(canaryPage(views, view, false));
+  const wsHtml = String(renderWorkspacePage(views, view, false));
   assert.match(wsHtml, /class="cx-surface"/);
   assert.match(wsHtml, /data-surface-mount="diff"/);
   assert.match(wsHtml, /data-surface-id="pr-diff"/);
@@ -119,10 +119,10 @@ test("surface block renders escaped HTML, deterministic CLI/terminal/JSON fallba
   assert.match(text, /safe-token-diff/);
   assert.equal(blocksToSections(view.blocks!)[0]!.rows[0]!.note, "diff");
 
-  const hits = searchCanaryWorkspace(views, "safe-token-diff");
+  const hits = searchWorkspace(views, "safe-token-diff");
   assert.ok(hits.some((h) => h.command === "packs review"));
 
-  const app = createCanary((_, q) => q, "tok", views);
+  const app = createWorkspaceApp((_, q) => q, "tok", views);
   const json = (await (await app.request("http://localhost/api/view?q=packs+review", {
     headers: { cookie: "dovre_canary=tok" },
   })).json()) as View;

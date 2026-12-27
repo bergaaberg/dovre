@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { validateBlocks } from "../src/canary/blocks.ts";
-import { workspace, type CanaryPack, type View } from "../src/canary/pack.ts";
+import { workspace, type Pack, type View } from "../src/canary/pack.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { createSurfaceRegistry } from "../src/canary/surface-registry.ts";
 import { createTasksEngine, encodeTasksPayload } from "../src/canary/tasks.ts";
@@ -24,12 +24,14 @@ test("core resolve.wasm stays lean and standalone tasks.wasm uses createWasmBrid
   }
   const resolveBytes = statSync(resolveWasmPath).size;
   const tasksBytes = statSync(tasksWasmPath).size;
-  assert.ok(resolveBytes < 162 * 1024, `expected lean resolve.wasm < 162 KiB, got ${resolveBytes}`);
+  assert.ok(resolveBytes < 115 * 1024, `expected lean microkernel resolve.wasm < 115 KiB, got ${resolveBytes}`);
   assert.ok(tasksBytes < 70 * 1024, `expected tiny tasks.wasm < 70 KiB, got ${tasksBytes}`);
 
   const resolveBridge = createWasmBridge(new WebAssembly.Module(readFileSync(resolveWasmPath)));
   assert.equal(resolveBridge.dynamic, true);
-  assert.equal(resolveBridge.call("TASKS\n"), "ERR\tunknown_command\tUnknown engine mode.");
+  for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n"]) {
+    assert.equal(resolveBridge.call(mode), "ERR\tunknown_command\tUnknown engine mode.", mode);
+  }
 
   const tasksModule = new WebAssembly.Module(readFileSync(tasksWasmPath));
   const tasksBridge = createWasmBridge(tasksModule);
@@ -70,7 +72,7 @@ test("SurfaceRegistry lets packs register custom SSR mounts without touching cor
     /Invalid surface mount/,
   );
 
-  const parquetPack: CanaryPack = {
+  const parquetPack: Pack = {
     id: "lake",
     name: "Lake",
     icon: "layers",
@@ -87,7 +89,7 @@ test("SurfaceRegistry lets packs register custom SSR mounts without touching cor
     },
   };
   const views = workspace("Lake", [parquetPack], home);
-  const app = createCanary(engine, "tok", views);
+  const app = createWorkspaceApp(engine, "tok", views);
   const res = await app.fetch(new Request("http://localhost/?q=packs+lake", { headers: { cookie: "dovre_canary=tok" } }));
   assert.equal(res.status, 200);
   const body = await res.text();

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentSessionRecord } from "../src/canary/agents.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import type { Deploy } from "../src/sources/ghe.ts";
 
 const sha1 = "a".repeat(40);
@@ -12,7 +12,7 @@ function makeLog(hash: string, msg: string) {
   return [hash, "1700000000", msg, ""].join("\0");
 }
 
-test("createCanaryHost unifies Git, GitHub, Deploys, Agents, and Now ranking", async () => {
+test("createWorkspaceHost unifies Git, GitHub, Deploys, Agents, and Now ranking", async () => {
   const deploy: Deploy = {
     id: 101,
     name: "Deploy web",
@@ -40,7 +40,7 @@ test("createCanaryHost unifies Git, GitHub, Deploys, Agents, and Now ranking", a
     updatedAt: Date.parse("2026-12-26T11:30:00Z"),
   }];
   let activeLog = makeLog(sha1, "Web HEAD");
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/web", "owner/api"],
     owners: "owner",
     checkouts: [
@@ -105,7 +105,7 @@ test("createCanaryHost unifies Git, GitHub, Deploys, Agents, and Now ranking", a
 });
 
 test("missing providers stay offline without breaking host, and skin toggle preserves query state", async () => {
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/web"],
     owners: "owner",
     now: () => Date.parse("2026-12-26T12:00:00Z"),
@@ -116,10 +116,10 @@ test("missing providers stay offline without breaking host, and skin toggle pres
   assert.equal(statuses.agents.state, "offline");
 
   const views = host.current();
-  const editorial = String(canaryPage(views, views.get("now")!, false));
+  const editorial = String(renderWorkspacePage(views, views.get("now")!, false));
   assert.match(editorial, /class="cx-skin-toggle"[^>]*skin=workbench[^>]*>Workbench<\/a>/);
 
-  const workbench = String(canaryPage(views, views.get("packs commits")!, true, false, undefined, undefined, undefined, "workbench"));
+  const workbench = String(renderWorkspacePage(views, views.get("packs commits")!, true, false, undefined, undefined, undefined, "workbench"));
   assert.match(workbench, /class="cx-skin-toggle"[^>]*mode=terminal[^>]*>Editorial<\/a>/);
   assert.doesNotMatch(workbench, /skin=editorial/);
 });

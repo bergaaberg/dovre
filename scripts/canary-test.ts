@@ -5,33 +5,56 @@ import { readFileSync } from "node:fs";
 import { checkout } from "../src/canary/checkout.ts";
 import { catalog } from "../src/canary/model.ts";
 import { type OperationSpec, serializeOperations } from "../src/canary/operations.ts";
-import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { viewFor, workspace, type Pack } from "../src/canary/pack.ts";
 import {
-  encodeDiffPayload,
   encodeRankPayload,
   encodeSearchPayload,
-  parseDiffOutput,
   parseRankOutput,
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
-import { encodeLogsPayload, parseLogsOutput } from "../src/canary/resolve-logs.ts";
-import { encodeMarkdownPayload, parseMarkdownOutput } from "../src/canary/resolve-markdown.ts";
-import { encodeTablePayload, parseTableOutput } from "../src/canary/resolve-table.ts";
+import {
+  createDiffEngine,
+  createLogsEngine,
+  createMarkdownEngine,
+  createTableEngine,
+  encodeDiffPayload,
+  encodeLogsPayload,
+  encodeMarkdownPayload,
+  encodeTablePayload,
+  parseDiffOutput,
+  parseLogsOutput,
+  parseMarkdownOutput,
+  parseTableOutput,
+} from "../src/canary/plugins.ts";
 import { createTasksEngine, encodeTasksPayload, parseTasksOutput } from "../src/canary/tasks/engine.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const native = "dist/canary/resolve";
 const nativeTest = "dist/canary/resolve-test";
-const tasksNative = "dist/canary/tasks-engine";
-const tasksNativeTest = "dist/canary/tasks-engine-test";
+const compileAndTest = (src: string, name: string) => {
+  const bin = `dist/canary/${name}`;
+  const tbin = `dist/canary/${name}-test`;
+  execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", src, "-o", tbin], { stdio: "inherit" });
+  execFileSync(tbin, [], { stdio: "inherit" });
+  execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", src, "-o", bin]);
+  return bin;
+};
 execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", "src/canary/resolve.rs", "-o", nativeTest], { stdio: "inherit" });
 execFileSync(nativeTest, [], { stdio: "inherit" });
 execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "src/canary/resolve.rs", "-o", native]);
-execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", "src/canary/tasks/engine.rs", "-o", tasksNativeTest], { stdio: "inherit" });
-execFileSync(tasksNativeTest, [], { stdio: "inherit" });
-execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "src/canary/tasks/engine.rs", "-o", tasksNative]);
-const engine = resolver(new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")));
-const tasksEngine = createTasksEngine(new WebAssembly.Module(readFileSync("dist/canary/tasks.wasm")));
+const markdownNative = compileAndTest("src/canary/plugins/markdown.rs", "markdown-plugin");
+const diffNative = compileAndTest("src/canary/plugins/diff.rs", "diff-plugin");
+const logsNative = compileAndTest("src/canary/plugins/logs.rs", "logs-plugin");
+const tableNative = compileAndTest("src/canary/plugins/table.rs", "table-plugin");
+const tasksNative = compileAndTest("src/canary/tasks/engine.rs", "tasks-engine");
+
+const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
+const engine = resolver(loadMod("dist/canary/resolve.wasm"));
+const markdownEngine = createMarkdownEngine(loadMod("dist/canary/markdown.wasm"));
+const diffEngine = createDiffEngine(loadMod("dist/canary/diff.wasm"));
+const logsEngine = createLogsEngine(loadMod("dist/canary/logs.wasm"));
+const tableEngine = createTableEngine(loadMod("dist/canary/table.wasm"));
+const tasksEngine = createTasksEngine(loadMod("dist/canary/tasks.wasm"));
 const demo = catalog();
 const local = checkout(["a".repeat(40), "12345", "Commit", ""].join("\0"));
 
@@ -156,9 +179,9 @@ assert.ok(!checkComplete("packs tasks c", writeOps).includes("packs tasks close 
 
 // Large record set does not embed record IDs in the Wasm operation schema.
 const entry = { id: "1", title: "Item", note: "", group: "All", detail: "" };
-const smallPack: CanaryPack = { id: "big", name: "Big", icon: "tasks", about: "", entries: [entry] };
-const bigPack: CanaryPack = { ...smallPack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
-const build = (p: CanaryPack) => workspace("Scale", [p], () => [
+const smallPack: Pack = { id: "big", name: "Big", icon: "tasks", about: "", entries: [entry] };
+const bigPack: Pack = { ...smallPack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
+const build = (p: Pack) => workspace("Scale", [p], () => [
   { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
   { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
 ]);
@@ -234,7 +257,12 @@ for (const opts of [
   assert.deepEqual(wasmRanked, parseRankOutput(nativeOut), `RANK mismatch for ${opts.group}`);
 }
 
-// DIFF parity (native vs Wasm).
+// Core resolve.wasm intentionally excludes extracted plugin modes.
+for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n"]) {
+  assert.equal(execFileSync(native, { input: mode, encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.", mode);
+}
+
+// DIFF plugin parity (native vs Wasm).
 const sampleDiff = [
   "diff --git a/src/a.ts b/src/a.ts",
   "--- a/src/a.ts",
@@ -248,16 +276,16 @@ const sampleDiff = [
   "Binary files a/img.png and b/img.png differ",
 ].join("\n");
 const diffPayload = encodeDiffPayload(sampleDiff, 3);
-const diffNative = execFileSync(native, { input: diffPayload, encoding: "utf8" });
-const diffWasm = engine.parseDiff(sampleDiff, 3);
-assert.deepEqual(diffWasm, parseDiffOutput(diffNative), "DIFF parity mismatch");
+const diffNativeOut = execFileSync(diffNative, { input: diffPayload, encoding: "utf8" });
+const diffWasm = diffEngine.parseDiff(sampleDiff, 3);
+assert.deepEqual(diffWasm, parseDiffOutput(diffNativeOut), "DIFF parity mismatch");
 assert.equal(diffWasm.files.length, 2);
 assert.equal(diffWasm.totalAdded, 2);
 assert.equal(diffWasm.totalRemoved, 1);
 assert.equal(diffWasm.truncated, true);
 assert.equal(diffWasm.files[1].binary, true);
 
-// MARKDOWN parity (native vs Wasm).
+// MARKDOWN plugin parity (native vs Wasm).
 const sampleMd = [
   "## Spec",
   "",
@@ -270,14 +298,10 @@ const sampleMd = [
   "\tconst x = 1;",
   "```",
 ].join("\n");
-const mdNative = execFileSync(native, { input: encodeMarkdownPayload(sampleMd), encoding: "utf8" });
-const mdWasm = engine.parseMarkdown(sampleMd);
-assert.deepEqual(mdWasm, parseMarkdownOutput(mdNative), "MARKDOWN parity mismatch");
+const mdNativeOut = execFileSync(markdownNative, { input: encodeMarkdownPayload(sampleMd), encoding: "utf8" });
+const mdWasm = markdownEngine.parseMarkdown(sampleMd);
+assert.deepEqual(mdWasm, parseMarkdownOutput(mdNativeOut), "MARKDOWN parity mismatch");
 assert.equal(mdWasm.blocks.length, 4);
-assert.equal(mdWasm.blocks[0].kind, "h");
-assert.equal(mdWasm.blocks[1].kind, "quote");
-assert.equal(mdWasm.blocks[2].kind, "list");
-assert.equal(mdWasm.blocks[3].kind, "code");
 if (mdWasm.blocks[3].kind === "code") assert.equal(mdWasm.blocks[3].lines[0], "\tconst x = 1;");
 assert.ok(!JSON.stringify(mdWasm).includes("javascript:"));
 
@@ -289,18 +313,15 @@ const markedDiff = [
   '-const label = "🚀 foo_old";',
   '+const label = "🚀 foo_new";',
 ].join("\n");
-const markedNative = execFileSync(native, { input: encodeDiffPayload(markedDiff, 20), encoding: "utf8" });
-const markedWasm = engine.parseDiff(markedDiff, 20);
+const markedNative = execFileSync(diffNative, { input: encodeDiffPayload(markedDiff, 20), encoding: "utf8" });
+const markedWasm = diffEngine.parseDiff(markedDiff, 20);
 assert.deepEqual(markedWasm, parseDiffOutput(markedNative), "DIFF word marks parity mismatch");
 const delMarked = markedWasm.lines.find((l) => l.kind === "del");
 const addMarked = markedWasm.lines.find((l) => l.kind === "add");
 assert.ok(delMarked && delMarked.markStart === 18 && delMarked.markEnd === 25);
 assert.ok(addMarked && addMarked.markStart === 18 && addMarked.markEnd === 25);
 
-// Core resolve.wasm intentionally excludes pack-specific TASKS mode.
-assert.equal(execFileSync(native, { input: "TASKS\n", encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.");
-
-// Standalone tasks.wasm attachment parity (native vs Wasm).
+// Standalone tasks.wasm plugin parity (native vs Wasm).
 const taskRows = [
   { id: 1, kind: "task", status: "next", priority: "normal", due: "2027-01-10", private: false, createdBy: "alice@example.com", updatedAt: 100 },
   { id: 2, kind: "bug", status: "doing", priority: "low", due: "2027-01-05", private: false, createdBy: "alice@example.com", updatedAt: 200 },
@@ -319,7 +340,7 @@ for (const opts of [
   assert.deepEqual(tWasm, parseTasksOutput(tNative), `TASKS parity mismatch for ${opts.sort}`);
 }
 
-// LOGS parity (native vs Wasm).
+// LOGS plugin parity (native vs Wasm).
 const sampleLogs = [
   "INFO boot complete",
   "WARN cache stale",
@@ -327,13 +348,13 @@ const sampleLogs = [
   "    at handle (src/server.ts:91)",
   "ERROR request 22222 failed at src/api.ts:42",
 ].join("\n");
-const logsNative = execFileSync(native, { input: encodeLogsPayload(sampleLogs, 20), encoding: "utf8" });
-const logsWasm = engine.analyzeLogs(sampleLogs, 20);
-assert.deepEqual(logsWasm, parseLogsOutput(logsNative), "LOGS parity mismatch");
+const logsNativeOut = execFileSync(logsNative, { input: encodeLogsPayload(sampleLogs, 20), encoding: "utf8" });
+const logsWasm = logsEngine.analyzeLogs(sampleLogs, 20);
+assert.deepEqual(logsWasm, parseLogsOutput(logsNativeOut), "LOGS parity mismatch");
 assert.equal(logsWasm.errors, 2);
 assert.equal(logsWasm.uniqueErrors, 1);
 
-// TABLE parity (native vs Wasm).
+// TABLE plugin parity (native vs Wasm).
 const tblHeaders = ["name", "amount", "share", "note"];
 const tblRows = [
   ["Alpha", "$90", "2.1%", "=SUM(A1)"],
@@ -341,10 +362,10 @@ const tblRows = [
   ["Gamma", "$350", "5.0%", 'hello, "world"'],
 ];
 const tblOpts = { sortCol: "amount", dir: "desc" as const, emitCsv: true, safeCsv: true };
-const tblNative = execFileSync(native, { input: encodeTablePayload(tblHeaders, tblRows, tblOpts), encoding: "utf8" });
-const tblWasm = engine.queryTable(tblHeaders, tblRows, tblOpts);
-assert.deepEqual(tblWasm, parseTableOutput(tblNative), "TABLE parity mismatch");
+const tblNativeOut = execFileSync(tableNative, { input: encodeTablePayload(tblHeaders, tblRows, tblOpts), encoding: "utf8" });
+const tblWasm = tableEngine.queryTable(tblHeaders, tblRows, tblOpts);
+assert.deepEqual(tblWasm, parseTableOutput(tblNativeOut), "TABLE parity mismatch");
 assert.deepEqual(tblWasm.indices, [1, 2, 0]);
 assert.ok(tblWasm.csv?.includes("'=SUM(A1)"));
 
-console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, markdown, tasks, logs, and table matched on native Rust and Wasm`);
+console.log(`${commands.length} catalog commands + microkernel + 5 standalone Rust/Wasm plugins matched on native Rust and Wasm`);

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { dispatchCanaryAction, type CanaryActionInput } from "../src/canary/actions.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { dispatchAction, type ActionInput } from "../src/canary/actions.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { composableFixtures } from "../src/canary/blocks.ts";
-import { deploysCanaryPack } from "../src/canary/deploys.ts";
+import { deploysPack } from "../src/canary/deploys.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 import type { Deploy } from "../src/sources/ghe.ts";
 
@@ -34,7 +34,7 @@ function buildWorkspace() {
     superseded: [],
     more: false,
   };
-  return workspace("Actions", [deploysCanaryPack({ deploys: [deploy] }), reviewsPack, boardPack], (): View[] => [
+  return workspace("Actions", [deploysPack({ deploys: [deploy] }), reviewsPack, boardPack], (): View[] => [
     { command: "now", title: "Now", summary: "Now", layout: "overview", sections: [] },
     { command: "today", title: "Today", summary: "Today", layout: "overview", sections: [] },
   ]);
@@ -43,18 +43,18 @@ function buildWorkspace() {
 test("renders ActionDescriptor forms in Workspace and read-only hints in Terminal", () => {
   const views = buildWorkspace();
   const deployView = views.get("packs deploys show 101")!;
-  const wsHtml = String(canaryPage(views, deployView, false, false, "packs deploys"));
+  const wsHtml = String(renderWorkspacePage(views, deployView, false, false, "packs deploys"));
   assert.match(wsHtml, /method="post" action="\/act"/);
   assert.match(wsHtml, /class="cx-action-form"/);
   assert.match(wsHtml, /name="actionId" value="approve"/);
   assert.doesNotMatch(wsHtml, /\sstyle="/i);
 
   const boardTask = views.get("packs board show T-201")!;
-  const boardHtml = String(canaryPage(views, boardTask, false, false, "packs board"));
+  const boardHtml = String(renderWorkspacePage(views, boardTask, false, false, "packs board"));
   assert.match(boardHtml, /<select name="field_agent">/);
   assert.match(boardHtml, /<input type="text" name="field_branch"/);
 
-  const termHtml = String(canaryPage(views, deployView, true));
+  const termHtml = String(renderWorkspacePage(views, deployView, true));
   assert.match(termHtml, /Actions \(Workspace only\)/);
   assert.match(termHtml, /Requires confirmation in Workspace/);
   assert.doesNotMatch(termHtml, /action="\/act"/);
@@ -63,8 +63,8 @@ test("renders ActionDescriptor forms in Workspace and read-only hints in Termina
 test("POST /act enforces auth, origin, version, typed fields, and logs audit rows", async () => {
   const views = buildWorkspace();
   const db = openDb().DB;
-  const calls: CanaryActionInput[] = [];
-  const app = createCanary(
+  const calls: ActionInput[] = [];
+  const app = createWorkspaceApp(
     (_, q) => q,
     "tok",
     views,
@@ -79,7 +79,7 @@ test("POST /act enforces auth, origin, version, typed fields, and logs audit row
   );
 
   // Without act config, POST /act is 404.
-  assert.equal((await createCanary((_, q) => q, "tok", views).request("http://localhost/act", { method: "POST", headers })).status, 404);
+  assert.equal((await createWorkspaceApp((_, q) => q, "tok", views).request("http://localhost/act", { method: "POST", headers })).status, 404);
   // Missing cookie or bad origin rejected.
   assert.equal((await app.request("http://localhost/act", { method: "POST", headers: { origin: headers.origin, "content-type": headers["content-type"] } })).status, 404);
   assert.ok((await app.request("http://localhost/act", { method: "POST", headers: { ...headers, origin: "http://evil.test" } })).status >= 400);
@@ -104,7 +104,7 @@ test("POST /act enforces auth, origin, version, typed fields, and logs audit row
   assert.match(await pageRes.text(), /Ran deploys\.approve/);
 
   // Stale version and invalid select choice are refused and audited.
-  const stale = await dispatchCanaryAction(
+  const stale = await dispatchAction(
     views,
     new URLSearchParams({ command: "packs deploys show 101", actionId: "approve", op: "deploys.approve", version: "old" }),
     async () => ({ ok: true, message: "should not run" }),
@@ -113,7 +113,7 @@ test("POST /act enforces auth, origin, version, typed fields, and logs audit row
   assert.equal(stale.ok, false);
   assert.match(stale.message, /changed/i);
 
-  const badSelect = await dispatchCanaryAction(
+  const badSelect = await dispatchAction(
     views,
     new URLSearchParams({ command: "packs board show T-201", actionId: "start-task", op: "board.start", version: "v1", field_agent: "sh" }),
     async () => ({ ok: true, message: "should not run" }),

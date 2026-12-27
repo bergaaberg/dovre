@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { createCanary } from "../src/canary/app.ts";
-import { viewFor, workspace, type CanaryPack, type View } from "../src/canary/pack.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
+import { viewFor, workspace, type Pack, type View } from "../src/canary/pack.ts";
 import {
-  applyCanaryMigrations,
+  applyPackMigrations,
   createMemoryKv,
   scopedKv,
   validatePackMigrationSql,
@@ -16,11 +16,11 @@ import {
   executeTaskAction,
   taskLabel,
   taskVersion,
-  tasksCanaryPack,
+  tasksPack,
   tasksContributions,
   type RexLaunchRequest,
 } from "../src/canary/tasks.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 
 const postHeaders = {
@@ -55,7 +55,7 @@ test("D1/KV persistence boundary enforces pack prefixes, idempotent migrations, 
   assert.deepEqual(await store.migrate(), []);
   assert.throws(() => validatePackMigrationSql("tasks", "CREATE TABLE other_items (id INT)"), /expected prefix "tasks_"/);
   assert.throws(() => validatePackMigrationSql("tasks", "PRAGMA foreign_keys = OFF"), /Forbidden SQL/);
-  await assert.rejects(() => applyCanaryMigrations(db.DB, "tasks", [{ id: "bad", sql: "CREATE TABLE other_x (id INT)" }]));
+  await assert.rejects(() => applyPackMigrations(db.DB, "tasks", [{ id: "bad", sql: "CREATE TABLE other_x (id INT)" }]));
 
   const tKv = scopedKv(kv, "tasks");
   const otherKv = scopedKv(kv, "deploys");
@@ -79,9 +79,9 @@ test("strict viewer privacy isolates private tasks across views, feeds, and acti
   const rawBob = await store.list("bob@example.com");
   const rawAnon = await store.list("");
 
-  const aliceViews = workspace("T", [tasksCanaryPack({ ...rawAlice, viewer: "alice@example.com" })], home);
-  const bobViews = workspace("T", [tasksCanaryPack({ ...rawBob, viewer: "bob@example.com" })], home);
-  const anonViews = workspace("T", [tasksCanaryPack({ ...rawAnon, viewer: "" })], home);
+  const aliceViews = workspace("T", [tasksPack({ ...rawAlice, viewer: "alice@example.com" })], home);
+  const bobViews = workspace("T", [tasksPack({ ...rawBob, viewer: "bob@example.com" })], home);
+  const anonViews = workspace("T", [tasksPack({ ...rawAnon, viewer: "" })], home);
 
   const l1 = taskLabel(t1.id, t1.kind);
   const l2 = taskLabel(t2.id, t2.kind);
@@ -135,7 +135,7 @@ test("strict viewer privacy isolates private tasks across views, feeds, and acti
 test("typed OperationSpec flags resolve/complete via Rust/Wasm and drive board/list/detail parity", async () => {
   const { store, t2, t4 } = await setupSeeded();
   const aliceData = await store.list("alice@example.com");
-  const views = workspace("T", [tasksCanaryPack({ ...aliceData, viewer: "alice@example.com" })], home);
+  const views = workspace("T", [tasksPack({ ...aliceData, viewer: "alice@example.com" })], home);
 
   const listView = viewFor(views, "packs tasks list --status doing --kind bug --sort priority --limit 5")!;
   assert.equal(listView.layout, "list");
@@ -148,7 +148,7 @@ test("typed OperationSpec flags resolve/complete via Rust/Wasm and drive board/l
   assert.ok(!JSON.stringify(listView).includes(taskLabel(t4.id, t4.kind)));
   assert.ok(JSON.stringify(listView).includes(taskLabel(t2.id, t2.kind)));
 
-  const html = String(canaryPage(views, boardView, false, false));
+  const html = String(renderWorkspacePage(views, boardView, false, false));
   assert.doesNotMatch(html, /\sstyle="/i);
 
   const wasmPath = "dist/canary/resolve.wasm";
@@ -185,7 +185,7 @@ test("typed OperationSpec flags resolve/complete via Rust/Wasm and drive board/l
 
 test("replaces: ['todo'] hides mock todo pack without breaking workspace", async () => {
   const { store } = await setupSeeded();
-  const mockTodo: CanaryPack = {
+  const mockTodo: Pack = {
     id: "todo",
     name: "My list",
     icon: "list",
@@ -193,7 +193,7 @@ test("replaces: ['todo'] hides mock todo pack without breaking workspace", async
     entries: [{ id: "1", title: "Old item", note: "", group: "All", detail: "" }],
   };
   const aliceData = await store.list("alice@example.com");
-  const views = workspace("T", [mockTodo, tasksCanaryPack({ ...aliceData, viewer: "alice@example.com" })], home);
+  const views = workspace("T", [mockTodo, tasksPack({ ...aliceData, viewer: "alice@example.com" })], home);
   assert.equal(views.has("packs todo"), false);
   assert.equal(views.has("packs tasks"), true);
   assert.equal(views.replaced.get("todo"), "tasks");
@@ -205,9 +205,9 @@ test("replaces: ['todo'] hides mock todo pack without breaking workspace", async
 test("POST /act executes create, stale-checked status, bulk update, and Rex launch handoff with audit redaction", async () => {
   const { db, store, now, t2 } = await setupSeeded();
   const launches: RexLaunchRequest[] = [];
-  const makeViews = async () => workspace("T", [tasksCanaryPack({ ...(await store.list("alice@example.com")), viewer: "alice@example.com" })], home);
+  const makeViews = async () => workspace("T", [tasksPack({ ...(await store.list("alice@example.com")), viewer: "alice@example.com" })], home);
   let views = await makeViews();
-  const app = createCanary((routes, q) => routes.find((r) => r === q), "tok", views, undefined, {
+  const app = createWorkspaceApp((routes, q) => routes.find((r) => r === q), "tok", views, undefined, {
     db: db.DB,
     handle: async (input) => executeTaskAction(input, {
       store,

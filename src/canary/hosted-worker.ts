@@ -7,14 +7,15 @@ import { recentActions } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
 import { sendPush, vapidOf } from "../push.ts";
 import { createGhe, loadDeploys, type Deploy, type Ghe } from "../sources/ghe.ts";
-import { createCanary } from "./app.ts";
+import { createWorkspaceApp } from "./app.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
-import { createCanaryHost, type CanaryHost } from "./host.ts";
+import { createWorkspaceHost, type WorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
 import type { ServiceBinding, ServiceEnvelope } from "./hosted.ts";
-import { createCanaryNotifier } from "./notifications.ts";
-import type { CanaryPack } from "./pack.ts";
-import { createMemoryKv, d1Kv, type CanaryKv } from "./persistence.ts";
+import { createNotifier } from "./notifications.ts";
+import type { Pack } from "./pack.ts";
+import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
+import { composePlugins, type Plugin } from "./plugin.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import {
@@ -27,9 +28,9 @@ import {
 } from "./skribb.ts";
 import { createTasksEngine, createTasksStore } from "./tasks.ts";
 
-export type HostedCanaryBindings = {
+export type HostedBindings = {
   DB?: D1;
-  KV?: CanaryKv;
+  KV?: KvStore;
   CF_ACCESS_TEAM?: string;
   CF_ACCESS_AUD?: string;
   AUTH_ISSUER?: string;
@@ -54,14 +55,16 @@ export type HostedCanaryBindings = {
   CANARY_LABEL?: string;
 };
 
-export type HostedCanaryWorkerOptions = {
+export type HostedWorkerOptions = {
   wasm: WebAssembly.Module;
   /** Optional standalone `tasks.wasm` attachment module. */
   tasksWasm?: WebAssembly.Module;
+  /** Optional Plugins contributing SSR surfaces (markdown, diff, terminal, sql, parquet) and/or packs. */
+  plugins?: readonly Plugin[];
   repos?: readonly string[];
   label?: string;
   timeZone?: string;
-  extraPacks?: (env: HostedCanaryBindings) => Promise<readonly CanaryPack[]> | readonly CanaryPack[];
+  extraPacks?: (env: HostedBindings) => Promise<readonly Pack[]> | readonly Pack[];
   authOverrides?: Pick<NonNullable<Parameters<typeof hostedAccessAuthFromEnv>[1]>, "fetchFn" | "now" | "waitMs">;
   fetchFn?: typeof fetch;
   now?: () => number;
@@ -69,9 +72,9 @@ export type HostedCanaryWorkerOptions = {
 };
 
 type Runtime = {
-  app: ReturnType<typeof createCanary>;
-  host: CanaryHost;
-  notifier: ReturnType<typeof createCanaryNotifier>;
+  app: ReturnType<typeof createWorkspaceApp>;
+  host: WorkspaceHost;
+  notifier: ReturnType<typeof createNotifier>;
   refreshAll: () => Promise<void>;
   maybeRevalidate: (ctx?: unknown) => void;
   skribbState: () => { envelope: ServiceEnvelope<SkribbSnapshot>; env: Record<string, string | undefined> };
@@ -124,10 +127,10 @@ async function loadGitHubCommits(ghe: Ghe, repo: string): Promise<string> {
   return parts.length > 0 ? parts.join("\0") + "\0" : "";
 }
 
-const stringsOf = (env: HostedCanaryBindings): Record<string, string | undefined> =>
+const stringsOf = (env: HostedBindings): Record<string, string | undefined> =>
   Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string")) as Record<string, string | undefined>;
 
-function parseRepos(env: HostedCanaryBindings, fallback?: readonly string[]): { repos: string[]; owners: string } {
+function parseRepos(env: HostedBindings, fallback?: readonly string[]): { repos: string[]; owners: string } {
   const fromEnv = (env.CANARY_REPOS ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -139,12 +142,12 @@ function parseRepos(env: HostedCanaryBindings, fallback?: readonly string[]): { 
   return { repos, owners };
 }
 
-export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
+export function createHostedWorker(opts: HostedWorkerOptions) {
   const now = opts.now ?? Date.now;
   const refreshTtlMs = opts.refreshTtlMs ?? DEFAULT_REFRESH_TTL_MS;
   let runtimePromise: Promise<Runtime> | undefined;
 
-  async function init(env: HostedCanaryBindings): Promise<Runtime> {
+  async function init(env: HostedBindings): Promise<Runtime> {
     const engine = resolver(opts.wasm);
     const tasksEngine = opts.tasksWasm ? createTasksEngine(opts.tasksWasm) : undefined;
     const envStrings = stringsOf(env);
@@ -160,7 +163,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
     let skribbEnvelope: ServiceEnvelope<SkribbSnapshot> = skribbClient.available
       ? { state: "offline", reason: "Loading initial snapshot." }
       : { state: "offline", reason: "SKRIBB service binding is not configured." };
-    let customPacks: readonly CanaryPack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
+    let customPacks: readonly Pack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
 
     const refreshSkribb = async () => {
       if (!skribbClient.available) return;
@@ -175,7 +178,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       ? createGhe({ host: env.GHE_HOST || "github.com", token: env.GITHUB_TOKEN, fetchFn: opts.fetchFn, now })
       : undefined;
 
-    const host = await createCanaryHost({
+    const host = await createWorkspaceHost({
       repos,
       owners,
       label: opts.label ?? env.CANARY_LABEL,
@@ -183,6 +186,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       now,
       engine,
       tasksEngine,
+      plugins: opts.plugins,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
@@ -235,7 +239,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       onMutate: refreshAll,
     });
 
-    const app = createCanary(
+    const app = createWorkspaceApp(
       engine,
       auth,
       host.current(),
@@ -243,19 +247,21 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       { db: env.DB, handle: actionHandler },
       host,
       prefs,
+      opts.plugins?.length ? composePlugins(opts.plugins).surfaces : undefined,
+      opts.plugins,
     );
 
     return {
       app,
       host,
-      notifier: createCanaryNotifier({ engine }),
+      notifier: createNotifier({ engine }),
       refreshAll,
       maybeRevalidate,
       skribbState: () => ({ envelope: skribbEnvelope, env: envStrings }),
     };
   }
 
-  const ensure = (env: HostedCanaryBindings): Promise<Runtime> => {
+  const ensure = (env: HostedBindings): Promise<Runtime> => {
     if (!runtimePromise) {
       runtimePromise = init(env).catch((err) => {
         runtimePromise = undefined;
@@ -266,14 +272,14 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
   };
 
   return {
-    async fetch(request: Request, env: HostedCanaryBindings, ctx?: unknown): Promise<Response> {
+    async fetch(request: Request, env: HostedBindings, ctx?: unknown): Promise<Response> {
       const rt = await ensure(env);
       rt.maybeRevalidate(ctx);
       return rt.app.fetch(request);
     },
     async scheduled(
       _event: unknown,
-      env: HostedCanaryBindings,
+      env: HostedBindings,
       _ctx?: unknown,
     ): Promise<{ refreshed: boolean; notified: number; delivered: number }> {
       const rt = await ensure(env);
@@ -299,3 +305,10 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
     },
   };
 }
+
+/** @deprecated Use `HostedBindings`. */
+export type HostedCanaryBindings = HostedBindings;
+/** @deprecated Use `HostedWorkerOptions`. */
+export type HostedCanaryWorkerOptions = HostedWorkerOptions;
+/** @deprecated Use `createHostedWorker`. */
+export const createHostedCanaryWorker = createHostedWorker;
