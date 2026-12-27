@@ -176,10 +176,16 @@ export function canaryPage(
       return html`<a class="cx-line" data-number="${++number}" href="${href(r.command, true, source)}"><b>${number}</b>${label}</a>`;
     })}</section>`);
   };
+  const altSkin: CanarySkin = skin === "workbench" ? "editorial" : "workbench";
+  const skinParams = new URLSearchParams({ q: v.command, mode: terminal ? "terminal" : "workspace" });
+  if (altSkin !== "editorial") skinParams.set("skin", altSkin);
+  if (inspect?.source.command) skinParams.set("from", inspect.source.command);
+  const skinHref = safeUrl("/?" + skinParams);
   const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}" data-live="${String(live)}">
     <div id="cx-live-status" class="cx-live-banner" role="status" aria-live="polite"></div>
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
+    <a class="cx-skin-toggle" href="${skinHref}" aria-label="Switch theme">${altSkin === "workbench" ? "Workbench" : "Editorial"}</a>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
     ${dialogs}

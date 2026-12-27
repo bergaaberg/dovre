@@ -104,4 +104,6 @@ export const SHELL_CSS = String.raw`
 .cx-live-banner:empty { display: none; }
 .cx-live-banner { padding: 8px 24px; background: var(--cx-accent-wash); border-bottom: 1px solid var(--cx-edge); color: var(--cx-ink); font: 500 13px/1.4 var(--cx-sans); }
 .cx-live-banner a { display: inline; padding: 0; min-height: 0; color: var(--cx-accent); text-decoration: underline; }
+.cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: 7px; white-space: nowrap; }
+@media(max-width: 780px) { .cx-skin-toggle { display: none; } }
 `;

@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { AgentSessionRecord } from "../src/canary/agents.ts";
+import { createCanaryHost } from "../src/canary/host.ts";
+import { canaryPage } from "../src/canary/view.ts";
+import type { Deploy } from "../src/sources/ghe.ts";
+
+const sha1 = "a".repeat(40);
+const sha2 = "b".repeat(40);
+
+function makeLog(hash: string, msg: string) {
+  return [hash, "1700000000", msg, ""].join("\0");
+}
+
+test("createCanaryHost unifies Git, GitHub, Deploys, Agents, and Now ranking", async () => {
+  const deploy: Deploy = {
+    id: 101,
+    name: "Deploy web",
+    title: "Release v2.0",
+    actor: "ola",
+    createdAt: "2026-12-26T10:00:00Z",
+    url: "https://github.com/owner/web/actions/runs/101",
+    sha: sha1.slice(0, 7),
+    headSha: sha1,
+    branch: "main",
+    repo: "owner/web",
+    envs: [{ id: 1, name: "production" }],
+    superseded: [],
+    more: false,
+  };
+  const sessions: AgentSessionRecord[] = [{
+    sessionId: "s-1",
+    repo: "owner/web",
+    intent: "issue",
+    targetRef: "#12",
+    harness: "claude",
+    state: "needs_input",
+    pane: "pane:1",
+    title: "Agent waiting on choice",
+    updatedAt: Date.parse("2026-12-26T11:30:00Z"),
+  }];
+  let activeLog = makeLog(sha1, "Web HEAD");
+  const host = await createCanaryHost({
+    repos: ["owner/web", "owner/api"],
+    owners: "owner",
+    checkouts: [
+      { repo: "owner/web", cwd: "/code/web", label: "web" },
+      { repo: "owner/api", cwd: "/code/api", label: "api" },
+    ],
+    loadGit: async (c) => (c.repo === "owner/api" ? makeLog(sha2, "API HEAD") : activeLog),
+    github: {
+      rest: async <T>(path: string): Promise<T> => {
+        if (path.includes("/issues?")) return [] as T;
+        if (path.includes("/pulls?")) {
+          return (path.includes("owner/web")
+            ? [{
+                number: 42,
+                title: "Failing PR",
+                state: "open",
+                html_url: "https://github.com/owner/web/pull/42",
+                updated_at: "2026-12-26T11:00:00Z",
+                user: { login: "kari" },
+                head: { sha: sha1, ref: "fix" },
+                base: { ref: "main", repo: { full_name: "owner/web" } },
+              }]
+            : []) as T;
+        }
+        if (path.includes("/check-runs")) {
+          return { check_runs: [{ status: "completed", conclusion: "failure" }] } as T;
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      },
+    },
+    loadDeploys: async () => [deploy],
+    loadSessions: async () => sessions,
+    now: () => Date.parse("2026-12-26T12:00:00Z"),
+  });
+
+  const views = host.current();
+  const needsTitles = views.get("needs")!.sections[0].rows.map((r) => r.title);
+  assert.deepEqual(needsTitles, [
+    "Agent waiting on choice",
+    "Release v2.0",
+    "Failing PR",
+  ]);
+  assert.match(views.get("packs commits")!.sections[0].rows[0].title, /Web HEAD/);
+
+  // 2C checkout switch updates active checkout and refreshes local Git log.
+  const switched = await host.selectCheckout("owner/api");
+  assert.equal(switched, true);
+  assert.equal(host.activeCheckout()?.repo, "owner/api");
+  assert.match(host.current().get("packs commits")!.sections[0].rows[0].title, /API HEAD/);
+
+  // Unknown checkout rejected.
+  assert.equal(await host.selectCheckout("stranger/repo"), false);
+  assert.equal(host.activeCheckout()?.repo, "owner/api");
+
+  // Hub emits on change.
+  let events = 0;
+  const unsub = host.hub.subscribe(() => { events++; });
+  activeLog = makeLog(sha2, "Web updated");
+  await host.selectCheckout("owner/web");
+  assert.ok(events >= 1);
+  unsub();
+});
+
+test("missing providers stay offline without breaking host, and skin toggle preserves query state", async () => {
+  const host = await createCanaryHost({
+    repos: ["owner/web"],
+    owners: "owner",
+    now: () => Date.parse("2026-12-26T12:00:00Z"),
+  });
+  const statuses = host.statuses();
+  assert.equal(statuses.github.state, "offline");
+  assert.equal(statuses.deploys.state, "offline");
+  assert.equal(statuses.agents.state, "offline");
+
+  const views = host.current();
+  const editorial = String(canaryPage(views, views.get("now")!, false));
+  assert.match(editorial, /class="cx-skin-toggle"[^>]*skin=workbench[^>]*>Workbench<\/a>/);
+
+  const workbench = String(canaryPage(views, views.get("packs commits")!, true, false, undefined, undefined, undefined, "workbench"));
+  assert.match(workbench, /class="cx-skin-toggle"[^>]*mode=terminal[^>]*>Editorial<\/a>/);
+  assert.doesNotMatch(workbench, /skin=editorial/);
+});
