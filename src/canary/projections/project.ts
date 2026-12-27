@@ -12,9 +12,15 @@ import {
   type ProjectionOptions,
 } from "./types.ts";
 
+function normViewer(v: string | undefined): string | undefined {
+  return v?.trim().toLowerCase() || undefined;
+}
+
 function visibleTo(itemViewer: string | undefined, activeViewer: string | undefined): boolean {
-  if (itemViewer === undefined) return true;
-  return activeViewer !== undefined && itemViewer === activeViewer;
+  const owner = normViewer(itemViewer);
+  if (owner === undefined) return true;
+  const viewer = normViewer(activeViewer);
+  return viewer !== undefined && owner === viewer;
 }
 
 function compareAttention(a: AttentionItem, b: AttentionItem): number {

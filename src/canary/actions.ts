@@ -15,6 +15,7 @@ export type CanaryActionInput = {
   op: string;
   version: string;
   fields: Record<string, string>;
+  viewer?: string;
 };
 
 export type CanaryActionResult = {
@@ -67,7 +68,7 @@ export async function dispatchCanaryAction(
   views: Workspace,
   params: URLSearchParams,
   handler: CanaryActionHandler,
-  opts?: { db?: D1 },
+  opts?: { db?: D1; viewer?: string },
 ): Promise<CanaryActionResult & { command?: string }> {
   const command = (params.get("command") ?? "").trim();
   const actionId = (params.get("actionId") ?? "").trim();
@@ -110,7 +111,11 @@ export async function dispatchCanaryAction(
   }
 
   try {
-    const result = await handler({ command, actionId, op, version, fields }, descriptor, view);
+    const result = await handler(
+      { command, actionId, op, version, fields, ...(opts?.viewer ? { viewer: opts.viewer } : {}) },
+      descriptor,
+      view,
+    );
     await audit(result.ok, result.message);
     return { ...result, command };
   } catch (err) {
