@@ -4,7 +4,7 @@
  * with typed `OperationSpec` flags, `replaces: ["todo"]`, and strict viewer isolation.
  */
 import type { Block, ColumnGroup, FieldValue, TableRow, Tone } from "../blocks.ts";
-import type { CanaryPack, Entry, View } from "../pack.ts";
+import type { Pack, Entry, View } from "../pack.ts";
 import type { TasksEngine } from "./engine.ts";
 import {
   STAGE_LABEL,
@@ -86,7 +86,7 @@ function summaryBlocks(
   ];
 }
 
-export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
+export function tasksPack(input: TasksProjectionInput): Pack {
   const blockedIds = input.blockedIds ?? new Set<number>();
   const rexEnabled = input.rexEnabled !== false;
   const harnesses = input.harnesses?.length ? input.harnesses : ["codex", "claude", "agy"];

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hono } from "hono";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { liveScript } from "../src/canary/live-client.ts";
-import { attachCanaryEvents } from "../src/canary/live-events.ts";
+import { attachLiveEvents } from "../src/canary/live-events.ts";
 import { catalog } from "../src/canary/model.ts";
 import { navigation } from "../src/canary/navigation.ts";
 import type { RexDesk } from "../src/canary/rex.ts";
@@ -41,7 +41,7 @@ function fakeDesk() {
 
 test("/api/events enforces local + cookie auth boundary and streams hub updates", async () => {
   const { desk, hub, setLabel } = fakeDesk();
-  const app = createCanary((routes, input) => (routes.includes(input) ? input : undefined), "tok", catalog(10_000), desk);
+  const app = createWorkspaceApp((routes, input) => (routes.includes(input) ? input : undefined), "tok", catalog(10_000), desk);
 
   // Unauthenticated or non-local requests are rejected.
   const noAuth = await app.request("http://localhost/api/events");
@@ -95,7 +95,7 @@ test("/api/events enforces local + cookie auth boundary and streams hub updates"
 test("polled events (Workers) deliver changes from the stream's own timer, not the publisher", async () => {
   const hub = createHub(() => 10_000);
   const app = new Hono<{ Variables: Record<string, unknown> }>();
-  attachCanaryEvents(app, hub, { pollMs: 5 });
+  attachLiveEvents(app, hub, { pollMs: 5 });
   assert.equal(hub.size(), 1, "one plain-data subscriber, however many streams");
   const res = await app.request("/api/events");
   assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/);

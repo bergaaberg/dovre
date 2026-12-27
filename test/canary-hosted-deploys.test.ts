@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
 import { decideHostedDeploy, rejectHostedSuperseded } from "../src/canary/deploys.ts";
-import { createHostedCanaryWorker, type HostedCanaryBindings } from "../src/canary/hosted-worker.ts";
+import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import { openDb } from "../src/db.ts";
 import type { Ghe } from "../src/sources/ghe.ts";
 
@@ -128,7 +128,7 @@ test("hosted canary worker renders two-click deploy approval, audits actor, and 
     return new Response("{}", { status: 200 });
   };
 
-  const env: HostedCanaryBindings = {
+  const env: HostedBindings = {
     DB: db.DB,
     CF_ACCESS_TEAM: "team",
     CF_ACCESS_AUD: aud,
@@ -137,7 +137,7 @@ test("hosted canary worker renders two-click deploy approval, audits actor, and 
     REPO_OWNERS: "owner",
     GITHUB_TOKEN: "fake-token",
   };
-  const worker = createHostedCanaryWorker({ wasm, authOverrides: { fetchFn: jwksFetch }, fetchFn: fakeFetch });
+  const worker = createHostedWorker({ wasm, authOverrides: { fetchFn: jwksFetch }, fetchFn: fakeFetch });
   const headers = { "cf-access-jwt-assertion": jwt };
 
   const html = await (

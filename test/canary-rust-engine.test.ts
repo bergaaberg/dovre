@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createHub } from "../src/live.ts";
 import { projectNotifications } from "../src/canary/notifications.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { projectHomeViews, type PackContribution } from "../src/canary/projections.ts";
 import { resolver, type SearchDoc } from "../src/canary/resolve.ts";
-import { createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
+import { createTasksStore, tasksPack } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 
 const wasmPath = "dist/canary/resolve.wasm";
@@ -78,8 +78,8 @@ test("GET /api/search runs fuzzy Rust/Wasm search and enforces viewer privacy", 
   const bobData = await store.list("bob@example.com");
   const viewsFor = (viewer?: string) =>
     viewer === "alice@example.com"
-      ? workspace("Test", [tasksCanaryPack({ ...aliceData, viewer })], home)
-      : workspace("Test", [tasksCanaryPack({ ...bobData, viewer: "bob@example.com" })], home);
+      ? workspace("Test", [tasksPack({ ...aliceData, viewer })], home)
+      : workspace("Test", [tasksPack({ ...bobData, viewer: "bob@example.com" })], home);
 
   const auth = {
     mode: "hosted" as const,
@@ -88,7 +88,7 @@ test("GET /api/search runs fuzzy Rust/Wasm search and enforces viewer privacy", 
       return user ? { kind: "allow" as const, viewer: user, mode: "hosted" as const } : { kind: "deny" as const, status: 404 as const };
     },
   };
-  const app = createCanary(engine, auth, viewsFor("bob@example.com"), undefined, undefined, {
+  const app = createWorkspaceApp(engine, auth, viewsFor("bob@example.com"), undefined, undefined, {
     current: () => viewsFor("bob@example.com"),
     forViewer: viewsFor,
     checkouts: () => [],

@@ -7,7 +7,7 @@ import { checkout } from "../src/canary/checkout.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { createTasksEngine } from "../src/canary/tasks.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 
 const [mode, ...args] = process.argv.slice(2);
 const wasmTargets = [
@@ -59,7 +59,7 @@ if (mode !== "build") {
   if (mode === "serve") {
     const token = randomUUID();
     const port = Number(process.env.CANARY_PORT) || 4849;
-    const app = createCanary(resolve, token, views, desk, live?.act, live?.host);
+    const app = createWorkspaceApp(resolve, token, views, desk, live?.act, live?.host);
     serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, ({ port: bound }) => {
       console.log("Dovre canary · " + views.label + "\nhttp://127.0.0.1:" + bound + "/login?tk=" + token);
     });

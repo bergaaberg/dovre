@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createHostedCanaryWorker } from "../src/canary/hosted-worker.ts";
+import { createHostedWorker } from "../src/canary/hosted-worker.ts";
 import { navigation } from "../src/canary/navigation.ts";
 import { renderSurface } from "../src/canary/render-surface.ts";
 import { resolver } from "../src/canary/resolve.ts";
@@ -115,7 +115,7 @@ test("renderSurface SSR renders markdown and diff surfaces via Rust/Wasm safely"
   assert.match(fallbackHtml, /class="cx-surface-fallback"/);
 });
 
-test("createHostedCanaryWorker wires single Rust/Wasm engine across SSR, fuzzy /api/search, and scheduled()", async (t) => {
+test("createHostedWorker wires single Rust/Wasm engine across SSR, fuzzy /api/search, and scheduled()", async (t) => {
   if (!existsSync(wasmPath)) {
     t.skip("resolve.wasm not built");
     return;
@@ -131,7 +131,7 @@ test("createHostedCanaryWorker wires single Rust/Wasm engine across SSR, fuzzy /
     notes: "## Steps\n- [x] Build Rust parser\n- [ ] Check [guide](https://example.com)",
   }, "");
 
-  const worker = createHostedCanaryWorker({
+  const worker = createHostedWorker({
     wasm: loadWasm(),
     repos: ["owner/app"],
     authOverrides: {
@@ -143,7 +143,7 @@ test("createHostedCanaryWorker wires single Rust/Wasm engine across SSR, fuzzy /
     ALLOWED_EMAILS: "alice@example.com",
     WORKERS_DEV_HOST: "canary.example.com",
   };
-  const authWorker = createHostedCanaryWorker({
+  const authWorker = createHostedWorker({
     wasm: loadWasm(),
     repos: ["owner/app"],
   });

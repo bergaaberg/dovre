@@ -5,6 +5,6 @@
  * (see `../dovre/docs/CANARY-HOSTED.md`).
  */
 import wasm from "./resolve.wasm";
-import { createHostedCanaryWorker } from "dovre/canary/worker.ts";
+import { createHostedWorker } from "dovre/canary/worker.ts";
 
-export default createHostedCanaryWorker({ wasm });
+export default createHostedWorker({ wasm });

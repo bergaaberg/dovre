@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { viewFor, workspace, type Pack } from "../src/canary/pack.ts";
 import { checkout } from "../src/canary/checkout.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { catalog, plain } from "../src/canary/model.ts";
 
 // The real parser runs in canary:test and workerd. Here exercise the host with canonical commands.
-const app = createCanary((_, q) => q, "demo-token");
+const app = createWorkspaceApp((_, q) => q, "demo-token");
 const headers = { cookie: "dovre_canary=demo-token" };
 
 test("canary is local, needs a dedicated cookie and refuses all writes", async () => {
@@ -150,7 +150,7 @@ test("checkout discovers commands and shortcuts without leaking into demo or oth
   const hash = "a".repeat(40);
   const log = [hash, +now / 1000, "First\x1b[2J", "b".repeat(40), +now / 1000 - 120, "Earlier", ""].join("\0");
   const views = checkout(log, now);
-  const local = createCanary((commands, q) => commands.find(x => x === q), "demo-token", views);
+  const local = createWorkspaceApp((commands, q) => commands.find(x => x === q), "demo-token", views);
   const command = "packs commits show aaaaaaaaaaaa";
   assert.equal(views.get("now")!.sections[0].rows[0].command, command);
   assert.deepEqual(views.get("today")!.sections[0].rows.map(r => r.command), [command]);
@@ -173,8 +173,8 @@ test("checkout discovers commands and shortcuts without leaking into demo or oth
 
 test("pack registration refuses duplicate destinations, ambiguous shortcuts and oversized catalogs", () => {
   const entry = { id: "1", title: "Change", note: "", group: "Recent", detail: "" };
-  const pack: CanaryPack = { id: "changes", name: "Changes", about: "", icon: "branch", entries: [entry] };
-  const build = (...packs: CanaryPack[]) => workspace("Test", packs, () =>
+  const pack: Pack = { id: "changes", name: "Changes", about: "", icon: "branch", entries: [entry] };
+  const build = (...packs: Pack[]) => workspace("Test", packs, () =>
     ["now", "today"].map(command => ({ command, title: command, layout: "overview", sections: [], summary: "" })));
   assert.throws(() => build(pack, pack), /command/);
   assert.throws(() => build({ ...pack, shortcut: "x" }), /shortcut/);

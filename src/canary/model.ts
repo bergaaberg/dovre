@@ -3,10 +3,10 @@ import { demoSessions, demoSnapshot } from "../demo/fixtures.ts";
 import { feedOf } from "../home/feed.ts";
 import { needsOf } from "../home/needs.ts";
 import { blocksToText } from "./blocks.ts";
-import { viewFor, workspace, type CanaryPack, type Entry, type View } from "./pack.ts";
+import { viewFor, workspace, type Pack, type Entry, type View } from "./pack.ts";
 export type { Row, View } from "./pack.ts";
 
-type DemoPack = Omit<CanaryPack, "entries"> & { entries: (Entry & { url?: string })[] };
+type DemoPack = Omit<Pack, "entries"> & { entries: (Entry & { url?: string })[] };
 
 function adapters(snapshot: ReturnType<typeof demoSnapshot>, now: number): DemoPack[] {
   const prs = snapshot.prs.ok ? snapshot.prs.value : { mine: [], review: [] };

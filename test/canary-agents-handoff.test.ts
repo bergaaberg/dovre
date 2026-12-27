@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectAgentPack, type AgentSessionRecord } from "../src/canary/agents.ts";
-import { createCanary } from "../src/canary/app.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createTasksStore, executeTaskAction, taskLabel, taskVersion } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
@@ -21,13 +21,13 @@ test("tasks.start defaults to two-click confirmation and guards duplicate starts
   await store.migrate();
   const task = await store.create({ title: "Wire Rex handoff", kind: "task", status: "next", repo: "owner/app" }, "");
   const lbl = taskLabel(task.id, task.kind);
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/app"],
     owners: "owner",
     loadTasks: async () => store.list(""),
     now: () => nowMs,
   });
-  const app = createCanary(
+  const app = createWorkspaceApp(
     (_, q) => q,
     "tok",
     host.current(),
@@ -96,13 +96,13 @@ test("projectAgentPack emits Start session and Return to pane actions safely and
   assert.equal(disabled.entries.find((e) => e.id === "live-1")?.actions, undefined);
 
   const calls: string[] = [];
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/app"],
     owners: "owner",
     loadSessions: async () => sessions,
     rexControlEnabled: true,
   });
-  const app = createCanary(
+  const app = createWorkspaceApp(
     (_, q) => q,
     "tok",
     host.current(),

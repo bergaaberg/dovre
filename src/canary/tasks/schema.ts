@@ -1,7 +1,7 @@
 /**
  * D1 migrations and row mappers for the canary Tasks pilot (#666).
  */
-import type { CanaryMigration } from "../persistence.ts";
+import type { PackMigration } from "../persistence.ts";
 import {
   isTaskKind,
   isTaskPriority,
@@ -12,7 +12,7 @@ import {
   type TaskRunStatus,
 } from "./model.ts";
 
-export const TASKS_MIGRATIONS: readonly CanaryMigration[] = [
+export const TASKS_MIGRATIONS: readonly PackMigration[] = [
   {
     id: "001_items",
     sql: [

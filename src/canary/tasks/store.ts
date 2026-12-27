@@ -3,7 +3,7 @@
  * Enforces `tasks_*` migration isolation, `scopedKv` preferences, and strict viewer scoping.
  */
 import type { D1 } from "../../db.ts";
-import { applyCanaryMigrations, scopedKv, type CanaryKv } from "../persistence.ts";
+import { applyPackMigrations, scopedKv, type KvStore } from "../persistence.ts";
 import {
   isTaskSort,
   isTaskStage,
@@ -39,12 +39,12 @@ export type NewTaskInput = {
 
 export type TaskPrefs = { sort?: TaskSort; stage?: TaskStage };
 
-export function createTasksStore(db: D1, opts?: { kv?: CanaryKv; now?: () => number }) {
+export function createTasksStore(db: D1, opts?: { kv?: KvStore; now?: () => number }) {
   const now = opts?.now ?? Date.now;
   const kv = opts?.kv ? scopedKv(opts.kv, "tasks") : undefined;
 
   async function migrate(): Promise<string[]> {
-    return applyCanaryMigrations(db, "tasks", TASKS_MIGRATIONS, { now });
+    return applyPackMigrations(db, "tasks", TASKS_MIGRATIONS, { now });
   }
 
   async function list(viewer: string | null | undefined): Promise<{ tasks: TaskRecord[]; runs: TaskRunRecord[] }> {

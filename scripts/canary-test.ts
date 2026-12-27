@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { checkout } from "../src/canary/checkout.ts";
 import { catalog } from "../src/canary/model.ts";
 import { type OperationSpec, serializeOperations } from "../src/canary/operations.ts";
-import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { viewFor, workspace, type Pack } from "../src/canary/pack.ts";
 import {
   encodeDiffPayload,
   encodeRankPayload,
@@ -156,9 +156,9 @@ assert.ok(!checkComplete("packs tasks c", writeOps).includes("packs tasks close 
 
 // Large record set does not embed record IDs in the Wasm operation schema.
 const entry = { id: "1", title: "Item", note: "", group: "All", detail: "" };
-const smallPack: CanaryPack = { id: "big", name: "Big", icon: "tasks", about: "", entries: [entry] };
-const bigPack: CanaryPack = { ...smallPack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
-const build = (p: CanaryPack) => workspace("Scale", [p], () => [
+const smallPack: Pack = { id: "big", name: "Big", icon: "tasks", about: "", entries: [entry] };
+const bigPack: Pack = { ...smallPack, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
+const build = (p: Pack) => workspace("Scale", [p], () => [
   { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
   { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
 ]);

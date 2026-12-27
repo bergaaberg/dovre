@@ -2,13 +2,13 @@
  * Barrel export for the canary Tasks complex pilot (#666).
  */
 export {
-  applyCanaryMigrations,
+  applyPackMigrations,
   createMemoryKv,
   d1Kv,
   scopedKv,
   validatePackMigrationSql,
-  type CanaryKv,
-  type CanaryMigration,
+  type KvStore,
+  type PackMigration,
 } from "./persistence.ts";
 export {
   RUN_STATUSES,
@@ -40,7 +40,7 @@ export {
   type TodoImportItem,
 } from "./tasks/model.ts";
 export { TASKS_MIGRATIONS, createTasksStore, type NewTaskInput, type TaskPrefs, type TasksStore } from "./tasks/store.ts";
-export { TASKS_OPERATIONS, tasksCanaryPack, type TasksProjectionInput } from "./tasks/project.ts";
+export { TASKS_OPERATIONS, tasksPack, type TasksProjectionInput } from "./tasks/project.ts";
 export { tasksContributions } from "./tasks/contributions.ts";
 export { executeTaskAction, taskStartPrompt, type RexLaunchRequest, type TaskActionDeps } from "./tasks/actions.ts";
 export {

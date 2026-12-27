@@ -6,7 +6,7 @@ import { liveScript } from "../src/canary/live-client.ts";
 import { plain } from "../src/canary/model.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { renderTerminalBlocks } from "../src/canary/render-terminal.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 
 const home = (): View[] => [
   { command: "now", title: "Now", summary: "Now", layout: "overview", sections: [] },
@@ -56,7 +56,7 @@ test("Agents detail pane renders escaped live stream across Workspace, Terminal,
   const views = workspace("T", [pack], home);
   const detail = views.get("packs agents show sess-live")!;
 
-  const wsHtml = String(canaryPage(views, detail, false, false, "packs agents"));
+  const wsHtml = String(renderWorkspacePage(views, detail, false, false, "packs agents"));
   assert.match(wsHtml, /class="cx-stream"/);
   assert.match(wsHtml, /data-stream-id="agent-sess-live"/);
   assert.match(wsHtml, /&lt;img src=x onerror=alert\(1\)&gt;/);

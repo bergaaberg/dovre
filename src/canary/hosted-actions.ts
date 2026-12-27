@@ -4,7 +4,7 @@
  */
 import type { D1 } from "../db.ts";
 import type { Deploy, Ghe } from "../sources/ghe.ts";
-import type { CanaryActionHandler } from "./actions.ts";
+import type { ActionHandler } from "./actions.ts";
 import { decideHostedDeploy, executeDeployAction, rejectHostedSuperseded, type DeployActionOp } from "./deploys.ts";
 import { createSkribbActionHandler, type SkribbClient } from "./skribb.ts";
 import { executeTaskAction, type TasksStore } from "./tasks.ts";
@@ -24,7 +24,7 @@ export type HostedActionDeps = {
 
 const DEPLOY_OPS = new Set<string>(["deploys.approve", "deploys.reject", "deploys.reject_superseded"]);
 
-export function createHostedActionHandler(deps: HostedActionDeps): CanaryActionHandler {
+export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler {
   const skribbHandler = deps.skribb ? createSkribbActionHandler(deps.skribb, deps.onMutate) : undefined;
 
   return async (input, descriptor, view) => {

@@ -9,7 +9,7 @@ import type { D1 } from "../db.ts";
 import type { ActionDescriptor, ActionField } from "./blocks.ts";
 import { openView, type View, type Workspace } from "./pack.ts";
 
-export type CanaryActionInput = {
+export type ActionInput = {
   command: string;
   actionId: string;
   op: string;
@@ -18,20 +18,23 @@ export type CanaryActionInput = {
   viewer?: string;
 };
 
-export type CanaryActionResult = {
+export type ActionResult = {
   ok: boolean;
   message: string;
   redirect?: string;
 };
 
-export type CanaryActionHandler = (
-  input: CanaryActionInput,
+export type ActionHandler = (
+  input: ActionInput,
   descriptor: ActionDescriptor,
   view: View,
-) => Promise<CanaryActionResult>;
+) => Promise<ActionResult>;
 
-export type CanaryActionConfig = {
-  handle: CanaryActionHandler;
+/** @deprecated Use `ActionHandler`. Kept temporarily for untouched Skribb pack files. */
+export type CanaryActionHandler = ActionHandler;
+
+export type ActionConfig = {
+  handle: ActionHandler;
   db?: D1;
   clicks?: Map<string, string>;
 };
@@ -68,12 +71,12 @@ function validateField(
   return { ok: true, value };
 }
 
-export async function dispatchCanaryAction(
+export async function dispatchAction(
   views: Workspace,
   params: URLSearchParams,
-  handler: CanaryActionHandler,
+  handler: ActionHandler,
   opts?: { db?: D1; viewer?: string },
-): Promise<CanaryActionResult & { command?: string }> {
+): Promise<ActionResult & { command?: string }> {
   const command = (params.get("command") ?? "").trim();
   const actionId = (params.get("actionId") ?? "").trim();
   const op = (params.get("op") ?? "").trim();

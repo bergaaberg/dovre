@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createGitHubProvider, toCanaryPacks } from "../src/canary/github.ts";
+import { createGitHubProvider, githubPacks } from "../src/canary/github.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { renderSurface } from "../src/canary/render-surface.ts";
 import { resolver } from "../src/canary/resolve.ts";
-import { createTasksEngine, createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
+import { createTasksEngine, createTasksStore, tasksPack } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 
 const wasmPath = "dist/canary/resolve.wasm";
@@ -101,7 +101,7 @@ test("GitHub provider fetches PR files best-effort and projects Changes + diff s
   assert.equal(pr.deletions, 1);
   assert.ok(pr.diff?.includes("diff --git a/src/app.ts b/src/app.ts"));
 
-  const views = workspace("GH", toCanaryPacks(snap), home);
+  const views = workspace("GH", githubPacks(snap), home);
   const prView = views.get("packs prs show 42")!;
   const propsBlock = prView.blocks?.find((b) => b.kind === "properties");
   assert.ok(propsBlock && propsBlock.kind === "properties" && propsBlock.fields.some((p) => p.label === "Changes" && p.value === "+2 / -1 · 1 file"));
@@ -139,7 +139,7 @@ test("GitHub provider fetches PR files best-effort and projects Changes + diff s
   assert.equal(dSnap.repos[0].pulls[0].diff, undefined);
 });
 
-test("standalone tasks.wasm tasksCanaryPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
+test("standalone tasks.wasm tasksPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
   if (!existsSync(tasksWasmPath)) {
     t.skip("tasks.wasm not built");
     return;
@@ -160,8 +160,8 @@ test("standalone tasks.wasm tasksCanaryPack matches JS identically across filter
   const blockedIds = new Set([t1.id]);
 
   for (const viewer of ["alice@example.com", "bob@example.com"]) {
-    const jsPack = tasksCanaryPack({ ...data, viewer, blockedIds });
-    const rsPack = tasksCanaryPack({ ...data, viewer, blockedIds, tasksEngine });
+    const jsPack = tasksPack({ ...data, viewer, blockedIds });
+    const rsPack = tasksPack({ ...data, viewer, blockedIds, tasksEngine });
     assert.deepEqual(rsPack.badge, jsPack.badge);
     assert.equal(rsPack.summary, jsPack.summary);
     assert.deepEqual(rsPack.page, jsPack.page);

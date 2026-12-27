@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import {
   BLOCK_LIMITS,
   blocksToSections,
@@ -11,11 +11,11 @@ import {
   validateFields,
 } from "../src/canary/blocks.ts";
 import { inspection } from "../src/canary/model.ts";
-import { viewFor, workspace, type CanaryPack, type View } from "../src/canary/pack.ts";
+import { viewFor, workspace, type Pack, type View } from "../src/canary/pack.ts";
 
 function buildComposable() {
   const { reviewsPack, boardPack } = composableFixtures();
-  const legacyPack: CanaryPack = {
+  const legacyPack: Pack = {
     id: "notes",
     name: "Notes",
     icon: "pen",
@@ -102,8 +102,8 @@ test("composable review and board fixtures wire cleanly alongside legacy packs",
   assert.equal(insp?.source.command, "now");
   assert.equal(insp?.commands.length, 2);
 
-  // Served cleanly via createCanary in JSON, Workspace, and Terminal modes.
-  const app = createCanary((routes, q) => (views.has(q) ? q : routes.find((r) => r === q)), "tok", views);
+  // Served cleanly via createWorkspaceApp in JSON, Workspace, and Terminal modes.
+  const app = createWorkspaceApp((routes, q) => (views.has(q) ? q : routes.find((r) => r === q)), "tok", views);
   const headers = { cookie: "dovre_canary=tok" };
   const api = await (await app.request("/api/view?q=packs+reviews", { headers })).json() as View;
   assert.equal(api.blocks?.length, 3);
@@ -188,7 +188,7 @@ test("validateActions enforces typed options, unique ids, and safe prompts", () 
 });
 
 test("workspace rejects invalid command references inside pack.page blocks", () => {
-  const badPack: CanaryPack = {
+  const badPack: Pack = {
     id: "bad",
     name: "Bad",
     icon: "alert",

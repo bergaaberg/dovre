@@ -4,13 +4,13 @@
  */
 import type { D1 } from "../db.ts";
 
-export type CanaryKv = {
+export type KvStore = {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 };
 
-export type CanaryMigration = {
+export type PackMigration = {
   id: string;
   sql: string;
 };
@@ -34,7 +34,7 @@ function assertKvKey(key: string): string {
 }
 
 /** Lightweight in-memory KV honoring optional `expirationTtl` seconds. */
-export function createMemoryKv(opts?: { now?: () => number }): CanaryKv {
+export function createMemoryKv(opts?: { now?: () => number }): KvStore {
   const now = opts?.now ?? Date.now;
   const store = new Map<string, { value: string; expiresAt: number | null }>();
   return {
@@ -61,7 +61,7 @@ export function createMemoryKv(opts?: { now?: () => number }): CanaryKv {
 }
 
 /** Namespace every KV key under `<packId>:` to isolate pack state. */
-export function scopedKv(kv: CanaryKv, packId: string): CanaryKv {
+export function scopedKv(kv: KvStore, packId: string): KvStore {
   const id = assertPackId(packId);
   const prefix = `${id}:`;
   return {
@@ -102,10 +102,10 @@ export function validatePackMigrationSql(packId: string, sql: string): void {
 }
 
 /** Apply unapplied pack migrations once each, in order, tracked in `canary_pack_migrations`. */
-export async function applyCanaryMigrations(
+export async function applyPackMigrations(
   db: D1,
   packId: string,
-  migrations: readonly CanaryMigration[],
+  migrations: readonly PackMigration[],
   opts?: { now?: () => number },
 ): Promise<string[]> {
   const id = assertPackId(packId);
@@ -145,7 +145,7 @@ export async function applyCanaryMigrations(
 }
 
 /** D1-backed KV store with lazy `canary_kv` table creation and TTL expiry (#695). */
-export function d1Kv(db: D1, opts?: { now?: () => number }): CanaryKv {
+export function d1Kv(db: D1, opts?: { now?: () => number }): KvStore {
   const now = opts?.now ?? Date.now;
   let ready: Promise<void> | undefined;
   const ensure = () => {

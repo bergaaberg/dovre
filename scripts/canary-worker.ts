@@ -8,7 +8,7 @@ await build({
     contents: `
       import wasm from "./resolve.wasm";
       import tasksWasm from "./tasks.wasm";
-      import { canaryWorker, createHostedCanaryWorker } from "./src/canary/worker.ts";
+      import { createWorker, createHostedWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
       import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
@@ -16,11 +16,11 @@ await build({
       import { renderSurface } from "./src/canary/render-surface.ts";
       import { createSurfaceRegistry } from "./src/canary/surface-registry.ts";
       import { createTasksEngine } from "./src/canary/tasks.ts";
-      const app = canaryWorker(wasm, "fixture");
+      const app = createWorker(wasm, "fixture");
       const engine = resolver(wasm);
       const tasksEngine = createTasksEngine(tasksWasm);
-      const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
-      const hosted = canaryWorker(wasm, hostedAccessAuth(async (req) => {
+      const closed = createWorker(wasm, hostedAccessAuth(undefined));
+      const hosted = createWorker(wasm, hostedAccessAuth(async (req) => {
         const user = req.headers.get("x-test-user");
         if (user === "svc") return { service: "bridge-1", machine: true };
         return user ? { email: user } : undefined;
@@ -88,7 +88,7 @@ await build({
             { command: "today", title: "Today", summary: "Today", layout: "overview", sections: [] },
           ]);
           if (!ws.has("packs skribb")) throw Error("skribb hosted");
-          const hostedWorker = createHostedCanaryWorker({ wasm });
+          const hostedWorker = createHostedWorker({ wasm });
           if ((await hostedWorker.fetch(new Request("https://canary.example.com/"), {})).status !== 404) throw Error("hosted worker closed");
           const tick = await hostedWorker.scheduled({}, {});
           if (!tick.refreshed || tick.notified !== 0) throw Error("hosted worker scheduled");

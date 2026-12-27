@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { createGitHubWorkspace, githubContributions, githubFixtures, reviewStateFor, type ReviewedSession } from "../src/canary/github.ts";
 import { plain } from "../src/canary/model.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 
 const sha1 = "a".repeat(40);
 const sha2 = "b".repeat(40);
@@ -70,25 +70,25 @@ test("standalone GitHub workspace works without Rex across Workspace, Terminal, 
   const pr = views.get("packs prs show 42")!;
   assert.equal(pr.rex, undefined);
 
-  const html = String(canaryPage(views, pr, false, false, "packs prs"));
+  const html = String(renderWorkspacePage(views, pr, false, false, "packs prs"));
   assert.match(html, /class="cx-props"/);
   assert.match(html, /Fresh review/);
   assert.match(html, /Fork PR \(read-only\)/);
   assert.doesNotMatch(html, /Review in Rex/);
 
-  const prsHtml = String(canaryPage(views, views.get("packs prs")!, false));
+  const prsHtml = String(renderWorkspacePage(views, views.get("packs prs")!, false));
   assert.match(prsHtml, /class="cx-metrics"/);
   assert.match(prsHtml, /class="cx-bar-svg"/);
   assert.match(prsHtml, /class="cx-table-wrap"/);
   assert.match(prsHtml, /class="cx-col-secondary"/);
 
-  const termHtml = String(canaryPage(views, views.get("packs prs")!, true));
+  const termHtml = String(renderWorkspacePage(views, views.get("packs prs")!, true));
   assert.match(termHtml, /data-number="1"/);
 
   const cli = plain(views.get("now")!);
   assert.match(cli, /Tighten CSP headers/);
 
-  const app = createCanary((_, q) => q, "tok", views);
+  const app = createWorkspaceApp((_, q) => q, "tok", views);
   const jsonRes = await app.request("http://localhost/api/view?q=packs+prs+show+42", {
     headers: { Cookie: "dovre_canary=tok" },
   });
@@ -131,7 +131,7 @@ test("revision-aware review distinguishes fresh, current SHA resume, and new com
   await ws.refresh();
   assert.equal(ws.current().get("packs prs show 42")?.rex?.kind, "review");
   assert.equal(reviewStateFor({ headSha: sha2, isFork: false }, sessions.get("owner/web#42")).kind, "new_commits");
-  const prDetailHtml = String(canaryPage(ws.current(), ws.current().get("packs prs show 42")!, false, false, "packs prs"));
+  const prDetailHtml = String(renderWorkspacePage(ws.current(), ws.current().get("packs prs show 42")!, false, false, "packs prs"));
   assert.match(prDetailHtml, /New commits since aaaaaaa/);
 
   const stale = await ws.verifyAndPrepareReview("owner/web", 42, sha1);

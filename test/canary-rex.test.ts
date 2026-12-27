@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
 import type { InteractiveTask } from "../src/bridge/rex.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { rexDesk } from "../src/canary/rex.ts";
 import { openDb } from "../src/db.ts";
 
@@ -37,7 +37,7 @@ async function setup() {
       throw new Error("Unexpected path");
     } },
   });
-  const app = createCanary((_, q) => q, "test", desk.current(), desk);
+  const app = createWorkspaceApp((_, q) => q, "test", desk.current(), desk);
   const post = (command: string, agent = "claude", version = command, h: Record<string, string> = headers) =>
     app.request("/rex", { method: "POST", headers: h, body: new URLSearchParams({ command, version, agent }) });
   return { desk, db, app, post, pr, issue, tasks, stop: () => { active = false; } };
@@ -45,7 +45,7 @@ async function setup() {
 
 test("interactive actions require an opted-in local server, cookie, same origin, known target and harness", async () => {
   const { app, post, tasks } = await setup();
-  assert.equal((await createCanary((_, q) => q, "test").request("/rex", { method: "POST", headers })).status, 404);
+  assert.equal((await createWorkspaceApp((_, q) => q, "test").request("/rex", { method: "POST", headers })).status, 404);
   assert.equal((await app.request("/rex", { headers })).status, 404);
   assert.equal((await app.request("/", { headers })).headers.get("referrer-policy"), "same-origin");
   assert.equal((await app.request("/login?tk=test")).headers.get("referrer-policy"), "no-referrer");

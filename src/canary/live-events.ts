@@ -14,7 +14,7 @@ export function formatEvent(event: string, data: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-export function attachCanaryEvents<E extends { Variables: Record<string, unknown> }>(
+export function attachLiveEvents<E extends { Variables: Record<string, unknown> }>(
   app: Hono<E>,
   hub: Hub,
   opts: {

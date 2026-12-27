@@ -54,7 +54,7 @@ export type PackViewResolver = (command: string, base: View) => View | undefined
 /** A view with data read for it when it's opened; `problem` is why some of that couldn't be read. */
 export type OpenedView = { view: View; problem?: string };
 export type PackViewLoader = (command: string, base: View) => Promise<OpenedView | undefined>;
-export type CanaryPack = {
+export type Pack = {
   id: string;
   name: string;
   icon: IconName;
@@ -77,7 +77,10 @@ export type CanaryPack = {
   surfaces?: Readonly<Record<string, SurfaceRenderer>>;
 };
 
-export function workspace(label: string, packs: CanaryPack[],
+/** @deprecated Use `Pack`. Kept temporarily for untouched Skribb pack files. */
+export type CanaryPack = Pack;
+
+export function workspace(label: string, packs: Pack[],
   home: (views: ReadonlyMap<string, View>) => View[]) {
   if (!packs.length) throw new Error("A workspace needs a pack");
   const replaced = new Map<string, string>();

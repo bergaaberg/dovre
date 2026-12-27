@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { catalog } from "../src/canary/model.ts";
 import {
   type OperationSpec,
@@ -13,7 +13,7 @@ import {
   routesFromOperations,
   serializeOperations,
 } from "../src/canary/operations.ts";
-import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
+import { viewFor, workspace, type Pack } from "../src/canary/pack.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const headers = { cookie: "dovre_canary=ops-token" };
@@ -27,9 +27,9 @@ test("operations schema generates help, routes, completions and embeds zero reco
   assert.ok(!table.includes("checkout-415"), "PR record IDs never enter serialized operation table");
 
   const entry = { id: "1", title: "Item", note: "", group: "All", detail: "" };
-  const small: CanaryPack = { id: "items", name: "Items", icon: "tasks", about: "", entries: [entry] };
-  const large: CanaryPack = { ...small, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
-  const mk = (p: CanaryPack) => workspace("T", [p], () => [
+  const small: Pack = { id: "items", name: "Items", icon: "tasks", about: "", entries: [entry] };
+  const large: Pack = { ...small, entries: Array.from({ length: 500 }, (_, i) => ({ ...entry, id: String(i) })) };
+  const mk = (p: Pack) => workspace("T", [p], () => [
     { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
     { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
   ]);
@@ -77,7 +77,7 @@ test("buildOperations surfaces 1C mutating ops in help only and excludes them fr
 });
 
 test("/api/complete requires canary cookie and returns schema completions", async () => {
-  const app = createCanary((routes, q) => routes.find((r) => r === q), "ops-token");
+  const app = createWorkspaceApp((routes, q) => routes.find((r) => r === q), "ops-token");
   assert.equal((await app.request("/api/complete?q=packs")).status, 404);
   const res = await app.request("/api/complete?q=packs+tasks+list+--l", { headers });
   assert.equal(res.status, 200);
@@ -91,7 +91,7 @@ test("Rust/Wasm command engine returns structured errors and handles completion 
   if (!existsSync(wasmPath)) return;
   const engine = resolver(new WebAssembly.Module(readFileSync(wasmPath)));
   const demo = catalog();
-  const app = createCanary(engine, "ops-token", demo);
+  const app = createWorkspaceApp(engine, "ops-token", demo);
 
   const ok = await app.request("/api/view?q=dovre+packs+tasks+list+--limit+2", { headers });
   assert.equal(ok.status, 200);

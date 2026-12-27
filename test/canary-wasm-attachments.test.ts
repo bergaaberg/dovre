@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { validateBlocks } from "../src/canary/blocks.ts";
-import { workspace, type CanaryPack, type View } from "../src/canary/pack.ts";
+import { workspace, type Pack, type View } from "../src/canary/pack.ts";
 import { resolver } from "../src/canary/resolve.ts";
 import { createSurfaceRegistry } from "../src/canary/surface-registry.ts";
 import { createTasksEngine, encodeTasksPayload } from "../src/canary/tasks.ts";
@@ -70,7 +70,7 @@ test("SurfaceRegistry lets packs register custom SSR mounts without touching cor
     /Invalid surface mount/,
   );
 
-  const parquetPack: CanaryPack = {
+  const parquetPack: Pack = {
     id: "lake",
     name: "Lake",
     icon: "layers",
@@ -87,7 +87,7 @@ test("SurfaceRegistry lets packs register custom SSR mounts without touching cor
     },
   };
   const views = workspace("Lake", [parquetPack], home);
-  const app = createCanary(engine, "tok", views);
+  const app = createWorkspaceApp(engine, "tok", views);
   const res = await app.fetch(new Request("http://localhost/?q=packs+lake", { headers: { cookie: "dovre_canary=tok" } }));
   assert.equal(res.status, 200);
   const body = await res.text();

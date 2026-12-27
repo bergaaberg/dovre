@@ -1,7 +1,7 @@
 /**
  * Types for the canary MCP & cross-pack search bridge (#685).
  */
-export type CanaryMcpTool = {
+export type McpTool = {
   name: string;
   description: string;
   readOnly: true;
@@ -12,11 +12,11 @@ export type CanaryMcpTool = {
   };
 };
 
-export type CanaryMcpResult =
+export type McpResult =
   | { ok: true; text: string; data: unknown }
   | { ok: false; code: string; message: string };
 
-export type CanarySearchHit = {
+export type WorkspaceSearchHit = {
   pack?: string;
   command: string;
   title: string;

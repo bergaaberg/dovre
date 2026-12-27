@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { formatRelativeAge, statusView } from "../src/canary/host/status.ts";
-import { createHostedCanaryWorker, type HostedCanaryBindings } from "../src/canary/hosted-worker.ts";
+import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import type { D1 } from "../src/db.ts";
 
 const b64url = (data: string | Uint8Array) =>
@@ -69,8 +69,8 @@ test("statusView reports source health metrics, relative age, and refresh action
   assert.ok(view.blocks?.length === 2);
 });
 
-test("createCanary onError returns safe JSON for /api/* and escaped HTML for pages", async () => {
-  const app = createCanary(() => {
+test("createWorkspaceApp onError returns safe JSON for /api/* and escaped HTML for pages", async () => {
+  const app = createWorkspaceApp(() => {
     throw new Error("SECRET_STACK_TRACE_TOKEN");
   }, "tok");
 
@@ -123,7 +123,7 @@ test("hosted worker survives unmigrated D1, loads GitHub commits, coalesces SWR,
     return new Response("{}", { status: 200 });
   };
 
-  const env: HostedCanaryBindings = {
+  const env: HostedBindings = {
     DB: unmigratedD1(),
     CF_ACCESS_TEAM: "team",
     CF_ACCESS_AUD: aud,
@@ -132,7 +132,7 @@ test("hosted worker survives unmigrated D1, loads GitHub commits, coalesces SWR,
     REPO_OWNERS: "owner",
     GITHUB_TOKEN: "fake-token",
   };
-  const worker = createHostedCanaryWorker({
+  const worker = createHostedWorker({
     wasm,
     authOverrides: { fetchFn: jwksFetch },
     fetchFn: fakeFetch,

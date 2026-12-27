@@ -8,7 +8,7 @@ import { projectHomeViews } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus } from "../snapshot.ts";
 import { createGitHubProvider, reviewPromptFor } from "./client.ts";
 import { githubContributions } from "./contributions.ts";
-import { toCanaryPacks } from "./project.ts";
+import { githubPacks } from "./project.ts";
 import type { GitHubPull, GitHubSnapshot, VerifyPullResult } from "./types.ts";
 
 export type ReviewedSession = {
@@ -94,7 +94,7 @@ export async function createGitHubWorkspace(opts: {
   function build(statuses: Record<string, SourceStatus>): Workspace {
     const snap = (statuses.github?.data as GitHubSnapshot | null) ?? emptySnapshot();
     const multiRepo = snap.repos.length > 1;
-    const packs = toCanaryPacks(snap);
+    const packs = githubPacks(snap);
     const sessions = opts.reviewedSessions?.() ?? new Map<string, ReviewedSession>();
     const contributions = githubContributions(snap);
 

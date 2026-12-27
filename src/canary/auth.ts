@@ -12,17 +12,17 @@ import {
   secureCookie,
 } from "../access.ts";
 
-export type CanaryAuthMode = "local" | "hosted";
+export type AuthMode = "local" | "hosted";
 
-export type CanaryAuthResult =
-  | { kind: "allow"; viewer: string; mode: CanaryAuthMode; publicOrigin?: string }
+export type AuthResult =
+  | { kind: "allow"; viewer: string; mode: AuthMode; publicOrigin?: string }
   | { kind: "login"; redirect: string; cookie: { name: string; value: string; secure: boolean } }
   | { kind: "deny"; status: 404 };
 
-export type CanaryAuth = {
-  readonly mode: CanaryAuthMode;
+export type AuthAdapter = {
+  readonly mode: AuthMode;
   readonly publicOrigin?: string;
-  authenticate(request: Request, url: URL): Promise<CanaryAuthResult>;
+  authenticate(request: Request, url: URL): Promise<AuthResult>;
 };
 
 export type LocalAuthOptions = {
@@ -47,7 +47,7 @@ function cookieOf(request: Request, name: string): string | undefined {
 }
 
 /** Local mode: localhost (or exact `PUBLIC_ORIGIN`) + `dovre_canary` launch-token cookie. */
-export function localTokenAuth(token: string, opts?: LocalAuthOptions): CanaryAuth {
+export function localTokenAuth(token: string, opts?: LocalAuthOptions): AuthAdapter {
   const publicOrigin = opts?.publicOrigin ? publicOriginOf(opts.publicOrigin) : undefined;
   const viewer = (opts?.viewer ?? "local").trim().toLowerCase() || "local";
 
@@ -79,7 +79,7 @@ export function localTokenAuth(token: string, opts?: LocalAuthOptions): CanaryAu
 }
 
 /** Hosted mode: person-only JWT verification (never allows service/machine tokens). Fails closed when unset. */
-export function hostedAccessAuth(verify: AccessVerifier | undefined): CanaryAuth {
+export function hostedAccessAuth(verify: AccessVerifier | undefined): AuthAdapter {
   if (!verify) {
     return {
       mode: "hosted",
@@ -103,7 +103,7 @@ export function hostedAccessAuth(verify: AccessVerifier | undefined): CanaryAuth
 export function hostedAccessAuthFromEnv(
   env: Parameters<typeof accessConfigOf>[0],
   overrides?: Pick<Parameters<typeof createAccessVerifier>[0], "fetchFn" | "now" | "waitMs">,
-): CanaryAuth {
+): AuthAdapter {
   const cfg = accessConfigOf(env);
   if (!cfg) return hostedAccessAuth(undefined);
   return hostedAccessAuth(createAccessVerifier({ ...cfg, ...overrides }));

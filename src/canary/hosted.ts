@@ -7,7 +7,7 @@
  */
 import type { IconName } from "../ui/icons.ts";
 import type { FieldValue } from "./blocks.ts";
-import type { CanaryPack } from "./pack.ts";
+import type { Pack } from "./pack.ts";
 
 export type ExecutionMode = "hosted-only" | "local-only" | "any";
 export type RuntimeKind = "hosted" | "local";
@@ -171,7 +171,7 @@ export function hostedOnlyPack(meta: {
   reason?: string;
   settings?: readonly SettingField[];
   env?: Record<string, string | undefined>;
-}): CanaryPack {
+}): Pack {
   const fields: FieldValue[] = [
     { label: "Execution", value: "hosted-only", tone: "warn", mono: true },
     { label: "Status", value: meta.reason ?? "Available only on the hosted Worker with service bindings." },

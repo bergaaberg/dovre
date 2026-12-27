@@ -5,7 +5,7 @@
 import type { Block, LeafBlock } from "../blocks.ts";
 import type { View, Workspace } from "../pack.ts";
 import type { CommandEngine, SearchDoc } from "../resolve.ts";
-import type { CanarySearchHit } from "./types.ts";
+import type { WorkspaceSearchHit } from "./types.ts";
 
 function pushLeafTexts(block: LeafBlock, out: string[]): void {
   switch (block.kind) {
@@ -72,12 +72,12 @@ function scoreView(view: View, terms: readonly string[]): { score: number; snipp
   return { score, snippet: matched.slice(0, 180) };
 }
 
-export function searchCanaryWorkspace(
+export function searchWorkspace(
   views: Workspace,
   rawQuery: string,
   limit = 20,
   engine?: CommandEngine,
-): CanarySearchHit[] {
+): WorkspaceSearchHit[] {
   const cap = Math.min(50, Math.max(1, Math.floor(limit)));
   if (engine && typeof engine.search === "function") {
     const seen = new Set<string>();
@@ -118,7 +118,7 @@ export function searchCanaryWorkspace(
     .filter(Boolean)
     .slice(0, 8);
   if (terms.length === 0) return [];
-  const hits = new Map<string, CanarySearchHit>();
+  const hits = new Map<string, WorkspaceSearchHit>();
 
   for (const view of views.values()) {
     if (view.command === "help" || view.command === "packs") continue;

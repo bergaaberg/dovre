@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { blocksToText, validateBlocks, type TabsBlock } from "../src/canary/blocks.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createShellPrefs } from "../src/canary/prefs.ts";
 import { renderTerminalBlocks } from "../src/canary/render-terminal.ts";
-import { createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
-import { canaryPage } from "../src/canary/view.ts";
+import { createTasksStore, tasksPack } from "../src/canary/tasks.ts";
+import { renderWorkspacePage } from "../src/canary/view.ts";
 import { openDb } from "../src/db.ts";
 
 const cookie = { cookie: "dovre_canary=tok" };
@@ -40,14 +40,14 @@ test("validateBlocks enforces tabs block schema and limits", () => {
   assert.match(String(renderTerminalBlocks([valid], (c) => `/?q=${c}`, "packs tasks")), /Board/);
 });
 
-test("tasksCanaryPack renders clickable filter chips across List and Board views", async () => {
+test("tasksPack renders clickable filter chips across List and Board views", async () => {
   const db = openDb({ path: ":memory:" });
   const store = createTasksStore(db.DB, { kv: createMemoryKv() });
   await store.migrate();
   await store.create({ title: "Fix CSS", kind: "bug", status: "doing", repo: "owner/app" }, "");
   const data = await store.list("");
-  const views = workspace("T", [tasksCanaryPack({ ...data, viewer: "" })], home);
-  const html = String(canaryPage(views, views.get("packs tasks")!, false));
+  const views = workspace("T", [tasksPack({ ...data, viewer: "" })], home);
+  const html = String(renderWorkspacePage(views, views.get("packs tasks")!, false));
   assert.match(html, /class="cx-tabs-bar"/);
   assert.match(html, /aria-current="page"><span>List<\/span>/);
   assert.match(html, /<span>Board<\/span>/);
@@ -58,7 +58,7 @@ test("tasksCanaryPack renders clickable filter chips across List and Board views
 test("createShellPrefs persists skin and activeRepo across requests", async () => {
   const kv = createMemoryKv();
   const prefs = createShellPrefs(kv);
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/alpha", "owner/beta"],
     owners: "owner",
     checkouts: [
@@ -68,7 +68,7 @@ test("createShellPrefs persists skin and activeRepo across requests", async () =
     activeRepo: "owner/alpha",
     loadGit: async () => "",
   });
-  const app = createCanary((routes, q) => routes.find((r) => r === q), "tok", host.current(), undefined, undefined, host, prefs);
+  const app = createWorkspaceApp((routes, q) => routes.find((r) => r === q), "tok", host.current(), undefined, undefined, host, prefs);
 
   // Explicit skin=workbench persists for future requests without query param.
   await app.request("/?q=now&skin=workbench", { headers: cookie });

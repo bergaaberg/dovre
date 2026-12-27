@@ -19,7 +19,7 @@ export const NOTIFY_KINDS: readonly AttentionKind[] = [
   "failed_checks",
 ];
 
-export type CanaryNotification = PushPayload & {
+export type WorkspaceNotification = PushPayload & {
   id: string;
   kind: AttentionKind;
   packId: string;
@@ -134,7 +134,7 @@ function collectCandidates(
   return [...best.values()].sort(compareCandidates);
 }
 
-function toNotification(c: Candidate): CanaryNotification {
+function toNotification(c: Candidate): WorkspaceNotification {
   const href = c.item.command ? `/?q=${encodeURIComponent(c.item.command)}` : "/?q=needs";
   return {
     id: c.item.id,
@@ -154,7 +154,7 @@ function toNotification(c: Candidate): CanaryNotification {
 export function projectNotifications(
   contributions: readonly PackContribution[],
   opts?: NotificationOptions,
-): CanaryNotification[] {
+): WorkspaceNotification[] {
   const limit = Math.max(1, Math.min(50, opts?.limit ?? 20));
   const seen = opts?.seen;
   return collectCandidates(contributions, opts)
@@ -167,13 +167,13 @@ export function projectNotifications(
  * Stateful notification observer mirroring `src/notify.ts`: the first `observe()` call learns
  * standing tags and returns `[]`; later calls emit only newly appeared alerts.
  */
-export function createCanaryNotifier(defaults?: Omit<NotificationOptions, "seen">) {
+export function createNotifier(defaults?: Omit<NotificationOptions, "seen">) {
   let seen: Set<string> | undefined;
   return {
     observe(
       contributions: readonly PackContribution[],
       override?: Omit<NotificationOptions, "seen">,
-    ): CanaryNotification[] {
+    ): WorkspaceNotification[] {
       const merged = { ...defaults, ...override };
       const candidates = collectCandidates(contributions, merged);
       const limit = Math.max(1, Math.min(50, merged.limit ?? 20));

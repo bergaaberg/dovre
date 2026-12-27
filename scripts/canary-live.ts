@@ -1,7 +1,7 @@
 /**
  * Unified Node-only live test harness for the Dovre 2.0 canary (#672, #684).
  *
- * Connects `createCanaryHost()` with real local Git checkouts, SQLite-backed
+ * Connects `createWorkspaceHost()` with real local Git checkouts, SQLite-backed
  * `tasks`, live Rex + Claude/Codex transcript tailing (when `DOVRE_REX_SESSION`
  * is set), live GitHub Actions deploys (opt-in `DOVRE_APPROVE_DEPLOYS=1` writes),
  * a `pulse` chart showcase pack, and confirmed `POST /act` handling.
@@ -11,10 +11,10 @@ import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Logged } from "../src/actions/deploys.ts";
 import { rexBridge } from "../src/bridge/rex.ts";
-import type { CanaryActionConfig } from "../src/canary/actions.ts";
+import type { ActionConfig } from "../src/canary/actions.ts";
 import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
-import { createCanaryHost, type CheckoutTarget } from "../src/canary/host.ts";
-import type { CanaryPack } from "../src/canary/pack.ts";
+import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
+import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction, type TasksEngine } from "../src/canary/tasks.ts";
@@ -84,7 +84,7 @@ function gitCommitDiff(checkout: CheckoutTarget, sha: string): string | undefine
   }
 }
 
-function pulsePack(): CanaryPack {
+function pulsePack(): Pack {
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   return {
     id: "pulse",
@@ -140,7 +140,7 @@ export async function localLive(serve: boolean, engine?: CommandEngine, tasksEng
     ? createGhe({ host: "github.com", token, fetchFn: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(8000) }) })
     : undefined;
 
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos,
     owners: owner,
     checkouts,
@@ -165,7 +165,7 @@ export async function localLive(serve: boolean, engine?: CommandEngine, tasksEng
     label: checkouts.length > 1 ? `${owner} · ${checkouts.length} repos` : primaryRepo,
   });
 
-  const act: CanaryActionConfig = {
+  const act: ActionConfig = {
     db: db.DB,
     handle: async (input) => {
       if (input.op.startsWith("tasks.")) {

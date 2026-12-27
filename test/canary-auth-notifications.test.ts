@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { hostedAccessAuth, hostedAccessAuthFromEnv, localTokenAuth } from "../src/canary/auth.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
-import { createCanaryNotifier, projectNotifications } from "../src/canary/notifications.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
+import { createNotifier, projectNotifications } from "../src/canary/notifications.ts";
 import { catalog } from "../src/canary/model.ts";
-import { type CanaryPack, type View } from "../src/canary/pack.ts";
+import { type Pack, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createShellPrefs } from "../src/canary/prefs.ts";
 import type { PackContribution } from "../src/canary/projections.ts";
@@ -35,7 +35,7 @@ async function makeJwtSigner(kid: string, issuer: string, aud: string) {
   return { jwksFetch, sign };
 }
 
-function scopedPack(id: string, items: PackContribution["attention"]): CanaryPack {
+function scopedPack(id: string, items: PackContribution["attention"]): Pack {
   return {
     id,
     name: "Scoped",
@@ -56,7 +56,7 @@ function scopedPack(id: string, items: PackContribution["attention"]): CanaryPac
 }
 
 test("localTokenAuth keeps cookie flow and supports exact PUBLIC_ORIGIN with Secure login cookie", async () => {
-  const plain = createCanary((routes, q) => routes.find((r) => r === q), "tok");
+  const plain = createWorkspaceApp((routes, q) => routes.find((r) => r === q), "tok");
   assert.equal((await plain.request("http://localhost/")).status, 404);
   assert.equal((await plain.request("https://evil.example/", { headers: { cookie: "dovre_canary=tok" } })).status, 404);
   const login = await plain.request("http://localhost/login?tk=tok");
@@ -66,7 +66,7 @@ test("localTokenAuth keeps cookie flow and supports exact PUBLIC_ORIGIN with Sec
   assert.equal((await plain.request("http://localhost/", { headers: { cookie: "dovre_canary=tok" } })).status, 200);
 
   const auth = localTokenAuth("tok", { publicOrigin: "https://dovre.example.com" });
-  const proxied = createCanary((routes, q) => routes.find((r) => r === q), auth, catalog(), undefined, {
+  const proxied = createWorkspaceApp((routes, q) => routes.find((r) => r === q), auth, catalog(), undefined, {
     handle: async () => ({ ok: true, message: "ok" }),
   });
   assert.equal((await proxied.request("https://other.example/login?tk=tok")).status, 404);
@@ -85,10 +85,10 @@ test("localTokenAuth keeps cookie flow and supports exact PUBLIC_ORIGIN with Sec
 });
 
 test("hostedAccessAuth fails closed and enforces person-only Access JWT rules", async () => {
-  const closed = createCanary((routes, q) => routes.find((r) => r === q), hostedAccessAuth(undefined));
+  const closed = createWorkspaceApp((routes, q) => routes.find((r) => r === q), hostedAccessAuth(undefined));
   assert.equal((await closed.request("https://dovre.example.com/")).status, 404);
 
-  const envClosed = createCanary((routes, q) => routes.find((r) => r === q), hostedAccessAuthFromEnv({}));
+  const envClosed = createWorkspaceApp((routes, q) => routes.find((r) => r === q), hostedAccessAuthFromEnv({}));
   assert.equal((await envClosed.request("https://dovre.example.com/")).status, 404);
 
   const issuer = "https://team.cloudflareaccess.com";
@@ -98,7 +98,7 @@ test("hostedAccessAuth fails closed and enforces person-only Access JWT rules", 
     { CF_ACCESS_TEAM: "team", CF_ACCESS_AUD: aud, ALLOWED_EMAILS: "alice@example.com,bob@example.com" },
     { fetchFn: jwksFetch },
   );
-  const app = createCanary((routes, q) => routes.find((r) => r === q), auth);
+  const app = createWorkspaceApp((routes, q) => routes.find((r) => r === q), auth);
 
   const aliceJwt = await sign({ email: "Alice@Example.com" });
   const malloryJwt = await sign({ email: "mallory@example.com" });
@@ -127,11 +127,11 @@ test("hostedAccessAuth fails closed and enforces person-only Access JWT rules", 
   );
 });
 
-test("createCanary isolates prefs, host projections, and action actor per viewer", async () => {
+test("createWorkspaceApp isolates prefs, host projections, and action actor per viewer", async () => {
   const db = openDb({ path: ":memory:" });
   const prefs = createShellPrefs(createMemoryKv());
   const nowMs = Date.UTC(2026, 11, 27, 10, 0, 0);
-  const host = await createCanaryHost({
+  const host = await createWorkspaceHost({
     repos: ["owner/app", "owner/api"],
     owners: "owner",
     checkouts: [
@@ -153,7 +153,7 @@ test("createCanary isolates prefs, host projections, and action actor per viewer
     const email = req.headers.get("x-user");
     return email ? { email } : undefined;
   });
-  const hostedApp = createCanary(
+  const hostedApp = createWorkspaceApp(
     (_, q) => q,
     hostedAuth,
     host.current(),
@@ -200,7 +200,7 @@ test("createCanary isolates prefs, host projections, and action actor per viewer
   assert.equal(hostedAct.status, 303);
 
   // Local mode keeps actor === null while passing viewer === "local"
-  const localApp = createCanary(
+  const localApp = createWorkspaceApp(
     (_, q) => q,
     "tok",
     host.current(),
@@ -232,7 +232,7 @@ test("createCanary isolates prefs, host projections, and action actor per viewer
   assert.equal(logged[1]!.actor, "alice@example.com");
 });
 
-test("projectNotifications and createCanaryNotifier map, dedupe, and scope alerts", () => {
+test("projectNotifications and createNotifier map, dedupe, and scope alerts", () => {
   const t = 1_700_000_000_000;
   const contributions: PackContribution[] = [
     {
@@ -264,7 +264,7 @@ test("projectNotifications and createCanaryNotifier map, dedupe, and scope alert
   assert.equal(projectNotifications(contributions, { viewer: "alice@example.com", seen: new Set(["dup-1"]) }).length, 1);
   assert.equal(projectNotifications(contributions, { viewer: "alice@example.com", limit: 1 }).length, 1);
 
-  const notifier = createCanaryNotifier({ viewer: "alice@example.com" });
+  const notifier = createNotifier({ viewer: "alice@example.com" });
   assert.deepEqual(notifier.observe(contributions), []);
   assert.deepEqual(notifier.observe(contributions), []);
 

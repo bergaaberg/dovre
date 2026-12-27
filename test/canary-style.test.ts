@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCanary } from "../src/canary/app.ts";
+import { createWorkspaceApp } from "../src/canary/app.ts";
 import { catalog } from "../src/canary/model.ts";
 import { renderBlocks } from "../src/canary/render-blocks.ts";
-import { canaryPage, normalizeSkin } from "../src/canary/view.ts";
+import { renderWorkspacePage, normalizeSkin } from "../src/canary/view.ts";
 import { CANARY_STYLE, STYLE } from "../src/ui/style.ts";
 
 function luminance(hex: string): number {
@@ -142,15 +142,15 @@ test("skin selector allows only editorial/workbench and falls back safely on hos
 
   const views = catalog();
   const now = views.get("now")!;
-  const defaultHtml = String(canaryPage(views, now, false));
+  const defaultHtml = String(renderWorkspacePage(views, now, false));
   assert.match(defaultHtml, /data-skin="editorial"/);
   assert.doesNotMatch(defaultHtml, /skin=editorial/);
 
-  const workbenchHtml = String(canaryPage(views, now, false, false, undefined, undefined, undefined, "workbench"));
+  const workbenchHtml = String(renderWorkspacePage(views, now, false, false, undefined, undefined, undefined, "workbench"));
   assert.match(workbenchHtml, /data-skin="workbench"/);
   assert.match(workbenchHtml, /skin=workbench/);
 
-  const app = createCanary((routes, input) => (routes.includes(input) ? input : undefined), "tok", views);
+  const app = createWorkspaceApp((routes, input) => (routes.includes(input) ? input : undefined), "tok", views);
   const res = await app.request("http://localhost/?q=now&skin=%22%3E%3Cscript%3E", {
     headers: { Cookie: "dovre_canary=tok" },
   });

@@ -5,7 +5,7 @@ import {
   githubFixtures,
   reviewPromptFor,
   rollupChecks,
-  toCanaryPacks,
+  githubPacks,
 } from "../src/canary/github.ts";
 import { viewFor, workspace } from "../src/canary/pack.ts";
 
@@ -95,7 +95,7 @@ test("createGitHubProvider reads multiple repos, rejects unauthorized owners, an
   assert.equal(byRepo.get("owner/empty")?.state, "empty");
 
   // Composable packs validate cleanly through workspace() (#639 + #642).
-  const packs = toCanaryPacks(snap);
+  const packs = githubPacks(snap);
   const views = workspace("GitHub test", packs, () => [
     { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
     { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
@@ -156,7 +156,7 @@ test("verifyIssue, verifyPull, and reviewPromptFor enforce exact revision and re
 test("githubFixtures covers all states and projects cleanly into workspace()", () => {
   const fixtures = githubFixtures();
   for (const [name, snap] of Object.entries(fixtures)) {
-    const packs = toCanaryPacks(snap);
+    const packs = githubPacks(snap);
     const views = workspace(name, packs, () => [
       { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
       { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
