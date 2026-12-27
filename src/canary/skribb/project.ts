@@ -9,6 +9,7 @@ import type { AttentionItem, PackContribution } from "../projections.ts";
 import { type Account, accountsOf } from "./accounts.ts";
 import { customerLoader, lookupView, type ReadCustomer } from "./customer.ts";
 import { boxOf, mailboxLoader, type ReadMailbox, recordView } from "./mailbox.ts";
+import { incidentBase, type ReadStatus, statusLoader } from "./incidents.ts";
 import { clock, kroner, plural, timeOf } from "./format.ts";
 import { dataOf } from "./reports/area.ts";
 import type { Helse } from "./reports/helse.ts";
@@ -36,13 +37,15 @@ export type SkribbProjectionInput = {
   readCustomer?: ReadCustomer;
   /** Reads one box of Skribb's mailbox when it, or something in it, is opened. */
   readMailbox?: ReadMailbox;
+  /** Reads the public status page when it, or an incident on it, is opened. */
+  readStatus?: ReadStatus;
 };
 
 const IDENTITY = {
   id: "skribb",
   name: "Skribb",
   icon: "chart",
-  about: "Skribb's health, accounts, revenue, growth, domains and mailbox, read through the SKRIBB service binding.",
+  about: "Skribb's health, status page, accounts, revenue, growth, domains and mailbox, read through the SKRIBB service binding.",
 } as const;
 
 /** What stands wrong with the platform. Failing jobs, not ones whose window is too short to say. */
@@ -172,7 +175,11 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
       return [];
     }
   };
-  const loaders = [...(input.readMailbox ? [mailboxLoader(ctx, input.readMailbox)] : []), ...(input.readCustomer ? [customerLoader(ctx, input.readCustomer)] : [])];
+  const loaders = [
+    ...(input.readMailbox ? [mailboxLoader(ctx, input.readMailbox)] : []),
+    ...(input.readStatus ? [statusLoader(ctx, input.readStatus)] : []),
+    ...(input.readCustomer ? [customerLoader(ctx, input.readCustomer)] : []),
+  ];
 
   return {
     ...base,
@@ -191,7 +198,7 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     },
     resolveView(command: string, view: View): View | undefined {
       const to = parse(command);
-      if (!to) return lookupView(command, view) ?? recordView(command, view);
+      if (!to) return lookupView(command, view) ?? recordView(command, view) ?? incidentBase(command, view);
       const title = `Skribb · ${SKRIBB_TABS.find((t) => t.id === to.tab)!.label}`;
       return { ...view, command, title, summary, sections: to.tab === "accounts" ? listed(view, to.pick) : [], blocks: page(to.tab, to.pick) };
     },

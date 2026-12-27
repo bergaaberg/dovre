@@ -147,8 +147,8 @@ export function renderWorkspacePage(
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
   const actions = () => {
-    if (!v.rex && v.actions?.length) {
-      return renderActions(v.actions, {
+    if (!v.rex && (v.actions?.length || actFeedback)) {
+      return renderActions(v.actions ?? [], {
         command: v.command,
         terminal,
         feedback: actFeedback,

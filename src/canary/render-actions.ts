@@ -27,7 +27,7 @@ function renderField(field: ActionField): Child {
   if (field.kind === "textarea") {
     return html`<label class="cx-action-field cx-action-long">${field.label} <textarea name="${inputName}" rows="6"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}">${field.defaultValue ?? ""}</textarea></label>`;
   }
-  return html`<label class="cx-action-field">${field.label} <input type="text" name="${inputName}" value="${field.defaultValue ?? ""}"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="500"></label>`;
+  return html`<label class="cx-action-field">${field.label} <input type="text" name="${inputName}" value="${field.defaultValue ?? ""}"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}"></label>`;
 }
 
 export function renderActions(
@@ -42,7 +42,7 @@ export function renderActions(
     menu?: boolean;
   },
 ): Child {
-  if (actions.length === 0) return "";
+  if (actions.length === 0 && (opts.terminal || !opts.feedback)) return "";
   if (opts.terminal) {
     return html`<section><h2>Actions (Workspace only)</h2>${actions.map((a) =>
       html`<div class="cx-line"><span>${a.label}<small>Requires confirmation in Workspace</small></span></div>`,
@@ -71,6 +71,6 @@ export function renderActions(
     ${opts.feedback
       ? html`<p role="${opts.feedback.ok ? "status" : "alert"}" class="${opts.feedback.ok ? "cx-tone-ok" : "cx-tone-bad"}">${opts.feedback.message}</p>`
       : ""}
-    ${opts.menu ? html`<details class="cx-act-menu"><summary>Actions</summary>${list}</details>` : list}
+    ${opts.menu && actions.length > 0 ? html`<details class="cx-act-menu"><summary>Actions</summary>${list}</details>` : list}
   </div>`;
 }

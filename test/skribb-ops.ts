@@ -3,6 +3,7 @@ import type { SkribbReports } from "../src/canary/skribb.ts";
 import type { MovementTotals } from "../src/canary/skribb/reports/inntekt.ts";
 import type { Card, Kunde } from "../src/canary/skribb/reports/kunde.ts";
 import type { Application, Mailbox, Message } from "../src/canary/skribb/reports/postboks.ts";
+import type { StatusPage } from "../src/canary/skribb/reports/status.ts";
 import type { Writer } from "../src/canary/skribb/reports/skribenter.ts";
 import type { FirstAudienceCount, FirstWeekCount, FunnelCounts, SignupGroup } from "../src/canary/skribb/reports/vekst.ts";
 
@@ -269,5 +270,22 @@ export function postboks(vis: string): Mailbox {
       ? { data: { pending: [application("q1", "butikk")], decided: [application("q2", "nyheter", { status: "declined", decidedAt: at(5), decidedBy: "operator@example.com", decisionNote: "For vidt." })] } }
       : null,
     categories: [{ key: "spam", label: "Spam or fraud" }], feeOre: 49_900, grantWindowDays: 30, maxReplyChars: 10_000, maxNoteChars: 600,
+  };
+}
+
+/** `Ops.status`: one incident running, one resolved, and a supplier that's down. */
+export function statusPage(): StatusPage {
+  return {
+    at: at(0),
+    incidents: { data: [
+      { id: "2026-12-27-run", title: "Innlogging henger", severity: "nede", components: ["hub", "norid"], startedAt: at(0.1), resolvedAt: null,
+        updates: [{ at: at(0.09), body: "Vi ser på det." }, { at: at(0.02), body: "Fortsatt nede.\n\nNy melding klokka 12." }] },
+      { id: "2026-12-01-old", title: "Treg e-post", severity: "redusert", components: [], startedAt: sql(26), resolvedAt: sql(25.9), updates: [] },
+    ] },
+    dependencies: [{ id: "stripe", name: "Stripe", status: "ok", url: "https://status.stripe.com" }, { id: "norid", name: "Norid", status: "nede", url: "javascript:alert(1)" }],
+    severities: [{ id: "nede", label: "Nede" }, { id: "redusert", label: "Redusert" }],
+    core: [{ id: "hub", label: "skribb.no" }, { id: "epost", label: "E-post" }],
+    dependencyComponents: [{ id: "norid", label: "Norid" }],
+    titleMax: 120, bodyMax: 1000,
   };
 }

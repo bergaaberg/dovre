@@ -46,6 +46,9 @@ export const MOBILE_CSS = String.raw`
   .cx-columns { grid-template-columns: 1fr; }
   .cx-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .cx-props { grid-template-columns: minmax(96px,max-content) minmax(0,1fr); }
+  /* A label and its input share the row, however narrow. */
+  .cx-rex .cx-action-form, .cx-rex .cx-action-field { max-width: 100%; }
+  .cx-rex .cx-action-field input[type="text"] { flex: 1; min-width: 0; }
   .cx-inspect { display: block; }
   .cx-inspect > :first-child { display: none; }
   .cx .cx-step { flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 14px; }

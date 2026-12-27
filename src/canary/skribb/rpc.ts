@@ -1,7 +1,7 @@
 /**
  * Skribb's Workers RPC `Ops` entrypoint as the HTTP `ServiceBinding` the client speaks:
  * `GET /ops/snapshot[?skip=a,b]` reads the reports, `GET /ops/customer?q=` one customer,
- * `GET /ops/mailbox?box=` one box, and the
+ * `GET /ops/mailbox?box=` one box, `GET /ops/status` what the status page says by hand, and the
  * POSTs in `rpc-writes.ts` write as the operator Access verified (never one from a form).
  */
 import { currentActor } from "../../actor.ts";
@@ -11,7 +11,7 @@ import { BOXES } from "./reports/postboks.ts";
 import { REPORTS, REPORT_NAMES, type ReportName } from "./reports.ts";
 
 type Method = (...args: unknown[]) => Promise<unknown>;
-export type SkribbRpc = Partial<Record<ReportName | "kunde" | "postboks" | WriteMethod, Method>>;
+export type SkribbRpc = Partial<Record<ReportName | "kunde" | "postboks" | "status" | WriteMethod, Method>>;
 
 const READ_MS = 7_000;
 /** Somebody is waiting for the page these are read for. */
@@ -82,7 +82,7 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
     return json({ ok: false, error: whyNot(done) ?? (done?.outcome === "refused" ? what.refused : REFUSED[done?.outcome ?? ""] ?? "Skribb didn't confirm, so it may or may not have changed.") });
   };
 
-  const onDemand = async (method: "kunde" | "postboks", ask: Record<string, string>, missing: string): Promise<Response> => {
+  const onDemand = async (method: "kunde" | "postboks" | "status", ask: Record<string, string>, missing: string): Promise<Response> => {
     try {
       return json(await within(opts.readMs ?? PAGE_MS, async () => ops[method]!(ask)));
     } catch (err) {
@@ -103,6 +103,7 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
       if (method === "GET" && url.pathname === "/ops/customer") return onDemand("kunde", { q: (url.searchParams.get("q") ?? "").trim().slice(0, 320) }, "Skribb can't look up customers yet.");
       const box = method === "GET" && url.pathname === "/ops/mailbox" && BOXES.find((b) => b.id === url.searchParams.get("box"));
       if (box) return onDemand("postboks", { vis: box.vis }, "Skribb can't show its mailbox yet.");
+      if (method === "GET" && url.pathname === "/ops/status") return onDemand("status", {}, "Skribb can't show its status page yet.");
       if (method === "POST") return write(url.pathname, init);
       return json({ ok: false, error: "Not found." }, 404);
     },

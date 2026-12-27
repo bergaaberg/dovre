@@ -22,6 +22,8 @@ export type ActionResult = {
   ok: boolean;
   message: string;
   redirect?: string;
+  /** The command to show afterwards, when the one it was done from is gone or done with. */
+  next?: string;
 };
 
 export type ActionHandler = (
@@ -52,7 +54,7 @@ function validateField(
   }
   const long = field.kind === "textarea";
   const value = (raw ?? field.defaultValue ?? "").replace(/\r\n?/g, "\n").trim();
-  const max = (long && field.maxLength) || 500;
+  const max = field.maxLength ?? 500;
   if (value.length > max) return { ok: false, message: `${field.label} is too long: ${value.length} characters, and ${max} is the most.` };
   // Lines and tabs belong in a letter.
   if (CONTROL_BIDI_RE.test(long ? value.replace(/[\n\t]/g, "") : value)) {
@@ -125,7 +127,7 @@ export async function dispatchAction(
       view,
     );
     await audit(result.ok, result.message);
-    return { ...result, command };
+    return { ...result, command: (result.ok && result.next) || command };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Action failed.";
     await audit(false, msg);

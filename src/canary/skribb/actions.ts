@@ -1,11 +1,17 @@
 /**
  * 1C write-action handler for Skribb's high-stakes ops writes (#691). What a write acts on is the
  * descriptor's `target`, built from the record as just read and never from a form field.
- * Only what the operator writes, a reply or a reason, comes from the form.
+ * Only what the operator writes or ticks, such as a reply, a reason or a headline, comes from the form.
  */
 import type { CanaryActionHandler } from "../actions.ts";
 import type { SkribbClient } from "./client.ts";
 import { SKRIBB_WRITE_KINDS } from "./types.ts";
+
+/** Where a write leaves nothing to go back to: what it published, or deleted, is seen on the Status tab. */
+const NEXT: Readonly<Record<string, string>> = {
+  [SKRIBB_WRITE_KINDS.publishIncident]: "packs skribb tab status",
+  [SKRIBB_WRITE_KINDS.deleteIncident]: "packs skribb tab status",
+};
 
 export function createSkribbActionHandler(client: SkribbClient, onMutate?: () => Promise<void>): CanaryActionHandler {
   const send = (op: string, target: Readonly<Record<string, string>>, fields: Readonly<Record<string, string>>) => {
@@ -21,6 +27,14 @@ export function createSkribbActionHandler(client: SkribbClient, onMutate?: () =>
     if (op === kinds.moveReport && id && status) return client.moveReport(id, status);
     if (op === kinds.grantAddress && id) return client.grantAddress(id);
     if (op === kinds.declineAddress && id && fields.reason) return client.declineAddress(id, fields.reason);
+    if (op === kinds.publishIncident && fields.title && fields.severity) {
+      const services = Object.keys(target).filter((name) => fields[name] === "true").map((name) => target[name]!);
+      return client.publishIncident({ title: fields.title, severity: fields.severity, services, text: fields.text ?? "" });
+    }
+    if (op === kinds.updateIncident && id && fields.text) return client.updateIncident(id, fields.text);
+    if (op === kinds.resolveIncident && id) return client.resolveIncident(id, fields.text ?? "");
+    if (op === kinds.reopenIncident && id) return client.reopenIncident(id);
+    if (op === kinds.deleteIncident && id) return client.deleteIncident(id);
     return undefined;
   };
   return async (input, descriptor) => {
@@ -29,6 +43,6 @@ export function createSkribbActionHandler(client: SkribbClient, onMutate?: () =>
     const res = await sent;
     if (res.state !== "ok") return { ok: false, message: res.state === "offline" ? res.reason : res.error };
     await onMutate?.();
-    return { ok: true, message: res.data.message ?? "Done." };
+    return { ok: true, message: res.data.message ?? "Done.", ...(NEXT[input.op] ? { next: NEXT[input.op] } : {}) };
   };
 }
