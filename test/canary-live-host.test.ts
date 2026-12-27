@@ -96,7 +96,9 @@ test("CanaryHost projects Tasks, excludes private tasks from home views, and ren
   assert.ok(host.current().has("packs pulse"));
 
   const page = await (await app.request("/?q=packs+pulse", { headers: cookie })).text();
-  assert.match(page, /class="cx-checkout-form"/);
+  assert.match(page, /class="cx-repo-menu"/);
+  assert.match(page, /<button type="submit" name="repo" value="owner\/alpha" aria-current="true">alpha<\/button>/);
+  assert.doesNotMatch(page, /<select name="repo"/);
   assert.match(page, /class="cx-chart"/);
   assert.doesNotMatch(page, /\sstyle="/i);
 

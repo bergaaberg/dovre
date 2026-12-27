@@ -61,12 +61,27 @@ export function canaryPage(
     <a data-mode href="${href(v.command, !terminal, inspect?.source.command)}">${terminal ? html`${icon("box")} Workspace` : html`${icon("agents")} Terminal`}</a>
   </nav>`;
   const jumpKeys = [...jumps].map(([cmd, key]) => html`<span><kbd>${key}</kbd> ${views.get(cmd)?.title}</span>`);
+  const activeCheckoutLabel = checkout?.options.find((o) => o.repo === checkout.active)?.label ?? checkout?.active ?? "";
+  const repoMenu = (extraClass = "") => checkout && checkout.options.length > 1
+    ? html`<details class="cx-repo-menu${extraClass ? ` ${extraClass}` : ""}">
+        <summary aria-label="Active repository">${icon("branch")}<span>${activeCheckoutLabel}</span><small>Switch ▾</small></summary>
+        <form method="post" action="/checkout" class="cx-repo-list">
+          <input type="hidden" name="q" value="${v.command}">
+          <input type="hidden" name="mode" value="${terminal ? "terminal" : "workspace"}">
+          ${skin !== "editorial" ? html`<input type="hidden" name="skin" value="${skin}">` : ""}
+          ${checkout.options.map((opt) =>
+            html`<button type="submit" name="repo" value="${opt.repo}"${opt.repo === checkout.active ? html` aria-current="true"` : ""}>${opt.label}</button>`,
+          )}
+        </form>
+      </details>`
+    : "";
   const dialogs = html`
     <dialog id="cx-jump" aria-label="Go to a page or command"><div>
       <h2 class="cx-switch-title">Jump to</h2>
       <div class="cx-tools">${icon("search")}<input type="search" aria-label="Find a page or command" role="combobox"
         aria-controls="cx-results" aria-expanded="true" placeholder="Find a page or command…" autocomplete="off" autofocus>
         <button type="button" aria-label="Close search"><span>Esc</span><span>✕</span></button></div>
+      ${repoMenu("cx-jump-repos")}
       <div class="cx-pack-links" hidden>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}<span>${p.title}<small>${p.summary}</small></span>`, false, false))}
       </div>
@@ -194,22 +209,10 @@ export function canaryPage(
   if (altSkin !== "editorial") skinParams.set("skin", altSkin);
   if (inspect?.source.command) skinParams.set("from", inspect.source.command);
   const skinHref = safeUrl("/?" + skinParams);
-  const switcher = checkout && checkout.options.length > 1
-    ? html`<form method="post" action="/checkout" class="cx-checkout-form">
-        <input type="hidden" name="q" value="${v.command}">
-        <input type="hidden" name="mode" value="${terminal ? "terminal" : "workspace"}">
-        ${skin !== "editorial" ? html`<input type="hidden" name="skin" value="${skin}">` : ""}
-        <select name="repo" aria-label="Active repository">
-          ${checkout.options.map((opt) => html`<option value="${opt.repo}"${opt.repo === checkout.active ? html` selected` : ""}>${opt.label}</option>`)}
-        </select>
-        <button type="submit">Switch</button>
-      </form>`
-    : "";
   const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}" data-live="${String(live)}">
     <div id="cx-live-status" class="cx-live-banner" role="status" aria-live="polite"></div>
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
-    ${switcher}
     <a class="cx-skin-toggle" href="${skinHref}" aria-label="Switch theme">${altSkin === "workbench" ? "Workbench" : "Editorial"}</a>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
@@ -245,6 +248,7 @@ export function canaryPage(
         ${link("now", html`${icon("health")} Now`, v.command === "now")}
         ${link("today", html`${icon("home")} Today`, v.command === "today")}
         ${link("packs", html`${icon("layers")} Packs`, v.layout === "directory")}
+        ${repoMenu()}
         <small>Workspace</small>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
       </nav></aside>

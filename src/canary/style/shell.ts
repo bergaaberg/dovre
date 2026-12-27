@@ -46,7 +46,7 @@ export const SHELL_CSS = String.raw`
 .cx-board .cx-rows a { background: var(--cx-raised); border-radius: var(--cx-radius-sm); margin: 10px 0; padding: 14px; }
 .cx-board .cx-rows a:hover { background: var(--cx-accent-wash); }
 .cx-list { max-width: 92ch; }
-.cx-rex { margin: 18px 0; padding: 16px; background: var(--cx-surface); border-radius: var(--cx-radius); }
+.cx-rex { margin: 18px 0; padding: 14px 16px; background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); }
 .cx-rex form { flex-wrap: wrap; align-items: baseline; gap: 12px; }
 .cx .cx-rex label { border: 0; padding: 0; color: var(--cx-muted); font: 14px var(--cx-sans); }
 .cx-rex select, .cx-rex summary, .cx .cx-rex button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); color: inherit; background: var(--cx-raised); font: 500 16px/1.4 var(--cx-sans); cursor: pointer; }
@@ -55,7 +55,7 @@ export const SHELL_CSS = String.raw`
 .cx-rex details { max-width: 52ch; min-width: 0; }
 .cx-rex details[open] summary { background: transparent; color: var(--cx-accent); border-color: var(--cx-edge); }
 .cx .cx-rex p { display: block; font: 15px/1.5 var(--cx-sans); color: inherit; margin: 0 0 12px; }
-.cx-rex .confirm-body { margin-top: 12px; }
+.cx-rex .confirm-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--cx-edge); }
 .cx-term .cx-rex { background: var(--cx-accent-wash); }
 .cx-timeline { max-width: 92ch; }
 .cx-timeline section h2 { font: 500 14px var(--cx-mono); color: var(--cx-muted); border: 0; padding: 0 0 8px; }
@@ -107,9 +107,19 @@ export const SHELL_CSS = String.raw`
 .cx-live-banner { padding: 8px 24px; background: var(--cx-accent-wash); border-bottom: 1px solid var(--cx-edge); color: var(--cx-ink); font: 500 13px/1.4 var(--cx-sans); }
 .cx-live-banner a { display: inline; padding: 0; min-height: 0; color: var(--cx-accent); text-decoration: underline; }
 .cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: 7px; white-space: nowrap; }
-.cx-checkout-form { display: flex; align-items: center; gap: 6px; }
-.cx-checkout-form select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--cx-edge); border-radius: 7px; background: var(--cx-bg); color: inherit; font: 500 13px var(--cx-mono); max-width: 180px; }
+.cx-repo-menu { margin: 14px 0 4px; position: relative; }
+.cx-repo-menu summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 40px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-bg); color: var(--cx-ink); font: 500 13px var(--cx-mono); cursor: pointer; list-style: none; }
+.cx-repo-menu summary::-webkit-details-marker { display: none; }
+.cx-repo-menu summary:hover, .cx-repo-menu[open] summary { border-color: var(--cx-accent); background: var(--cx-accent-wash); }
+.cx-repo-menu summary svg { width: 16px; height: 16px; flex: none; }
+.cx-repo-menu summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-repo-menu summary small { margin-left: auto; font: 400 12px var(--cx-sans); color: var(--cx-muted); white-space: nowrap; }
+.cx .cx-repo-list { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 6px; padding: 6px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); box-shadow: var(--cx-shadow); }
+.cx-repo-list button { width: 100%; text-align: left; padding: 8px 10px; min-height: 36px; border: 0; border-radius: var(--cx-radius-sm); background: transparent; color: var(--cx-ink); font: 500 13px var(--cx-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-repo-list button:hover { background: var(--cx-accent-wash); color: var(--cx-accent); }
+.cx-repo-list button[aria-current="true"] { background: var(--cx-accent-wash); color: var(--cx-accent); font-weight: 600; }
+.cx-jump-repos { margin: 12px 0 6px; }
 @media(max-width: 1080px) { .cx header small, #cx-find kbd { display: none; } }
 @media(max-width: 900px) { #cx-find span { display: none; } }
-@media(max-width: 780px) { .cx .cx-skin-toggle, .cx .cx-checkout-form { display: none; } }
+@media(max-width: 780px) { .cx .cx-skin-toggle { display: none; } }
 `;
