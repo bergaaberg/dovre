@@ -10,8 +10,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Logged } from "../src/actions/deploys.ts";
+import { rexBridge } from "../src/bridge/rex.ts";
 import type { CanaryActionConfig } from "../src/canary/actions.ts";
-import type { AgentSessionRecord } from "../src/canary/agents.ts";
+import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
 import { createCanaryHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { CanaryPack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
@@ -205,7 +206,13 @@ export async function localLive(serve: boolean) {
 
   const deployOverlay = new Map<number, "approved" | "rejected">();
   const deployLog: Logged[] = [];
+  const liveSessions: AgentSessionRecord[] = sampleSessions(primaryRepo, nowMs);
+  let sessionSeq = liveSessions.length + 1;
   let logSeq = 1;
+  const rexSession = process.env.DOVRE_REX_SESSION?.trim();
+  const bridge = rexSession
+    ? rexBridge({ codeDir: dirname(checkouts[0].cwd), owners: owner, session: rexSession, client: process.env.DOVRE_REX_CLIENT?.trim() })
+    : undefined;
   const token = process.env.GITHUB_TOKEN?.trim();
   const github = token
     ? createGhe({ host: "github.com", token, fetchFn: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(8000) }) })
@@ -222,7 +229,7 @@ export async function localLive(serve: boolean) {
     loadDeploys: async () => sampleDeploys(primaryRepo, Date.now()).filter((d) => !deployOverlay.has(d.id)),
     loadDeployLog: async () => deployLog,
     approveDeploys: true,
-    loadSessions: async () => sampleSessions(primaryRepo, Date.now()),
+    loadSessions: async () => [...liveSessions],
     rexAgents: ["codex", "claude", "agy"],
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
@@ -238,13 +245,72 @@ export async function localLive(serve: boolean) {
           store,
           viewer: "",
           owners: owner,
-          launchRex: async (req) => ({
-            ok: true,
-            message: `Dry-run Rex handoff queued for ${req.repo} (${req.harness}).`,
-          }),
+          launchRex: async (req) => {
+            const harness = req.harness as AgentHarness;
+            const checkout = checkouts.find((c) => c.repo === req.repo) ?? checkouts[0];
+            if (bridge) {
+              await bridge.interactive(req.repo, checkout.cwd, { kind: "issue", number: req.task.id, agent: harness });
+            }
+            liveSessions.unshift({
+              sessionId: `task-${req.task.id}`,
+              title: req.task.title,
+              intent: "issue",
+              targetRef: `#${req.task.id}`,
+              targetCommand: input.command,
+              harness,
+              repo: req.repo,
+              state: "working",
+              pane: bridge ? `%task-${req.task.id}` : undefined,
+              updatedAt: Date.now(),
+            });
+            await host.refresh("agents");
+            return {
+              ok: true,
+              message: bridge
+                ? `Launched ${harness} in Rex for ${req.repo}.`
+                : `Dry-run (set DOVRE_REX_SESSION for real Rex): queued ${harness} for ${req.repo}.`,
+            };
+          },
         });
         if (res.ok) await host.refresh("tasks");
         return res;
+      }
+      if (input.op === "agents.start") {
+        const harness = (input.fields.harness || "codex") as AgentHarness;
+        const active = host.activeCheckout() ?? checkouts[0];
+        if (bridge) {
+          await bridge.interactive(active.repo, active.cwd, { kind: "session", agent: harness });
+        }
+        const id = `sess-${sessionSeq++}`;
+        liveSessions.unshift({
+          sessionId: id,
+          title: `Interactive ${harness} session`,
+          intent: "session",
+          harness,
+          repo: active.repo,
+          state: "working",
+          pane: bridge ? `%${id}` : undefined,
+          updatedAt: Date.now(),
+        });
+        await host.refresh("agents");
+        return {
+          ok: true,
+          message: bridge
+            ? `Started ${harness} session in Rex (${active.repo}).`
+            : `Dry-run (set DOVRE_REX_SESSION for real Rex): started ${harness} session.`,
+        };
+      }
+      if (input.op === "agents.resume") {
+        const active = host.activeCheckout() ?? checkouts[0];
+        if (bridge) {
+          await bridge.interactive(active.repo, active.cwd, { kind: "resume", pane: input.version });
+        }
+        return {
+          ok: true,
+          message: bridge
+            ? `Focused Rex pane ${input.version}.`
+            : `Dry-run (set DOVRE_REX_SESSION for real Rex): focus pane ${input.version}.`,
+        };
       }
       if (input.op.startsWith("deploys.")) {
         const idMatch = /^packs deploys show (\d+)$/.exec(input.command);

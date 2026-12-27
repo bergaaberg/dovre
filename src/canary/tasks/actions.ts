@@ -135,6 +135,10 @@ export async function executeTaskAction(
     if (task.private) {
       return { ok: false, message: "Private tasks cannot start a shared agent." };
     }
+    const existingRun = await deps.store.getRun(task.id);
+    if (existingRun && (existingRun.status === "starting" || existingRun.status === "running")) {
+      return { ok: false, message: "An agent run is already active for this task." };
+    }
     const repo = repoIn(deps.owners, task.repo);
     if (!repo) return { ok: false, message: "Task repository is outside REPO_OWNERS." };
     const harness = (input.fields.harness ?? harnesses[0]).trim();

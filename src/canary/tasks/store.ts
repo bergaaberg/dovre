@@ -67,6 +67,11 @@ export function createTasksStore(db: D1, opts?: { kv?: CanaryKv; now?: () => num
     return visibleToViewer(task, viewer) ? task : undefined;
   }
 
+  async function getRun(taskId: number): Promise<TaskRunRecord | undefined> {
+    const row = await db.prepare("SELECT * FROM tasks_runs WHERE task_id = ?").bind(taskId).first<RunRow>();
+    return row ? mapRunRow(row) : undefined;
+  }
+
   async function create(input: NewTaskInput, viewer: string | null | undefined): Promise<TaskRecord> {
     const title = sanitizeTaskText(input.title, 200);
     if (!title) throw new Error("Task title is required.");
@@ -179,7 +184,7 @@ export function createTasksStore(db: D1, opts?: { kv?: CanaryKv; now?: () => num
     await kv.put(`prefs:${normalizeViewer(viewer) || "local"}`, JSON.stringify(clean));
   }
 
-  return { migrate, list, get, create, setStatus, upsertRun, importTodos, getPrefs, setPrefs };
+  return { migrate, list, get, getRun, create, setStatus, upsertRun, importTodos, getPrefs, setPrefs };
 }
 
 export type TasksStore = ReturnType<typeof createTasksStore>;
