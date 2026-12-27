@@ -1,6 +1,6 @@
 /**
  * Unified 1C write-action dispatcher for the hosted canary Worker (#695, #704, #708).
- * Routes `tasks.*` (without local Rex control), `deploys.*`, `skribb.*`, and `system.refresh`.
+ * Routes `tasks.*` (without local Rex control), `deploys.*`, `skribb.*`, `db.query`, and `system.refresh`.
  */
 import type { D1 } from "../db.ts";
 import type { Deploy, Ghe } from "../sources/ghe.ts";
@@ -13,6 +13,8 @@ export type HostedActionDeps = {
   owners: string;
   tasks?: TasksStore;
   skribb?: SkribbClient;
+  /** The read-only SQL runner (`db.query`). */
+  database?: ActionHandler;
   deploys?: {
     ghe: Ghe;
     db: D1;
@@ -73,6 +75,11 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
     if (input.op === "system.refresh") {
       await deps.onMutate?.();
       return { ok: true, message: "Refreshed all sources." };
+    }
+
+    if (input.op === "db.query") {
+      if (!deps.database) return { ok: false, message: "The database plugin is not enabled." };
+      return deps.database(input, descriptor, view);
     }
 
     if (input.op.startsWith("skribb.")) {

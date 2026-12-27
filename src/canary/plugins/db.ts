@@ -1,5 +1,7 @@
-/** D1 / SQLite Explorer Pack & unified dbPlugin (#729). */
+/** D1 / SQLite Explorer Pack & unified dbPlugin (#729, #734). */
 import type { D1 } from "../../db.ts";
+import { currentViewer } from "../../viewer.ts";
+import type { ActionHandler } from "../actions.ts";
 import { BLOCK_LIMITS, type Block, type TableRow, type Tone } from "../blocks.ts";
 import type { Pack, View } from "../pack.ts";
 import type { Plugin } from "../plugin.ts";
@@ -10,6 +12,15 @@ import {
   type QueryPlanSummary,
   type SqlQueryKind,
 } from "./db-engine.ts";
+import {
+  buildQueryViewBlocks,
+  buildRunViewBlocks,
+  createDbActionHandler,
+  createDbRunStore,
+  dbTabsBlock,
+  sqlQueryAction,
+  type DbRunStore,
+} from "./db-runner.ts";
 import { createTableEngine, type TableEngine } from "./table.ts";
 
 const TABLE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -179,6 +190,7 @@ export type DbPackOptions = {
   db: D1;
   dbEngine: DbEngine;
   tableEngine?: TableEngine;
+  store?: DbRunStore;
   id?: string;
   label?: string;
   shortcut?: string;
@@ -188,7 +200,10 @@ export function dbPack(opts: DbPackOptions): Pack {
   const id = opts.id ?? "db";
   const label = opts.label ?? "Database";
   const baseCmd = `packs ${id}`;
+  const queryCmd = `${baseCmd} query`;
   const tableCmdRe = new RegExp(`^packs ${id} table ([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})$`);
+  const runCmdRe = new RegExp(`^packs ${id} run ([a-zA-Z0-9][a-zA-Z0-9-]{0,63})$`);
+  const store = opts.store ?? createDbRunStore();
 
   async function loadOverview(base: View): Promise<{ view: View }> {
     const master = await opts.db
@@ -222,6 +237,7 @@ export function dbPack(opts: DbPackOptions): Pack {
     }));
 
     const blocks: Block[] = [
+      dbTabsBlock(baseCmd, "schema"),
       {
         kind: "metrics",
         items: [
@@ -248,6 +264,57 @@ export function dbPack(opts: DbPackOptions): Pack {
         ...base,
         summary: `${tables.length} tables · ${views.length} views · ${indexes.length} indexes`,
         blocks,
+        actions: [sqlQueryAction(id)],
+      },
+    };
+  }
+
+  async function loadQuery(base: View): Promise<{ view: View }> {
+    const recent = store.recent(currentViewer());
+    return {
+      view: {
+        ...base,
+        title: "SQL Runner",
+        summary: `Read-only SQL · ${recent.length} recent`,
+        blocks: buildQueryViewBlocks(baseCmd, recent),
+        actions: [sqlQueryAction(id)],
+      },
+    };
+  }
+
+  async function loadRun(runId: string, base: View): Promise<{ view: View }> {
+    const run = store.get(runId, currentViewer());
+    if (!run) {
+      return {
+        view: {
+          ...base,
+          title: runId,
+          summary: "Query run not found",
+          blocks: [
+            dbTabsBlock(baseCmd, "query"),
+            {
+              kind: "properties",
+              title: "Not found",
+              fields: [{ label: "Run", value: `${sanitizeCell(runId, 64)} was not found for this viewer.`, tone: "bad" }],
+            },
+          ],
+          actions: [sqlQueryAction(id)],
+        },
+      };
+    }
+    return {
+      view: {
+        ...base,
+        title: `Run ${run.id}`,
+        summary: `${run.result.rows.length} rows · ${run.result.plan.scans} scans`,
+        blocks: buildRunViewBlocks(baseCmd, run),
+        actions: [
+          sqlQueryAction(id, {
+            defaultSql: run.sql,
+            defaultLimit: String(run.maxRows),
+            includeCsv: run.includeCsv,
+          }),
+        ],
       },
     };
   }
@@ -364,6 +431,7 @@ export function dbPack(opts: DbPackOptions): Pack {
         title: obj.name,
         summary: `${obj.type} · ${countRow?.n ?? 0} rows · ${(colsRes.results ?? []).length} columns`,
         blocks,
+        actions: [sqlQueryAction(id, { defaultSql: `SELECT * FROM ${qName} LIMIT 50`, defaultLimit: "50" })],
       },
     };
   }
@@ -375,6 +443,7 @@ export function dbPack(opts: DbPackOptions): Pack {
     about: "Inspect SQLite / D1 schema, indexes, query plans, and safe read-only samples.",
     entries: [],
     ...(opts.shortcut ? { shortcut: opts.shortcut } : {}),
+    defaultClicks: { [`${id}.query`]: "once" },
     surfaces: { sql: (block) => renderSqlSurface(block, opts.dbEngine) },
     operations: [
       {
@@ -385,8 +454,30 @@ export function dbPack(opts: DbPackOptions): Pack {
         pack: id,
         params: [{ name: "name", kind: "token", help: "Table or view name" }],
       },
+      {
+        id: `${id}.query_view`,
+        command: queryCmd,
+        title: "SQL Runner",
+        summary: "Run guarded read-only SQL queries and inspect plans or CSV",
+        pack: id,
+      },
+      {
+        id: `${id}.run`,
+        command: `${baseCmd} run`,
+        title: "View query run",
+        summary: "Inspect a saved read-only SQL query run",
+        pack: id,
+        params: [{ name: "id", kind: "id", help: "Query run ID" }],
+      },
     ],
     resolveView(command) {
+      if (command === queryCmd) {
+        return { command, title: "SQL Runner", summary: "Read-only SQL", layout: "list", pack: id, sections: [] };
+      }
+      const rm = runCmdRe.exec(command);
+      if (rm) {
+        return { command, title: rm[1], summary: "Saved query run", layout: "detail", pack: id, sections: [] };
+      }
       const m = tableCmdRe.exec(command);
       if (!m) return undefined;
       return {
@@ -400,6 +491,9 @@ export function dbPack(opts: DbPackOptions): Pack {
     },
     async loadView(command, base) {
       if (command === baseCmd) return loadOverview(base);
+      if (command === queryCmd) return loadQuery(base);
+      const rm = runCmdRe.exec(command);
+      if (rm) return loadRun(rm[1], base);
       const m = tableCmdRe.exec(command);
       if (m) return loadTable(m[1], base);
       return undefined;
@@ -410,31 +504,50 @@ export function dbPack(opts: DbPackOptions): Pack {
 export type DbPluginOptions = {
   wasm: WebAssembly.Module;
   db?: D1;
+  store?: DbRunStore;
   id?: string;
   label?: string;
   shortcut?: string;
   tableWasm?: WebAssembly.Module;
 };
 
-export function dbPlugin(opts: DbPluginOptions): Plugin {
+export type DbPluginBundle = {
+  plugin: Plugin;
+  store: DbRunStore;
+  handleAction: ActionHandler;
+  dbEngine: DbEngine;
+  tableEngine?: TableEngine;
+};
+
+export function createDbPluginBundle(opts: DbPluginOptions & { db: D1 }): DbPluginBundle {
+  const id = opts.id ?? "db";
   const dbEngine = createDbEngine(opts.wasm);
   const tableEngine = opts.tableWasm ? createTableEngine(opts.tableWasm) : undefined;
+  const store = opts.store ?? createDbRunStore();
+  const handleAction = createDbActionHandler({ db: opts.db, dbEngine, tableEngine, packId: id, store });
+  const plugin: Plugin = {
+    id,
+    surfaces: { sql: (block) => renderSqlSurface(block, dbEngine) },
+    packs: () => [
+      dbPack({
+        db: opts.db,
+        dbEngine,
+        tableEngine,
+        store,
+        id,
+        label: opts.label,
+        shortcut: opts.shortcut,
+      }),
+    ],
+  };
+  return { plugin, store, handleAction, dbEngine, ...(tableEngine ? { tableEngine } : {}) };
+}
+
+export function dbPlugin(opts: DbPluginOptions): Plugin {
+  if (opts.db) return createDbPluginBundle({ ...opts, db: opts.db }).plugin;
+  const dbEngine = createDbEngine(opts.wasm);
   return {
     id: opts.id ?? "db",
     surfaces: { sql: (block) => renderSqlSurface(block, dbEngine) },
-    ...(opts.db
-      ? {
-          packs: () => [
-            dbPack({
-              db: opts.db!,
-              dbEngine,
-              tableEngine,
-              id: opts.id,
-              label: opts.label,
-              shortcut: opts.shortcut,
-            }),
-          ],
-        }
-      : {}),
   };
 }
