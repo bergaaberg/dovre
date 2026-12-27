@@ -131,7 +131,8 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
     case "tabs": body = renderTabs(block, href, source); break;
     case "surface": body = renderSurface(block); break;
   }
-  return block.title
+  // A row of tabs shows what it is; its title names it for a screen reader.
+  return block.title && block.kind !== "tabs"
     ? html`<section class="cx-section"><h2>${block.title}</h2>${body}</section>`
     : html`<div class="cx-section">${body}</div>`;
 }

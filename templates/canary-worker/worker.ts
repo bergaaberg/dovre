@@ -1,9 +1,8 @@
 /**
  * Hosted Dovre 2.0 canary Worker for {{name}}.
  *
- * To adapt an RPC-only `SKRIBB` service binding (instead of HTTP `/ops/*` endpoints),
- * wrap `env.SKRIBB` into a `ServiceBinding` inside a thin `fetch`/`scheduled` wrapper
- * before delegating to `createHostedCanaryWorker({ wasm })`.
+ * An optional `SKRIBB` service binding works as it is, whether it speaks RPC or HTTP
+ * (see `../dovre/docs/CANARY-HOSTED.md`).
  */
 import wasm from "./resolve.wasm";
 import { createHostedCanaryWorker } from "dovre/canary/worker.ts";

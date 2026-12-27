@@ -18,9 +18,11 @@ import { createMemoryKv, d1Kv, type CanaryKv } from "./persistence.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import {
+  adaptSkribbRpc,
   createSkribbClient,
   skribbCanaryPack,
   skribbContributions,
+  type SkribbRpc,
   type SkribbSnapshot,
 } from "./skribb.ts";
 import { createTasksStore } from "./tasks.ts";
@@ -41,7 +43,8 @@ export type HostedCanaryBindings = {
   GITHUB_TOKEN?: string;
   REPO_OWNERS?: string;
   CANARY_REPOS?: string;
-  SKRIBB?: ServiceBinding;
+  /** Skribb's RPC `Ops` entrypoint, or anything that answers `/ops/*` over HTTP. */
+  SKRIBB?: ServiceBinding | SkribbRpc;
   OPS_JOBS?: string;
   SKRIBB_OPS_SECRET?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -119,7 +122,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
     const tasksStore = env.DB ? createTasksStore(env.DB, { kv, now }) : undefined;
     if (tasksStore) await tasksStore.migrate();
 
-    const skribbClient = createSkribbClient({ binding: env.SKRIBB, env: envStrings, now });
+    const skribbClient = createSkribbClient({ binding: adaptSkribbRpc(env.SKRIBB, { now }), env: envStrings, now });
     let skribbCached: { data: SkribbSnapshot; fetchedAt: number } | undefined;
     let skribbEnvelope: ServiceEnvelope<SkribbSnapshot> = skribbClient.available
       ? { state: "offline", reason: "Loading initial snapshot." }

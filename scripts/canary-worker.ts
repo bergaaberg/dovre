@@ -42,11 +42,8 @@ await build({
               state: "ok",
               fetchedAt: 0,
               data: {
-                generatedAt: "2026-12-27T00:00:00Z", requests24h: 10, errorRatePct: 0, checksFailing: 0, checksTotal: 1,
-                mrrNok: 1000, mrrDeltaPct: 5, startups: [], jobs: [], accounts: [],
-                requestTrend: { labels: ["d1"], values: [10] },
-                revenueMonths: { labels: ["dec"], values: [1000] },
-                signups: { labels: ["dec"], activeWriters: [1], domainOnly: [0], trials: [0] },
+                generatedAt: "2026-12-27T00:00:00Z",
+                reports: Object.fromEntries(["oversikt", "helse", "skribenter", "inntekt", "vekst", "domener"].map((n) => [n, { error: "not in this test" }])),
               },
             },
           });
