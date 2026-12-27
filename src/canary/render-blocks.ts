@@ -26,7 +26,7 @@ function toneClass(tone?: Tone): string {
 }
 
 function renderMetrics(block: MetricsBlock, href: BlockHref, source: string): Child {
-  return html`<div class="cx-metrics">${block.items.map((item) => {
+  return html`<div class="cx-metrics" data-group="${block.title ?? ""}">${block.items.map((item) => {
     const inner = html`<small>${item.label}</small><strong class="${toneClass(item.tone)}">${item.value}</strong>${item.note ? html`<small>${item.note}</small>` : ""}`;
     return item.command
       ? html`<a class="cx-metric" href="${href(item.command, false, source)}">${inner}</a>`
@@ -66,13 +66,16 @@ function renderTable(block: TableBlock, href: BlockHref, source: string): Child 
       const cls = [col.align === "right" ? "cx-num" : "", col.priority === "secondary" ? "cx-col-secondary" : ""].filter(Boolean).join(" ");
       return html`<th scope="col"${cls ? html` class="${cls}"` : ""}>${col.label}</th>`;
     })}</tr></thead>
-    <tbody>${block.rows.map((row) => html`<tr>${block.columns.map((col) => {
+    <tbody>${block.rows.map((row) => html`<tr data-record="${row.id}">${block.columns.map((col) => {
       const val = row.cells[col.key] ?? "";
       const tone = row.tones?.[col.key];
       const nowrap = /^(?:[A-Z]{1,6}-\d{1,9}|\d{4}-\d{2}-\d{2})$/.test(val);
       const cls = [col.align === "right" ? "cx-num" : "", col.priority === "secondary" ? "cx-col-secondary" : "", nowrap ? "cx-nowrap" : ""].filter(Boolean).join(" ");
+      const cue = (source === "now" || source === "needs") && col.key === "status" && block.title === "Needs attention"
+        ? "request"
+        : col.key === "checks" || col.key === "stage" ? "stage" : undefined;
       const cellContent: Child = tone && tone !== "neutral"
-        ? html`<span class="cx-badge ${toneClass(tone)}">${val}</span>`
+        ? html`<span class="cx-badge ${toneClass(tone)}"${cue ? html` data-cue="${cue}"` : ""}>${val}</span>`
         : val;
       const body: Child = col.key === primaryCol.key && row.command
         ? html`<a href="${href(row.command, false, source)}">${cellContent}</a>`

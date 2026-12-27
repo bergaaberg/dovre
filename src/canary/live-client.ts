@@ -77,13 +77,14 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
     if (refreshing) { queued = true; return; }
     refreshing = true;
     const seq = ++refreshSeq;
+    const startedAt = location.href;
     const scrollY = window.scrollY;
     const streams = captureStreamScroll();
     const focusKey = focusTargetKey(document.activeElement);
     const keepSheet = Boolean(sheet?.open);
     try {
       const res = await fetch(location.href, { redirect: "error" });
-      if (seq !== refreshSeq) return;
+      if (seq !== refreshSeq || location.href !== startedAt) return;
       if (res.status === 400) {
         const backHref = document.querySelector("[data-return]")?.getAttribute("href") || "/?q=packs";
         if (liveBanner) {
@@ -101,7 +102,8 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
         return;
       }
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
-      if (seq !== refreshSeq) return;
+      if (seq !== refreshSeq || location.href !== startedAt) return;
+      const before = ridge.snapshot();
       const nextAside = page.querySelector(".cx-frame aside");
       const curAside = document.querySelector(".cx-frame aside");
       if (nextAside && curAside) curAside.replaceWith(nextAside);
@@ -124,6 +126,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       updateModes(page);
       setLiveStatus("");
       restoreStreamScroll(streams);
+      ridge.update(before);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);
     } catch {
@@ -135,13 +138,15 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
   }
   function connect() {
     es?.close();
+    ridge.sync("connecting");
     es = new EventSource("/api/events");
-    es.addEventListener("open", () => { retryMs = 1000; setLiveStatus(""); });
+    es.addEventListener("open", () => { retryMs = 1000; ridge.sync("connected"); setLiveStatus(""); });
     es.addEventListener("update", () => {
       if (prompt) refreshTerminalMeta();
       else refreshWorkspace();
     });
     es.addEventListener("error", () => {
+      ridge.sync("offline");
       es.close();
       setLiveStatus("Disconnected from live updates. Reconnecting…");
       clearTimeout(reconnectTimer);

@@ -63,6 +63,7 @@ if (!prompt) {
       const nextAside = page.querySelector(".cx-frame aside");
       const curAside = document.querySelector(".cx-frame aside");
       if (nextAside && curAside) curAside.replaceWith(nextAside);
+      const before = method === "POST" ? ridge.snapshot() : null;
       curMain.replaceWith(nextMain);
       mountCanarySurfaces(document);
       const nextSkin = page.querySelector(".cx-skin-toggle");
@@ -75,6 +76,7 @@ if (!prompt) {
       if (opts.push) history.pushState({ canaryUrl: finalUrl }, "", finalUrl);
       else if (method === "POST") history.replaceState({ canaryUrl: finalUrl }, "", finalUrl);
       restoreStreamScroll(streams);
+      if (before) ridge.update(before, opts.body, res);
       window.scrollTo({ top: opts.preserveScroll ? scrollY : 0, behavior: "instant" });
     } catch {
       if (!navController.signal.aborted) location.assign(url);
