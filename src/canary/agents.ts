@@ -19,6 +19,11 @@ export type {
 } from "./agents/types.ts";
 export { agentStreamBlock } from "./agents/stream.ts";
 export {
+  mapRexSessionRecord,
+  parseClaudeTranscriptTurns,
+  parseCodexTranscriptTurns,
+} from "./agents/transcript.ts";
+export {
   classifyAgentAction,
   guardInteractiveLaunch,
   normalizeAgentState,
