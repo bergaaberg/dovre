@@ -26,38 +26,58 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
   const pulls = snapshot.repos.flatMap((r) => r.pulls);
   const failedRepos = snapshot.repos.filter((r) => r.state !== "ok" && r.state !== "empty");
 
-  const issueEntries: Entry[] = issues.map((issue) => ({
-    id: githubRecordId(issue.repo, issue.number, multiRepo),
-    title: issue.title,
-    note: `${issue.repo} #${issue.number}`,
-    group: multiRepo ? issue.repo : "Open",
-    detail: `Opened by ${issue.author}`,
-    detailNote: "Issue",
-    properties: [
-      { label: "Repository", value: issue.repo, mono: true },
-      { label: "Number", value: `#${issue.number}`, mono: true },
-      { label: "Author", value: issue.author },
-      ...(issue.labels.length > 0 ? [{ label: "Labels", value: issue.labels.join(", ") }] : []),
-    ],
-  }));
+  const issueEntries: Entry[] = issues.map((issue) => {
+    const id = githubRecordId(issue.repo, issue.number, multiRepo);
+    return {
+      id,
+      title: issue.title,
+      note: `${issue.repo} #${issue.number}`,
+      group: multiRepo ? issue.repo : "Open",
+      detail: `Opened by ${issue.author}`,
+      detailNote: "Issue",
+      properties: [
+        { label: "Repository", value: issue.repo, mono: true },
+        { label: "Number", value: `#${issue.number}`, mono: true },
+        { label: "Author", value: issue.author },
+        ...(issue.labels.length > 0 ? [{ label: "Labels", value: issue.labels.join(", ") }] : []),
+      ],
+      ...(issue.body
+        ? {
+            blocks: [
+              { kind: "surface" as const, id: `issue-${id}-body`, mount: "markdown" as const, title: "Description", fallback: issue.body },
+            ],
+          }
+        : {}),
+    };
+  });
 
-  const pullEntries: Entry[] = pulls.map((pull) => ({
-    id: githubRecordId(pull.repo, pull.number, multiRepo),
-    title: pull.title,
-    note: `${pull.repo} #${pull.number} · ${pull.checks}`,
-    group: pull.reviewRequested ? "Review requested" : multiRepo ? pull.repo : "Open",
-    detail: `Head ${pull.headSha.slice(0, 12)} · ${pull.branch} -> ${pull.baseBranch}`,
-    detailNote: pull.draft ? "Draft" : "Review",
-    properties: [
-      { label: "Repository", value: pull.repo, mono: true },
-      { label: "Number", value: `#${pull.number}`, mono: true },
-      { label: "Author", value: pull.author },
-      { label: "Branch", value: `${pull.branch} -> ${pull.baseBranch}`, mono: true },
-      { label: "Head SHA", value: pull.headSha.slice(0, 12), mono: true },
-      { label: "Checks", value: pull.checks, tone: CHECK_TONE[pull.checks] },
-      ...(pull.reviewRequested ? [{ label: "Review", value: "Requested", tone: "accent" as const }] : []),
-    ],
-  }));
+  const pullEntries: Entry[] = pulls.map((pull) => {
+    const id = githubRecordId(pull.repo, pull.number, multiRepo);
+    return {
+      id,
+      title: pull.title,
+      note: `${pull.repo} #${pull.number} · ${pull.checks}`,
+      group: pull.reviewRequested ? "Review requested" : multiRepo ? pull.repo : "Open",
+      detail: `Head ${pull.headSha.slice(0, 12)} · ${pull.branch} -> ${pull.baseBranch}`,
+      detailNote: pull.draft ? "Draft" : "Review",
+      properties: [
+        { label: "Repository", value: pull.repo, mono: true },
+        { label: "Number", value: `#${pull.number}`, mono: true },
+        { label: "Author", value: pull.author },
+        { label: "Branch", value: `${pull.branch} -> ${pull.baseBranch}`, mono: true },
+        { label: "Head SHA", value: pull.headSha.slice(0, 12), mono: true },
+        { label: "Checks", value: pull.checks, tone: CHECK_TONE[pull.checks] },
+        ...(pull.reviewRequested ? [{ label: "Review", value: "Requested", tone: "accent" as const }] : []),
+      ],
+      ...(pull.body
+        ? {
+            blocks: [
+              { kind: "surface" as const, id: `pr-${id}-body`, mount: "markdown" as const, title: "Description", fallback: pull.body },
+            ],
+          }
+        : {}),
+    };
+  });
 
   const failingCount = pulls.filter((p) => p.checks === "failing").length;
   const reviewCount = pulls.filter((p) => p.reviewRequested).length;

@@ -7,6 +7,7 @@ export type GitHubIssue = {
   author: string;
   url: string;
   labels: string[];
+  body?: string;
   updatedAt: string;
 };
 
@@ -23,6 +24,7 @@ export type GitHubPull = {
   reviewRequested: boolean;
   checks: CheckRollup;
   isFork?: boolean;
+  body?: string;
   updatedAt: string;
 };
 
@@ -66,6 +68,7 @@ export type RawIssue = {
   pull_request?: unknown;
   user?: { login?: unknown } | null;
   labels?: { name?: unknown }[];
+  body?: unknown;
 };
 
 export type RawPull = {
@@ -79,6 +82,7 @@ export type RawPull = {
   requested_reviewers?: { login?: unknown }[];
   head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null } | null;
   base?: { ref?: unknown; repo?: { full_name?: unknown } | null } | null;
+  body?: unknown;
 };
 
 export type RawCheckRuns = {

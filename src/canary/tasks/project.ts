@@ -183,10 +183,17 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
   };
 
   const openSorted = filterAndSortTasks(visible, runMap, blockedIds, { sort: "priority" }, input.viewer);
+  const blockedCount = visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "blocked").length;
+  const reviewCount = visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "review").length;
   const entries: Entry[] = visible.map((t) => {
     const lbl = taskLabel(t.id, t.kind);
     const run = runMap.get(t.id);
     const stage = stageOfTask(t, run, blockedIds.has(t.id));
+    const cleanNotes = t.notes
+      .replace(/\r\n/g, "\n")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
+      .trim()
+      .slice(0, 6000);
     const properties: FieldValue[] = [
       { label: "Kind", value: t.kind.toUpperCase(), mono: true },
       { label: "Status", value: t.status },
@@ -196,7 +203,6 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
       { label: "Due", value: t.due ?? "—" },
       { label: "Visibility", value: t.private ? "Private" : "Shared" },
       { label: "Run", value: run ? `${run.status}${run.agent ? ` · ${sanitizeTaskText(run.agent, 40)}` : ""}` : "None" },
-      ...(t.notes.trim() ? [{ label: "Notes", value: sanitizeTaskText(t.notes, 480) }] : []),
     ];
     return {
       id: lbl,
@@ -206,6 +212,13 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
       detail: sanitizeTaskText(t.notes || `${t.kind.toUpperCase()} · ${t.status}`, 240),
       detailNote: t.private ? "Private" : lbl,
       properties,
+      ...(cleanNotes
+        ? {
+            blocks: [
+              { kind: "surface" as const, id: `task-${t.id}-notes`, mount: "markdown" as const, title: "Notes", fallback: cleanNotes },
+            ],
+          }
+        : {}),
       actions: taskDetailActions(t, rexEnabled, harnesses, run),
     };
   });
@@ -243,6 +256,10 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
     shortcut: input.shortcut ?? "t",
     about: "Scoped tasks, bugs, decisions, and agent handoffs replacing My list.",
     summary: `${openSorted.length} open`,
+    badge: {
+      text: String(openSorted.length),
+      tone: blockedCount > 0 ? "bad" : reviewCount > 0 ? "warn" : "neutral",
+    },
     replaces: ["todo"],
     operations: TASKS_OPERATIONS,
     resolveView,

@@ -75,10 +75,29 @@ export async function executeTaskAction(
   if (input.op === "tasks.create") {
     const title = sanitizeTaskText(input.fields.title, 200);
     if (!title) return { ok: false, message: "Task title is required." };
+    const dueRaw = (input.fields.due ?? "").trim();
+    if (dueRaw && !/^\d{4}-\d{2}-\d{2}$/.test(dueRaw)) {
+      return { ok: false, message: "Due date must be YYYY-MM-DD." };
+    }
+    const notesRaw = (input.fields.notes ?? "")
+      .replace(/\r\n/g, "\n")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
+      .trim()
+      .slice(0, 6000);
     const kind = isTaskKind(input.fields.kind) ? input.fields.kind : "task";
     const priority = isTaskPriority(input.fields.priority) ? input.fields.priority : "normal";
     const isPrivate = input.fields.private === "true";
-    const created = await deps.store.create({ title, kind, priority, private: isPrivate }, deps.viewer);
+    const created = await deps.store.create(
+      {
+        title,
+        kind,
+        priority,
+        private: isPrivate,
+        ...(dueRaw ? { due: dueRaw } : {}),
+        ...(notesRaw ? { notes: notesRaw } : {}),
+      },
+      deps.viewer,
+    );
     const lbl = taskLabel(created.id, created.kind);
     return {
       ok: true,
