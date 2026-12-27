@@ -269,11 +269,11 @@ test("Database page loads beside D1's own unreadable tables, and a failed read s
   const page = async (q: string) =>
     (await worker.fetch(new Request(`https://dovre.example.com/?q=${encodeURIComponent(q)}`, { headers }), env)).text();
 
+  // Every table is linked (names that start with _ are listed without a link).
+  const names = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_*'").all() as { name: string }[];
   const overview = await page("packs db");
   assert.match(overview, /Schema objects/);
   assert.match(overview, /name="field_sql"/);
-  // Every table is linked (names that start with _ are listed without a link), however many indexes there are.
-  const names = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_*'").all() as { name: string }[];
   for (const { name } of names) assert.ok(overview.includes(`packs%20db%20table%20${name}`) || overview.includes(`packs+db+table+${name}`), name);
   assert.doesNotMatch(overview, /_cf_KV/);
   assert.match(await page("packs db table settings"), /Sample rows/);
