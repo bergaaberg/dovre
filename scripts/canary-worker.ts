@@ -54,6 +54,12 @@ await build({
             { id: 2, kind: "bug", status: "next", priority: "urgent", private: false, createdBy: "", updatedAt: 2 },
           ], { viewer: "", sort: "priority" });
           if (tq.counts.open !== 2 || tq.rows[0]?.index !== 1) throw Error("tasks query");
+          const logs = engine.analyzeLogs("INFO ok\\nERROR boom at src/a.ts:9\\n    at fn (src/b.ts:2)");
+          if (logs.errors !== 1 || logs.topErrors.length !== 1) throw Error("logs");
+          const ssrTerm = String(renderSurface({ kind: "surface", id: "term-1", mount: "terminal", fallback: "INFO ok\\nERROR boom at src/a.ts:9" }, engine));
+          if (!ssrTerm.includes('data-surface-ssr="true"') || !ssrTerm.includes("cx-log-line")) throw Error("ssr terminal");
+          const tbl = engine.queryTable(["name", "amt"], [["a", "$90"], ["b", "$1,200"]], { sortCol: "amt", dir: "desc", emitCsv: true });
+          if (tbl.indices[0] !== 1 || !tbl.csv?.includes('"$1,200"')) throw Error("table");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");

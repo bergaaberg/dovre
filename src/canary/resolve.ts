@@ -34,6 +34,20 @@ import {
   parseMarkdownOutput,
 } from "./resolve-markdown.ts";
 import {
+  type LogAnalysis,
+  type LogCluster,
+  type LogEntry,
+  type LogLevel,
+  encodeLogsPayload,
+  parseLogsOutput,
+} from "./resolve-logs.ts";
+import {
+  type TableQueryOptions,
+  type TableQueryResult,
+  encodeTablePayload,
+  parseTableOutput,
+} from "./resolve-table.ts";
+import {
   type TaskQueryMatch,
   type TaskQueryOptions,
   type TaskQueryResult,
@@ -47,6 +61,10 @@ export type {
   DiffFileSummary,
   DiffLine,
   DiffLineKind,
+  LogAnalysis,
+  LogCluster,
+  LogEntry,
+  LogLevel,
   MarkdownBlock,
   MarkdownListItem,
   MarkdownSpan,
@@ -59,6 +77,8 @@ export type {
   RankedRef,
   SearchDoc,
   SearchHit,
+  TableQueryOptions,
+  TableQueryResult,
   TaskQueryMatch,
   TaskQueryOptions,
   TaskQueryResult,
@@ -76,6 +96,8 @@ export type CommandEngine = {
   parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
   parseMarkdown(rawMarkdown: string): ParsedMarkdown;
   queryTasks(tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult;
+  analyzeLogs(rawLogs: string, maxEntries?: number): LogAnalysis;
+  queryTable(headers: readonly string[], rows: readonly (readonly string[])[], opts?: TableQueryOptions): TableQueryResult;
 };
 
 type WasmExports = {
@@ -190,6 +212,16 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   const queryTasks = (tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult =>
     parseTasksOutput(callDynamic(encodeTasksPayload(tasks, opts)));
 
+  const analyzeLogs = (rawLogs: string, maxEntries = 200): LogAnalysis =>
+    parseLogsOutput(callDynamic(encodeLogsPayload(rawLogs, maxEntries)));
+
+  const queryTable = (
+    headers: readonly string[],
+    rows: readonly (readonly string[])[],
+    opts: TableQueryOptions = {},
+  ): TableQueryResult =>
+    parseTableOutput(callDynamic(encodeTablePayload(headers, rows, opts)));
+
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
     return res.ok ? res.command : undefined;
@@ -201,5 +233,7 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   engine.parseDiff = parseDiff;
   engine.parseMarkdown = parseMarkdown;
   engine.queryTasks = queryTasks;
+  engine.analyzeLogs = analyzeLogs;
+  engine.queryTable = queryTable;
   return engine;
 }

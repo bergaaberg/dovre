@@ -61,7 +61,13 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
 
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
     const active = getActiveCheckout();
-    packs.push(commitsPack(gitLog, active?.label ?? activeRepo));
+    packs.push(
+      commitsPack(
+        gitLog,
+        active?.label ?? activeRepo,
+        opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(activeRepo, sha) : undefined,
+      ),
+    );
 
     if (statuses.github?.data) {
       const ghSnap = statuses.github.data as GitHubSnapshot;

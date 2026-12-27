@@ -14,7 +14,9 @@ import {
   parseRankOutput,
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
+import { encodeLogsPayload, parseLogsOutput } from "../src/canary/resolve-logs.ts";
 import { encodeMarkdownPayload, parseMarkdownOutput } from "../src/canary/resolve-markdown.ts";
+import { encodeTablePayload, parseTableOutput } from "../src/canary/resolve-table.ts";
 import { encodeTasksPayload, parseTasksOutput } from "../src/canary/resolve-tasks.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
@@ -308,4 +310,32 @@ for (const opts of [
   assert.deepEqual(tWasm, parseTasksOutput(tNative), `TASKS parity mismatch for ${opts.sort}`);
 }
 
-console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, markdown, and tasks matched on native Rust and Wasm`);
+// LOGS parity (native vs Wasm).
+const sampleLogs = [
+  "INFO boot complete",
+  "WARN cache stale",
+  "ERROR request 11111 failed at src/api.ts:42",
+  "    at handle (src/server.ts:91)",
+  "ERROR request 22222 failed at src/api.ts:42",
+].join("\n");
+const logsNative = execFileSync(native, { input: encodeLogsPayload(sampleLogs, 20), encoding: "utf8" });
+const logsWasm = engine.analyzeLogs(sampleLogs, 20);
+assert.deepEqual(logsWasm, parseLogsOutput(logsNative), "LOGS parity mismatch");
+assert.equal(logsWasm.errors, 2);
+assert.equal(logsWasm.uniqueErrors, 1);
+
+// TABLE parity (native vs Wasm).
+const tblHeaders = ["name", "amount", "share", "note"];
+const tblRows = [
+  ["Alpha", "$90", "2.1%", "=SUM(A1)"],
+  ["Beta", "$1,200", "12.5%", "-42"],
+  ["Gamma", "$350", "5.0%", 'hello, "world"'],
+];
+const tblOpts = { sortCol: "amount", dir: "desc" as const, emitCsv: true, safeCsv: true };
+const tblNative = execFileSync(native, { input: encodeTablePayload(tblHeaders, tblRows, tblOpts), encoding: "utf8" });
+const tblWasm = engine.queryTable(tblHeaders, tblRows, tblOpts);
+assert.deepEqual(tblWasm, parseTableOutput(tblNative), "TABLE parity mismatch");
+assert.deepEqual(tblWasm.indices, [1, 2, 0]);
+assert.ok(tblWasm.csv?.includes("'=SUM(A1)"));
+
+console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, markdown, tasks, logs, and table matched on native Rust and Wasm`);
