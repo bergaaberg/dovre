@@ -222,8 +222,13 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
     }
 
     if (meta.fullFile) {
-      const sample = opts.parquetEngine.sampleBytes(bytes, 50);
-      if (sample.ok && sample.headers.length > 0 && sample.rows.length > 0) {
+      let sample: ReturnType<ParquetEngine["sampleBytes"]> | undefined;
+      try {
+        sample = opts.parquetEngine.sampleBytes(bytes, 50);
+      } catch (err) {
+        console.error(`parquet sample(${name}) failed:`, err);
+      }
+      if (sample?.ok && sample.headers.length > 0 && sample.rows.length > 0) {
         const shownCols = sample.headers.slice(0, BLOCK_LIMITS.maxTableColumns);
         blocks.push({
           kind: "table",
@@ -241,19 +246,23 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
           }),
         });
         if (opts.tableEngine) {
-          const csv = opts.tableEngine.queryTable(sample.headers, sample.rows, {
-            emitCsv: true,
-            safeCsv: true,
-          }).csv;
-          const fallback = csv?.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
-          if (fallback?.trim()) {
-            blocks.push({
-              kind: "surface",
-              id: "parquet-csv",
-              mount: "terminal",
-              title: "Safe CSV",
-              fallback,
-            });
+          try {
+            const csv = opts.tableEngine.queryTable(sample.headers, sample.rows, {
+              emitCsv: true,
+              safeCsv: true,
+            }).csv;
+            const fallback = csv?.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
+            if (fallback?.trim()) {
+              blocks.push({
+                kind: "surface",
+                id: "parquet-csv",
+                mount: "terminal",
+                title: "Safe CSV",
+                fallback,
+              });
+            }
+          } catch (err) {
+            console.error(`parquet csv(${name}) failed:`, err);
           }
         }
       }

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { localLive } from "../scripts/canary-live.ts";
 import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
 import { openView, workspace } from "../src/canary/pack.ts";
 import {
@@ -14,6 +15,7 @@ import {
   type R2Bucket,
 } from "../src/canary/plugins.ts";
 import { dirParquetSource } from "../src/canary/plugins/parquet-fs.ts";
+import { resolver } from "../src/canary/resolve.ts";
 import { openDb } from "../src/db.ts";
 import { buildParquetFixture } from "./parquet-fixture.ts";
 
@@ -325,4 +327,56 @@ test("createHostedWorker wires PARQUET_BUCKET only when parquetWasm is given", a
   const off = createHostedWorker({ wasm: mods.resolveWasm, authOverrides: { fetchFn: jwksFetch } });
   const offRes = await off.fetch(new Request(`${base}/?q=packs+parquet`, { headers }), env);
   assert.equal(offRes.status, 400);
+});
+
+test("R2 read failure logs via console.error and renders visible fallback on bare view", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const logged = t.mock.method(console, "error", () => {});
+  const pq = buildParquetFixture();
+  const bucket: R2Bucket = {
+    async list() {
+      return { objects: [{ key: "broken.parquet", size: pq.byteLength }] };
+    },
+    async get() {
+      throw new Error("R2 transient failure");
+    },
+  };
+  const composed = composePlugins([
+    parquetPlugin({ wasm: mods.parquetWasm, source: r2ParquetSource(bucket), tableWasm: mods.tableWasm }),
+  ]);
+  const ws = workspace("R2 Fault", composed.packsFor({ now: Date.now() }), () => [
+    { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
+    { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
+  ]);
+
+  const opened = await openView(ws, "packs parquet file broken.parquet");
+  assert.equal(logged.mock.callCount(), 1);
+  assert.equal(opened.problem, "The latest details couldn't be read.");
+  assert.ok(opened.view?.blocks?.some((b) => b.kind === "properties" && b.title === "Not up to date"));
+});
+
+test("localLive connects parquetPlugin over DOVRE_PARQUET_DIR / parquetDir", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const dir = mkdtempSync(join(tmpdir(), "dovre-live-pq-"));
+  const small = buildParquetFixture();
+  writeFileSync(join(dir, "small.parquet"), small);
+  const live = await localLive(false, resolver(mods.resolveWasm), undefined, {
+    parquetWasm: mods.parquetWasm,
+    tableWasm: mods.tableWasm,
+    parquetDir: dir,
+  });
+  try {
+    const views = live.host.current();
+    assert.ok(views.has("packs parquet"));
+    const list = await openView(views, "packs parquet");
+    assert.ok(list.view?.blocks?.some((b) => b.kind === "table" && b.rows.some((r) => r.command === "packs parquet file small.parquet")));
+    const detail = await openView(views, "packs parquet file small.parquet");
+    assert.ok(detail.view?.blocks?.some((b) => b.kind === "surface" && b.mount === "parquet"));
+    assert.ok(detail.view?.blocks?.some((b) => b.kind === "surface" && b.id === "parquet-csv"));
+  } finally {
+    live.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
