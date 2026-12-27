@@ -137,13 +137,35 @@ export type ChartBlock = {
   unit?: string;
 };
 
+export type StreamRole = "user" | "assistant" | "tool" | "status";
+export type StreamStatus = "live" | "idle" | "ended";
+
+export type StreamEntry = {
+  id: string;
+  role: StreamRole;
+  label?: string;
+  text: string;
+  timestamp?: string;
+  tone?: Tone;
+};
+
+export type StreamBlock = {
+  kind: "stream";
+  id: string;
+  title?: string;
+  status?: StreamStatus;
+  entries: StreamEntry[];
+  empty?: string;
+};
+
 export type LeafBlock =
   | MetricsBlock
   | BarBlock
   | ChartBlock
   | TableBlock
   | PropertiesBlock
-  | ColumnsBlock;
+  | ColumnsBlock
+  | StreamBlock;
 
 export type SectionBlock = {
   kind: "section";
@@ -166,6 +188,8 @@ export const BLOCK_LIMITS = {
   maxBarSegments: 8,
   maxChartPoints: 60,
   maxChartSeries: 6,
+  maxStreamEntries: 100,
+  maxStreamText: 2000,
   maxBulkItems: 50,
   maxTableColumns: 10,
   maxTableRows: 200,

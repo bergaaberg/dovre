@@ -15,6 +15,7 @@ import type {
   Tone,
 } from "./blocks.ts";
 import { renderChart } from "./render-chart.ts";
+import { renderStream } from "./render-stream.ts";
 
 export type BlockHref = (command: string, cli?: boolean, source?: string) => string;
 
@@ -113,6 +114,7 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
     case "table": body = renderTable(block, href, source); break;
     case "properties": body = renderProperties(block, href, source); break;
     case "columns": body = renderColumns(block, href, source); break;
+    case "stream": body = renderStream(block); break;
   }
   return block.title
     ? html`<section class="cx-section"><h2>${block.title}</h2>${body}</section>`
