@@ -5,6 +5,7 @@
 import { type Plugin, type PluginContext, composePlugins } from "./plugin.ts";
 import { dbPlugin } from "./plugins/db.ts";
 import { diffPlugin } from "./plugins/diff.ts";
+import { jsonPlugin } from "./plugins/json.ts";
 import { logsPlugin } from "./plugins/logs.ts";
 import { markdownPlugin } from "./plugins/markdown.ts";
 import { parquetPlugin } from "./plugins/parquet.ts";
@@ -134,12 +135,41 @@ export {
   type R2ParquetSourceOptions,
 } from "./plugins/parquet-sources.ts";
 
+export {
+  createJsonEngine,
+  encodeJsonHighlightPayload,
+  encodeJsonQueryPayload,
+  encodeJsonSchemaPayload,
+  parseJsonHighlightOutput,
+  parseJsonQueryOutput,
+  parseJsonSchemaOutput,
+  renderJsonSurface,
+  type JsonEngine,
+  type JsonLine,
+  type JsonQueryMatch,
+  type JsonQueryResult,
+  type JsonSchemaField,
+  type JsonSchemaReport,
+  type JsonToken,
+  type JsonTokenKind,
+} from "./plugins/json-engine.ts";
+export {
+  jsonPack,
+  jsonPlugin,
+  type JsonDocRef,
+  type JsonListing,
+  type JsonPackOptions,
+  type JsonPluginOptions,
+  type JsonSource,
+} from "./plugins/json.ts";
+
 export function defaultSurfacePlugins(modules: {
   markdown?: WebAssembly.Module;
   diff?: WebAssembly.Module;
   logs?: WebAssembly.Module;
   db?: WebAssembly.Module;
   parquet?: WebAssembly.Module;
+  json?: WebAssembly.Module;
 }): Plugin[] {
   const out: Plugin[] = [];
   if (modules.markdown) out.push(markdownPlugin(modules.markdown));
@@ -147,5 +177,6 @@ export function defaultSurfacePlugins(modules: {
   if (modules.logs) out.push(logsPlugin(modules.logs));
   if (modules.db) out.push(dbPlugin({ wasm: modules.db }));
   if (modules.parquet) out.push(parquetPlugin({ wasm: modules.parquet }));
+  if (modules.json) out.push(jsonPlugin({ wasm: modules.json }));
   return out;
 }

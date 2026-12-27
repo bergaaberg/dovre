@@ -1,4 +1,4 @@
-/** Generate a local workerd test module with core + all 7 standalone Wasm plugins. */
+/** Generate a local workerd test module with core + all 8 standalone Wasm plugins. */
 import { build } from "esbuild";
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -13,6 +13,7 @@ await build({
       import tableWasm from "./table.wasm";
       import dbWasm from "./db.wasm";
       import parquetWasm from "./parquet.wasm";
+      import jsonWasm from "./json.wasm";
       import tasksWasm from "./tasks.wasm";
       import { createWorker, createHostedWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
@@ -21,7 +22,7 @@ await build({
       import { resolver } from "./src/canary/resolve.ts";
       import { renderSurface } from "./src/canary/render-surface.ts";
       import { createSurfaceRegistry } from "./src/canary/surface-registry.ts";
-      import { composePlugins, createDbEngine, createParquetEngine, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
+      import { composePlugins, createDbEngine, createJsonEngine, createParquetEngine, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
       import { buildParquetFixture } from "./test/parquet-fixture.ts";
       import { createTasksEngine } from "./src/canary/tasks.ts";
       const app = createWorker(wasm, "fixture");
@@ -30,7 +31,8 @@ await build({
       const tableEngine = createTableEngine(tableWasm);
       const dbEngine = createDbEngine(dbWasm);
       const parquetEngine = createParquetEngine(parquetWasm);
-      const plugins = defaultSurfacePlugins({ markdown: markdownWasm, diff: diffWasm, logs: logsWasm, db: dbWasm, parquet: parquetWasm });
+      const jsonEngine = createJsonEngine(jsonWasm);
+      const plugins = defaultSurfacePlugins({ markdown: markdownWasm, diff: diffWasm, logs: logsWasm, db: dbWasm, parquet: parquetWasm, json: jsonWasm });
       const surfaces = composePlugins(plugins).surfaces;
       const closed = createWorker(wasm, hostedAccessAuth(undefined));
       const hosted = createWorker(wasm, hostedAccessAuth(async (req) => {
@@ -86,6 +88,12 @@ await build({
           if (!pqSamp.ok || pqSamp.rows[1]?.[1] !== "NULL") throw Error("parquet sample");
           const ssrPq = String(renderSurface({ kind: "surface", id: "pq-live", mount: "parquet", fallback: pqInsp.raw }, engine, surfaces));
           if (!ssrPq.includes('data-surface-ssr="true"') || !ssrPq.includes("cx-pq-schema")) throw Error("ssr parquet");
+          const jSch = jsonEngine.inferSchema('{"a":1}\\n{"a":"two"}');
+          if (!jSch.ok || jSch.format !== "ndjson" || jSch.mixedFields !== 1) throw Error("json schema");
+          const jQry = jsonEngine.queryJson("$.a", '{"a":1}\\n{"a":"two"}');
+          if (!jQry.ok || jQry.matches.length !== 2) throw Error("json query");
+          const ssrJson = String(renderSurface({ kind: "surface", id: "json-1", mount: "json", fallback: '{"ok":true,"n":42}' }, engine, surfaces));
+          if (!ssrJson.includes('data-surface-ssr="true"') || !ssrJson.includes('data-tok="key"')) throw Error("ssr json");
           const reg = createSurfaceRegistry({ parquet: (b) => "<div data-surface-ssr=\\"true\\">" + b.id + "</div>" });
           if (!String(reg.render({ kind: "surface", id: "pq-1", mount: "parquet", fallback: "PAR1" })).includes("pq-1")) throw Error("surface registry");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
@@ -103,7 +111,7 @@ await build({
     `,
     resolveDir: process.cwd(),
   },
-  external: ["./resolve.wasm", "./markdown.wasm", "./diff.wasm", "./logs.wasm", "./table.wasm", "./db.wasm", "./parquet.wasm", "./tasks.wasm", "node:*"],
+  external: ["./resolve.wasm", "./markdown.wasm", "./diff.wasm", "./logs.wasm", "./table.wasm", "./db.wasm", "./parquet.wasm", "./json.wasm", "./tasks.wasm", "node:*"],
   bundle: true, format: "esm", platform: "neutral", conditions: ["worker", "import"],
   outfile: "dist/canary/test.mjs",
 });
@@ -118,6 +126,7 @@ const config :Workerd.Config = (services = [(name = "canary", worker = (
     (name = "table.wasm", wasm = embed "table.wasm"),
     (name = "db.wasm", wasm = embed "db.wasm"),
     (name = "parquet.wasm", wasm = embed "parquet.wasm"),
+    (name = "json.wasm", wasm = embed "json.wasm"),
     (name = "tasks.wasm", wasm = embed "tasks.wasm")
   ],
   compatibilityDate = "2026-01-01", compatibilityFlags = ["nodejs_compat"]
