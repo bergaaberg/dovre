@@ -164,3 +164,12 @@ test("an account opened from a filtered list sits beside that list and goes back
   const all = beside(await page(`packs skribb show ${first}`, "packs skribb tab accounts"));
   assert.ok(beside(html).length < all.length);
 });
+
+test("an account's actions wait behind one button, so the account comes first", async () => {
+  const { page } = await canary();
+  const html = await page("packs skribb show acct-fjord", "packs skribb tab accounts");
+  const menu = /<details class="cx-act-menu"><summary>Actions<\/summary>([\s\S]*?)<h2/.exec(html)?.[1] ?? "";
+  assert.equal(menu.match(/action="\/act"/g)?.length, 4);
+  assert.equal(html.match(/action="\/act"/g)?.length, 4, "and nowhere else");
+  assert.doesNotMatch(await page("packs skribb message m1"), /cx-act-menu/, "a message keeps its reply in sight");
+});

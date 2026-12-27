@@ -114,15 +114,15 @@ test("text keeps its contrast on Soft's tints, one on another", () => {
   }
 });
 
-test("a button is filled only when it's the main one, and a question takes its button's tone", () => {
+test("a button is filled only when it's the main one, and a question takes its button's tone, but the menu does not", () => {
   const rule = (selector: string) => {
     const at = CANARY_STYLE.indexOf(selector + " {");
     assert.ok(at >= 0, `missing rule ${selector}`);
     return CANARY_STYLE.slice(at, CANARY_STYLE.indexOf("}", at));
   };
   assert.match(rule(".cx-rex :is(button, summary)"), /background: var\(--cx-tint\)/);
-  assert.match(rule(".cx-rex :is(button.primary, details:has(button.primary) > summary)"), /background: var\(--cx-accent\)/);
-  assert.match(rule(".cx-rex :is(button.danger, details:has(button.danger) > summary)"), /color: var\(--cx-bad\)/);
+  assert.match(rule(".cx-rex :is(button.primary, details:where(:not(.cx-act-menu)):has(button.primary) > summary)"), /background: var\(--cx-accent\)/);
+  assert.match(rule(".cx-rex :is(button.danger, details:where(:not(.cx-act-menu)):has(button.danger) > summary)"), /color: var\(--cx-bad\)/);
 });
 
 test("CANARY_STYLE defines semantic tokens, legacy aliases, block primitives, and responsive guards", () => {

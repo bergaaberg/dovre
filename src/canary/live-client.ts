@@ -112,6 +112,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
       if (seq !== refreshSeq || location.href !== startedAt || writing()) return;
       const before = ridge.snapshot();
+      const opened = captureOpened();
       const nextAside = page.querySelector(".cx-frame aside");
       const curAside = document.querySelector(".cx-frame aside");
       if (nextAside && curAside) curAside.replaceWith(nextAside);
@@ -134,6 +135,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       updateModes(page);
       setLiveStatus("");
       restoreStreamScroll(streams);
+      restoreOpened(opened);
       restorePanes(panes);
       showCurrentTab();
       ridge.update(before);

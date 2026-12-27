@@ -3,6 +3,20 @@
  * (`primary`); `danger` is tinted red. A button that asks first is a `summary`, and takes the tone
  * of the button inside it.
  */
+
+/** Actions as one grouped list, a row each: a record's menu, and a few actions on a phone. */
+const rows = (list: string) => String.raw`
+${list} { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; border-radius: var(--cx-radius); background: var(--cx-fill); overflow: hidden; }
+${list} .cx-action-form { display: block; }
+${list} .cx-action-form + .cx-action-form { border-top: 1px solid var(--cx-line); }
+${list} .cx-action-form > label { display: flex; padding: 10px 18px 6px; }
+${list} :is(.cx-action-form > button, summary) { display: flex; justify-content: flex-start; width: 100%; min-height: 48px; padding: 0 18px; border-radius: 0; background: none; color: var(--cx-ink); }
+${list} :is(.cx-action-form > button.primary, details:has(button.primary) > summary) { color: var(--cx-accent); }
+${list} :is(.cx-action-form > button.danger, details:has(button.danger) > summary) { color: var(--cx-bad); }
+${list} :is(.cx-action-form > button, summary):hover { background: var(--cx-fill); }
+${list} :is(button, summary):focus-visible { outline-offset: -2px; }
+${list} .confirm-body { position: static; width: auto; margin: 0; padding: 10px 18px 16px; background: none; box-shadow: none; }`;
+
 export const CONTROLS_CSS = String.raw`
 .cx-rex { margin: 18px 0 26px; }
 .cx-rex form { flex-wrap: wrap; gap: 10px; }
@@ -13,10 +27,10 @@ export const CONTROLS_CSS = String.raw`
 .cx-rex summary { list-style: none; }
 .cx-rex summary::-webkit-details-marker { display: none; }
 .cx-rex :is(button, summary):hover, .cx-rex details[open] > summary { background: var(--cx-tint-strong); }
-.cx-rex :is(button.primary, details:has(button.primary) > summary) { background: var(--cx-accent); color: var(--cx-accent-ink); }
-.cx-rex :is(button.primary, details:has(button.primary) > summary):hover { background: color-mix(in srgb, var(--cx-accent) 88%, var(--cx-ink)); }
-.cx-rex :is(button.danger, details:has(button.danger) > summary) { background: var(--cx-bad-wash); color: var(--cx-bad); }
-.cx-rex :is(button.danger, details:has(button.danger) > summary):hover { background: color-mix(in srgb, var(--cx-bad) 20%, transparent); }
+.cx-rex :is(button.primary, details:where(:not(.cx-act-menu)):has(button.primary) > summary) { background: var(--cx-accent); color: var(--cx-accent-ink); }
+.cx-rex :is(button.primary, details:where(:not(.cx-act-menu)):has(button.primary) > summary):hover { background: color-mix(in srgb, var(--cx-accent) 88%, var(--cx-ink)); }
+.cx-rex :is(button.danger, details:where(:not(.cx-act-menu)):has(button.danger) > summary) { background: var(--cx-bad-wash); color: var(--cx-bad); }
+.cx-rex :is(button.danger, details:where(:not(.cx-act-menu)):has(button.danger) > summary):hover { background: color-mix(in srgb, var(--cx-bad) 20%, transparent); }
 .cx :is(.cx-rex, .cx-actions) :focus-visible { outline-offset: 2px; }
 .cx .cx-rex p { display: block; font: 15px/1.5 var(--cx-sans); color: inherit; margin: 0 0 12px; }
 .cx .cx-rex p.cx-tone-ok { color: var(--cx-ok); }
@@ -34,6 +48,12 @@ export const CONTROLS_CSS = String.raw`
 .cx-rex textarea { width: 100%; padding: 12px 14px; font: 400 15px/1.5 var(--cx-sans); resize: vertical; }
 .cx-rex ::placeholder { color: var(--cx-muted); opacity: 1; }
 .cx input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--cx-accent); }
+
+.cx-act-menu { max-width: 420px; }
+.cx-act-menu > summary::after { content: "▾"; color: var(--cx-muted); }
+.cx-act-menu[open] > summary::after { content: "▴"; }
+.cx-act-menu > .cx-actions { margin-top: 8px; }
+${rows(".cx .cx-rex .cx-act-menu > .cx-actions")}
 
 .cx-tabs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0; }
 .cx .cx-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 999px; font: 500 14px var(--cx-sans); color: var(--cx-muted); text-decoration: none; white-space: nowrap; }
@@ -56,14 +76,6 @@ export const CONTROLS_CSS = String.raw`
   .cx-rex .confirm-body { position: static; width: auto; margin-top: 8px; box-shadow: none; }
   .cx-tabs-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--cx-pad) * -1); padding-inline: var(--cx-pad); }
   .cx .cx-tab { flex: none; min-height: 44px; font-size: 15px; }
-  .cx-actions:not(:has(label)) { flex-direction: column; align-items: stretch; gap: 0; border-radius: var(--cx-radius); background: var(--cx-fill); overflow: hidden; }
-  .cx-actions:not(:has(label)) .cx-action-form { display: block; }
-  .cx-actions:not(:has(label)) .cx-action-form + .cx-action-form { border-top: 1px solid var(--cx-line); }
-  .cx-actions:not(:has(label)) .cx-action-form > button, .cx-actions:not(:has(label)) summary { display: flex; justify-content: flex-start; width: 100%; min-height: 50px; padding: 0 18px; border-radius: 0; background: none; color: var(--cx-ink); }
-  .cx-actions:not(:has(label)) :is(.cx-action-form > button.primary, details:has(button.primary) > summary) { color: var(--cx-accent); }
-  .cx-actions:not(:has(label)) :is(.cx-action-form > button.danger, details:has(button.danger) > summary) { color: var(--cx-bad); }
-  .cx-actions:not(:has(label)) :is(.cx-action-form > button, summary):is(button, summary):hover { background: var(--cx-fill); }
-  .cx-actions:not(:has(label)) :is(button, summary):focus-visible { outline-offset: -2px; }
-  .cx-actions:not(:has(label)) .confirm-body { margin: 0; padding: 10px 18px 16px; background: none; }
+  ${rows(".cx .cx-rex .cx-actions:not(:has(label))")}
 }
 `;
