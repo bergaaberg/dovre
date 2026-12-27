@@ -6,7 +6,7 @@
 import { recentActions } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
 import { sendPush, vapidOf } from "../push.ts";
-import { createGhe, loadDeploys } from "../sources/ghe.ts";
+import { createGhe, loadDeploys, type Ghe } from "../sources/ghe.ts";
 import { createCanary } from "./app.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
 import { createCanaryHost, type CanaryHost } from "./host.ts";
@@ -60,6 +60,7 @@ export type HostedCanaryWorkerOptions = {
   authOverrides?: Pick<NonNullable<Parameters<typeof hostedAccessAuthFromEnv>[1]>, "fetchFn" | "now" | "waitMs">;
   fetchFn?: typeof fetch;
   now?: () => number;
+  refreshTtlMs?: number;
 };
 
 type Runtime = {
@@ -67,8 +68,27 @@ type Runtime = {
   host: CanaryHost;
   notifier: ReturnType<typeof createCanaryNotifier>;
   refreshAll: () => Promise<void>;
+  maybeRevalidate: (ctx?: unknown) => void;
   skribbState: () => { envelope: ServiceEnvelope<SkribbSnapshot>; env: Record<string, string | undefined> };
 };
+
+const DEFAULT_REFRESH_TTL_MS = 60_000;
+
+type RawCommit = { sha?: string; commit?: { message?: string; author?: { date?: string } } };
+
+async function loadGitHubCommits(ghe: Ghe, repo: string): Promise<string> {
+  const rows = await ghe.rest<RawCommit[]>(`/repos/${repo}/commits?per_page=15`);
+  if (!Array.isArray(rows)) return "";
+  const parts: string[] = [];
+  for (const row of rows) {
+    const sha = typeof row.sha === "string" ? row.sha.toLowerCase() : "";
+    const subject = (row.commit?.message ?? "").split(/\r?\n/, 1)[0]?.replaceAll("\0", " ").trim() ?? "";
+    const ms = row.commit?.author?.date ? Date.parse(row.commit.author.date) : NaN;
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha) || !Number.isFinite(ms)) continue;
+    parts.push(sha, String(Math.floor(ms / 1000)), subject);
+  }
+  return parts.length > 0 ? parts.join("\0") + "\0" : "";
+}
 
 const stringsOf = (env: HostedCanaryBindings): Record<string, string | undefined> =>
   Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string")) as Record<string, string | undefined>;
@@ -87,6 +107,7 @@ function parseRepos(env: HostedCanaryBindings, fallback?: readonly string[]): { 
 
 export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
   const now = opts.now ?? Date.now;
+  const refreshTtlMs = opts.refreshTtlMs ?? DEFAULT_REFRESH_TTL_MS;
   let runtimePromise: Promise<Runtime> | undefined;
 
   async function init(env: HostedCanaryBindings): Promise<Runtime> {
@@ -126,9 +147,11 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       now,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
+      loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
       loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
-      loadDeployLog: env.DB ? () => recentActions(env.DB!, 20) : undefined,
+      loadDeployLog: env.DB ? () => recentActions(env.DB!, 20).catch(() => []) : undefined,
       loadTasks: tasksStore ? () => tasksStore.list("") : undefined,
+      refreshActionEnabled: true,
       rexControlEnabled: false,
       extraPacks: () => [
         skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now() }),
@@ -136,10 +159,25 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       ],
     });
 
+    let lastRefreshAt = now();
+    let inFlightRefresh: Promise<void> | undefined;
+
     const refreshAll = async () => {
       await refreshSkribb();
       if (opts.extraPacks) customPacks = await opts.extraPacks(env);
       await host.refresh();
+      lastRefreshAt = now();
+    };
+
+    const maybeRevalidate = (ctx?: unknown) => {
+      if (refreshTtlMs <= 0 || inFlightRefresh || now() - lastRefreshAt < refreshTtlMs) return;
+      inFlightRefresh = refreshAll()
+        .catch(() => {})
+        .finally(() => {
+          inFlightRefresh = undefined;
+        });
+      const waitUntil = (ctx as { waitUntil?(p: Promise<unknown>): void } | undefined)?.waitUntil;
+      if (typeof waitUntil === "function") waitUntil.call(ctx, inFlightRefresh);
     };
 
     const actionHandler = createHostedActionHandler({
@@ -165,6 +203,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       host,
       notifier: createCanaryNotifier(),
       refreshAll,
+      maybeRevalidate,
       skribbState: () => ({ envelope: skribbEnvelope, env: envStrings }),
     };
   }
@@ -180,8 +219,9 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
   };
 
   return {
-    async fetch(request: Request, env: HostedCanaryBindings, _ctx?: unknown): Promise<Response> {
+    async fetch(request: Request, env: HostedCanaryBindings, ctx?: unknown): Promise<Response> {
       const rt = await ensure(env);
+      rt.maybeRevalidate(ctx);
       return rt.app.fetch(request);
     },
     async scheduled(

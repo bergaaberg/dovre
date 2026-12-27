@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { actingAs } from "../actor.ts";
+import { html } from "../html.ts";
 import { strictOrigin } from "../strict.ts";
 import { viewingAs } from "../viewer.ts";
 import type { CanaryHost } from "./host.ts";
@@ -197,5 +198,14 @@ export function createCanary(
       );
     });
   }
+  app.onError((_err, c) => {
+    if (c.req.path.startsWith("/api/")) {
+      return c.json({ error: "Internal workspace error.", code: "internal_error" }, 500);
+    }
+    return c.html(
+      html`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error · Dovre canary</title><link rel="stylesheet" href="/canary.css"></head><body class="cx"><main><section class="cx-section"><h1>Something went wrong</h1><p>The workspace hit an unexpected error. Try again or return to Now.</p><p><a href="/?q=now">Back to Now</a></p></section></main></body></html>`,
+      500,
+    );
+  });
   return app;
 }
