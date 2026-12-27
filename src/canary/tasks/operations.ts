@@ -88,6 +88,8 @@ export function taskPageActions(): ActionDescriptor[] {
         { name: "title", label: "Title", kind: "text", required: true, placeholder: "Describe the task" },
         { name: "kind", label: "Kind", kind: "select", defaultValue: "task", options: TASK_KINDS.map((k) => ({ value: k, label: k.toUpperCase() })) },
         { name: "priority", label: "Priority", kind: "select", defaultValue: "normal", options: TASK_PRIORITIES.map((p) => ({ value: p, label: p })) },
+        { name: "due", label: "Due", kind: "text", placeholder: "YYYY-MM-DD" },
+        { name: "notes", label: "Notes", kind: "text", placeholder: "Context or acceptance criteria" },
         { name: "private", label: "Private", kind: "checkbox" },
       ],
     },

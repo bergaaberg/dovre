@@ -28,6 +28,16 @@ function sanitizeText(value: unknown, max: number, fallback = ""): string {
     .slice(0, max) || fallback;
 }
 
+function sanitizeMarkdown(value: unknown, max = 6000): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value
+    .replace(/\r\n/g, "\n")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim()
+    .slice(0, max);
+  return cleaned || undefined;
+}
+
 function safeHttpsUrl(value: unknown): string {
   if (typeof value !== "string") return "";
   try {
@@ -69,6 +79,7 @@ function mapIssue(repo: string, raw: RawIssue): GitHubIssue | null {
   if (raw.pull_request || raw.state !== "open" || !Number.isSafeInteger(raw.number) || (raw.number as number) < 1) {
     return null;
   }
+  const body = sanitizeMarkdown(raw.body);
   return {
     repo,
     number: raw.number as number,
@@ -78,6 +89,7 @@ function mapIssue(repo: string, raw: RawIssue): GitHubIssue | null {
     labels: Array.isArray(raw.labels)
       ? raw.labels.map((l) => sanitizeText(l.name, 40)).filter(Boolean).slice(0, 6)
       : [],
+    ...(body ? { body } : {}),
     updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : "",
   };
 }
@@ -100,6 +112,7 @@ function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks:
   const reviewRequested = viewerLogin
     ? requested.some((r) => typeof r.login === "string" && r.login.toLowerCase() === viewerLogin.toLowerCase())
     : false;
+  const body = sanitizeMarkdown(raw.body);
   return {
     repo,
     number: raw.number as number,
@@ -113,6 +126,7 @@ function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks:
     reviewRequested,
     checks,
     isFork,
+    ...(body ? { body } : {}),
     updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : "",
   };
 }
