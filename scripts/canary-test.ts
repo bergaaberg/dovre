@@ -15,6 +15,7 @@ import {
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
 import { encodeMarkdownPayload, parseMarkdownOutput } from "../src/canary/resolve-markdown.ts";
+import { encodeTasksPayload, parseTasksOutput } from "../src/canary/resolve-tasks.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const native = "dist/canary/resolve";
@@ -272,4 +273,39 @@ assert.equal(mdWasm.blocks[3].kind, "code");
 if (mdWasm.blocks[3].kind === "code") assert.equal(mdWasm.blocks[3].lines[0], "\tconst x = 1;");
 assert.ok(!JSON.stringify(mdWasm).includes("javascript:"));
 
-console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, and markdown matched on native Rust and Wasm`);
+// Word-level diff mark parity (native vs Wasm).
+const markedDiff = [
+  "--- a/a.ts",
+  "+++ b/a.ts",
+  "@@ -1,1 +1,1 @@",
+  '-const label = "🚀 foo_old";',
+  '+const label = "🚀 foo_new";',
+].join("\n");
+const markedNative = execFileSync(native, { input: encodeDiffPayload(markedDiff, 20), encoding: "utf8" });
+const markedWasm = engine.parseDiff(markedDiff, 20);
+assert.deepEqual(markedWasm, parseDiffOutput(markedNative), "DIFF word marks parity mismatch");
+const delMarked = markedWasm.lines.find((l) => l.kind === "del");
+const addMarked = markedWasm.lines.find((l) => l.kind === "add");
+assert.ok(delMarked && delMarked.markStart === 18 && delMarked.markEnd === 25);
+assert.ok(addMarked && addMarked.markStart === 18 && addMarked.markEnd === 25);
+
+// TASKS parity (native vs Wasm).
+const taskRows = [
+  { id: 1, kind: "task", status: "next", priority: "normal", due: "2027-01-10", private: false, createdBy: "alice@example.com", updatedAt: 100 },
+  { id: 2, kind: "bug", status: "doing", priority: "low", due: "2027-01-05", private: false, createdBy: "alice@example.com", updatedAt: 200 },
+  { id: 3, kind: "task", status: "next", priority: "urgent", due: null, private: true, createdBy: "bob@example.com", updatedAt: 300 },
+  { id: 4, kind: "task", status: "next", priority: "high", due: null, private: true, createdBy: "alice@example.com", updatedAt: 150, runStatus: "handed-off" },
+  { id: 5, kind: "task", status: "done", priority: "urgent", due: null, private: false, createdBy: "alice@example.com", updatedAt: 500 },
+];
+for (const opts of [
+  { viewer: "alice@example.com", sort: "priority" },
+  { viewer: "alice@example.com", sort: "due", limit: 2 },
+  { viewer: "alice@example.com", sort: "stage" },
+  { viewer: "bob@example.com", sort: "updated", includeClosed: true },
+]) {
+  const tNative = execFileSync(native, { input: encodeTasksPayload(taskRows, opts), encoding: "utf8" });
+  const tWasm = engine.queryTasks(taskRows, opts);
+  assert.deepEqual(tWasm, parseTasksOutput(tNative), `TASKS parity mismatch for ${opts.sort}`);
+}
+
+console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, diff, markdown, and tasks matched on native Rust and Wasm`);

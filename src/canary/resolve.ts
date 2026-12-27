@@ -33,6 +33,15 @@ import {
   encodeMarkdownPayload,
   parseMarkdownOutput,
 } from "./resolve-markdown.ts";
+import {
+  type TaskQueryMatch,
+  type TaskQueryOptions,
+  type TaskQueryResult,
+  type TaskQueryRow,
+  type TaskStageCounts,
+  encodeTasksPayload,
+  parseTasksOutput,
+} from "./resolve-tasks.ts";
 
 export type {
   DiffFileSummary,
@@ -50,6 +59,11 @@ export type {
   RankedRef,
   SearchDoc,
   SearchHit,
+  TaskQueryMatch,
+  TaskQueryOptions,
+  TaskQueryResult,
+  TaskQueryRow,
+  TaskStageCounts,
 };
 
 export type CommandEngine = {
@@ -61,6 +75,7 @@ export type CommandEngine = {
   rank(items: readonly RankItem[], opts: RankOptions): RankedRef[];
   parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
   parseMarkdown(rawMarkdown: string): ParsedMarkdown;
+  queryTasks(tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult;
 };
 
 type WasmExports = {
@@ -172,6 +187,9 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   const parseMarkdown = (rawMarkdown: string): ParsedMarkdown =>
     parseMarkdownOutput(callDynamic(encodeMarkdownPayload(rawMarkdown)));
 
+  const queryTasks = (tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult =>
+    parseTasksOutput(callDynamic(encodeTasksPayload(tasks, opts)));
+
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
     return res.ok ? res.command : undefined;
@@ -182,5 +200,6 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   engine.rank = rank;
   engine.parseDiff = parseDiff;
   engine.parseMarkdown = parseMarkdown;
+  engine.queryTasks = queryTasks;
   return engine;
 }

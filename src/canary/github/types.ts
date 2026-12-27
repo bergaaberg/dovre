@@ -25,6 +25,10 @@ export type GitHubPull = {
   checks: CheckRollup;
   isFork?: boolean;
   body?: string;
+  filesChanged?: number;
+  additions?: number;
+  deletions?: number;
+  diff?: string;
   updatedAt: string;
 };
 
@@ -87,4 +91,12 @@ export type RawPull = {
 
 export type RawCheckRuns = {
   check_runs?: { status?: unknown; conclusion?: unknown }[];
+};
+
+export type RawPullFile = {
+  filename?: unknown;
+  status?: unknown;
+  additions?: unknown;
+  deletions?: unknown;
+  patch?: unknown;
 };

@@ -127,7 +127,7 @@ fn diff_parses_multifile_binary_tabs_and_truncates() {
     assert_eq!(lines[0], "SUMMARY\t2\t2\t1\t0");
     assert_eq!(lines[1], "FILE\t0\tsrc/a.ts\t2\t1\t1\t0");
     assert_eq!(lines[2], "FILE\t1\tassets/logo.png\t0\t0\t0\t1");
-    assert!(lines.iter().any(|l| l.starts_with("LINE\t0\tadd\t\t11\t\treturn x + 1;")));
+    assert!(lines.iter().any(|l| l.starts_with("LINE\t0\tadd\t\t11\t") && l.ends_with("\t\treturn x + 1;")));
 
     let trunc = diff::do_diff(concat!(
         "2\n",
@@ -136,4 +136,52 @@ fn diff_parses_multifile_binary_tabs_and_truncates() {
         " a\n+b\n+c\n",
     ));
     assert!(trunc.starts_with("SUMMARY\t1\t2\t0\t1\n"));
+}
+
+#[test]
+fn diff_marks_snap_words_and_use_utf16_offsets() {
+    let raw = concat!(
+        "20\n",
+        "--- a/a.ts\n+++ b/a.ts\n",
+        "@@ -1,2 +1,2 @@\n",
+        "-const label = \"🚀 foo_old\";\n",
+        "+const label = \"🚀 foo_new\";\n",
+        "-totally different\n",
+        "+xyz\n",
+    );
+    let out = diff::do_diff(raw);
+    let lines: Vec<&str> = out.lines().collect();
+    // "🚀" is 2 UTF-16 code units; word snapping marks full `foo_old` / `foo_new`.
+    let del_line = lines.iter().find(|l| l.starts_with("LINE\t0\tdel\t1\t")).unwrap();
+    let add_line = lines.iter().find(|l| l.starts_with("LINE\t0\tadd\t\t1\t")).unwrap();
+    assert!(del_line.contains("\t18\t25\t"), "{del_line}");
+    assert!(add_line.contains("\t18\t25\t"), "{add_line}");
+    // Full replacement without shared prefix/suffix emits empty mark columns.
+    let del_full = lines.iter().find(|l| l.starts_with("LINE\t0\tdel\t2\t")).unwrap();
+    assert!(del_full.contains("\t\t\ttotally different"), "{del_full}");
+}
+
+#[test]
+fn tasks_query_enforces_privacy_stages_filters_sorts_and_counts() {
+    let payload = concat!(
+        "TASKS\n",
+        "alice@example.com\t\t\t\tpriority\t\t0\n",
+        "T\t0\t1\ttask\tnext\tnormal\t2027-01-10\t0\talice@example.com\t100\t\t0\n",
+        "T\t1\t2\tbug\tdoing\tlow\t2027-01-05\t0\talice@example.com\t200\t\t0\n",
+        "T\t2\t3\ttask\tnext\turgent\t\t1\tbob@example.com\t300\t\t0\n",
+        "T\t3\t4\ttask\tnext\thigh\t\t1\talice@example.com\t150\thanded-off\t0\n",
+        "T\t4\t5\ttask\tdone\turgent\t\t0\talice@example.com\t500\t\t0\n",
+    );
+    let out = exec(payload);
+    let lines: Vec<&str> = out.lines().collect();
+    // Bob's private task (idx 2) is excluded; counts include Alice's open & done tasks.
+    assert_eq!(lines[0], "COUNTS\t3\t1\t1\t1\t0\t0\t1\t1");
+    assert_eq!(&lines[1..], &["ROW\t3\treview", "ROW\t0\tready", "ROW\t1\trunning"]);
+
+    let due_out = exec(&payload.replace("\tpriority\t\t0\n", "\tdue\t2\n"));
+    let due_lines: Vec<&str> = due_out.lines().collect();
+    assert_eq!(&due_lines[1..], &["ROW\t1\trunning", "ROW\t0\tready"]);
+
+    let closed_out = exec(&payload.replace("\tpriority\t\t0\n", "\tupdated\t\t1\n"));
+    assert!(closed_out.lines().nth(1).unwrap() == "ROW\t4\tdone");
 }

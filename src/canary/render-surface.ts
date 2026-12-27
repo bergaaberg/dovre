@@ -80,9 +80,12 @@ export function renderSurface(block: SurfaceBlock, engine?: CommandEngine): Chil
               html`<span class="cx-diff-file">${f.path} ${f.binary ? "(binary)" : html`<span class="cx-tone-ok">+${f.added}</span> <span class="cx-tone-bad">-${f.removed}</span>`}</span>`,
             )}</div>`
           : ""}
-        <div class="cx-surface-body">${parsed.lines.map((line) =>
-          html`<div class="cx-diff-line" data-diff="${line.kind}"><span class="cx-diff-num">${line.oldLine ?? ""}</span><span class="cx-diff-num">${line.newLine ?? ""}</span><span>${line.text}</span></div>`,
-        )}</div>
+        <div class="cx-surface-body">${parsed.lines.map((line) => {
+          const content: Child = line.markStart !== undefined && line.markEnd !== undefined && line.markEnd > line.markStart && line.markEnd <= line.text.length
+            ? html`${line.text.slice(0, line.markStart)}<mark class="cx-diff-mark">${line.text.slice(line.markStart, line.markEnd)}</mark>${line.text.slice(line.markEnd)}`
+            : line.text;
+          return html`<div class="cx-diff-line" data-diff="${line.kind}"><span class="cx-diff-num">${line.oldLine ?? ""}</span><span class="cx-diff-num">${line.newLine ?? ""}</span><span>${content}</span></div>`;
+        })}</div>
       </div>`;
     }
   }

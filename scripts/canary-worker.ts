@@ -47,6 +47,13 @@ await build({
           if (md.blocks.length !== 2 || JSON.stringify(md).includes("javascript:")) throw Error("markdown");
           const ssrHtml = String(renderSurface({ kind: "surface", id: "md-1", mount: "markdown", fallback: "## Hello\\n- [x] Done" }, engine));
           if (!ssrHtml.includes('data-surface-ssr="true"') || !ssrHtml.includes("cx-md-check")) throw Error("ssr markdown");
+          const ssrDiff = String(renderSurface({ kind: "surface", id: "d-1", mount: "diff", fallback: "--- a/f.ts\\n+++ b/f.ts\\n@@ -1,1 +1,1 @@\\n-const x = foo_old;\\n+const x = foo_new;\\n" }, engine));
+          if (!ssrDiff.includes('class="cx-diff-mark"')) throw Error("ssr diff mark");
+          const tq = engine.queryTasks([
+            { id: 1, kind: "task", status: "next", priority: "low", private: false, createdBy: "", updatedAt: 1 },
+            { id: 2, kind: "bug", status: "next", priority: "urgent", private: false, createdBy: "", updatedAt: 2 },
+          ], { viewer: "", sort: "priority" });
+          if (tq.counts.open !== 2 || tq.rows[0]?.index !== 1) throw Error("tasks query");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");

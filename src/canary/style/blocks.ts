@@ -106,6 +106,9 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-diff-files { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--cx-edge); background: var(--cx-surface); }
 .cx-diff-file { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--cx-edge); background: var(--cx-raised); font: 400 12px var(--cx-mono); color: var(--cx-ink); }
 .cx-diff-num { display: inline-block; width: 3.4ch; margin-right: 8px; text-align: right; color: var(--cx-muted); user-select: none; }
+.cx-diff-mark { background: var(--cx-accent-wash); color: inherit; border-radius: 3px; padding: 0 2px; font-weight: 600; }
+.cx-diff-line[data-diff="add"] .cx-diff-mark { color: var(--cx-ok); outline: 1px solid var(--cx-ok); }
+.cx-diff-line[data-diff="del"] .cx-diff-mark { color: var(--cx-bad); outline: 1px solid var(--cx-bad); }
 .cx-md { padding: 14px 16px; background: var(--cx-raised); color: var(--cx-ink); font: 400 14px/1.6 var(--cx-sans); overflow-wrap: break-word; }
 .cx-md-h { font: 600 16px/1.3 var(--cx-display); margin: 14px 0 6px; color: var(--cx-ink); }
 .cx-md > .cx-md-h:first-child { margin-top: 0; }
