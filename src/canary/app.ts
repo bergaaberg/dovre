@@ -12,6 +12,7 @@ import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
 import { catalog } from "./model.ts";
+import type { ShellPrefs } from "./prefs.ts";
 import type { CommandEngine } from "./resolve.ts";
 import { canaryPage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
@@ -25,6 +26,7 @@ export function createCanary(
   desk?: RexDesk,
   act?: CanaryActionConfig,
   host?: CanaryHost,
+  prefs?: ShellPrefs,
 ) {
   const currentViews = () => host?.current() ?? desk?.current() ?? initial;
   const liveHub = host?.hub ?? desk?.hub;
@@ -77,7 +79,9 @@ export function createCanary(
     app.post("/checkout", strictOrigin, async c => {
       if (!c.req.header("content-type")?.startsWith("application/x-www-form-urlencoded")) return c.notFound();
       const data = new URLSearchParams(await c.req.text());
-      await host.selectCheckout(data.get("repo") ?? "");
+      const selectedRepo = data.get("repo") ?? "";
+      const switched = await host.selectCheckout(selectedRepo);
+      if (switched && prefs) await prefs.set("", { activeRepo: selectedRepo });
       const rawQ = (data.get("q") ?? "now").trim();
       const safeQ = rawQ && rawQ.length <= 250 && !/[\r\n]/.test(rawQ) ? rawQ : "now";
       const query = new URLSearchParams({
@@ -120,7 +124,7 @@ export function createCanary(
     return c.json({ completions });
   });
   for (const path of ["/", "/api/view"]) {
-    app.get(path, c => {
+    app.get(path, async c => {
       const views = currentViews();
       const raw = c.req.query("q") ?? "now";
       const result = "resolve" in resolve
@@ -147,6 +151,10 @@ export function createCanary(
       const actFeedback = actParam === "ok" || actParam === "err"
         ? { ok: actParam === "ok", message: (c.req.query("msg") ?? (actParam === "ok" ? "Done." : "Action failed.")).slice(0, 200) }
         : undefined;
+      const rawSkin = c.req.query("skin");
+      const skin = rawSkin === "editorial" || rawSkin === "workbench"
+        ? (prefs ? (await prefs.set("", { skin: rawSkin })).skin! : rawSkin)
+        : (prefs ? (await prefs.get("")).skin ?? "editorial" : normalizeSkin(rawSkin));
       return c.html(
         canaryPage(
           views,
@@ -156,7 +164,7 @@ export function createCanary(
           c.req.query("from"),
           desk && c.req.query("rex"),
           errorMessage,
-          normalizeSkin(c.req.query("skin")),
+          skin,
           Boolean(liveHub),
           actFeedback,
           switcherOf(),

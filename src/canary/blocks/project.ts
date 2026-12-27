@@ -84,6 +84,10 @@ function leafToText(block: LeafBlock, out: string[]): void {
         out.push(`  [${who}] ${entry.text.replace(/\s+/g, " ").trim()}`);
       }
       return;
+    case "tabs":
+      if (block.title) out.push(block.title.toUpperCase());
+      out.push(`  ${block.items.map((t) => `${t.active ? "*" : ""}${t.label}${t.count !== undefined ? ` (${t.count})` : ""}`).join(" | ")}`);
+      return;
   }
 }
 
@@ -179,6 +183,15 @@ function leafToSections(block: LeafBlock): BlockSection[] {
               note: entry.text.replace(/\s+/g, " ").trim(),
             }))
           : [{ title: block.empty ?? "No output yet.", note: "" }],
+      }];
+    case "tabs":
+      return [{
+        title: block.title ?? "Views",
+        rows: block.items.map((t) => ({
+          title: t.label,
+          note: t.count !== undefined ? String(t.count) : "",
+          command: t.command,
+        })),
       }];
   }
 }

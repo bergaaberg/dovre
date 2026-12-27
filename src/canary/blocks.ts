@@ -33,9 +33,11 @@ export type {
   StreamEntry,
   StreamRole,
   StreamStatus,
+  TabItem,
   TableBlock,
   TableColumn,
   TableRow,
+  TabsBlock,
   Tone,
 } from "./blocks/types.ts";
 export { validateActions, validateFields } from "./blocks/validate-actions.ts";

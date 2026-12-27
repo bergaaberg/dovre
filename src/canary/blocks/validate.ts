@@ -8,6 +8,7 @@ import {
   type ColumnGroup,
   type LeafBlock,
   type MetricItem,
+  type TabItem,
   type TableColumn,
   type TableRow,
   type Tone,
@@ -227,6 +228,31 @@ function validateLeafBlock(
     }
     case "stream":
       return validateStreamBlock(block, path);
+    case "tabs": {
+      if (!Array.isArray(block.items) || block.items.length === 0 || block.items.length > BLOCK_LIMITS.maxTabs) {
+        throw new Error(`Invalid tabs items at ${path}.items`);
+      }
+      const items: TabItem[] = block.items.map((item, i) => {
+        const ip = `${path}.items[${i}]`;
+        if (!isRecord(item)) throw new Error(`Expected object at ${ip}`);
+        if (item.count !== undefined && (typeof item.count !== "number" || !Number.isInteger(item.count) || item.count < 0)) {
+          throw new Error(`Invalid tab count at ${ip}.count`);
+        }
+        if (item.active !== undefined && typeof item.active !== "boolean") {
+          throw new Error(`Invalid tab active flag at ${ip}.active`);
+        }
+        const command = assertCommand(item.command, `${ip}.command`, opts);
+        if (!command) throw new Error(`Missing tab command at ${ip}.command`);
+        return {
+          label: assertText(item.label, BLOCK_LIMITS.maxLabel, `${ip}.label`),
+          command,
+          ...(item.count !== undefined ? { count: item.count } : {}),
+          ...(item.active !== undefined ? { active: item.active } : {}),
+          ...(item.tone !== undefined ? { tone: assertTone(item.tone, `${ip}.tone`) } : {}),
+        };
+      });
+      return { kind: "tabs", ...(title !== undefined ? { title } : {}), items };
+    }
     case "section":
       throw new Error(`Nested section block rejected at ${path}`);
     default:
