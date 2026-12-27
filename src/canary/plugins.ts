@@ -7,6 +7,7 @@ import { dbPlugin } from "./plugins/db.ts";
 import { diffPlugin } from "./plugins/diff.ts";
 import { logsPlugin } from "./plugins/logs.ts";
 import { markdownPlugin } from "./plugins/markdown.ts";
+import { parquetPlugin } from "./plugins/parquet.ts";
 
 export { composePlugins, type Plugin, type PluginContext };
 export {
@@ -84,16 +85,43 @@ export {
   type SafeDbQueryResult,
 } from "./plugins/db.ts";
 
+export {
+  bytesToBase64,
+  createParquetEngine,
+  encodeParquetInspectPayload,
+  encodeParquetSamplePayload,
+  parseParquetInspectOutput,
+  parseParquetSampleOutput,
+  renderParquetSurface,
+  type ParquetColumn,
+  type ParquetEngine,
+  type ParquetInspection,
+  type ParquetKv,
+  type ParquetMeta,
+  type ParquetRowGroup,
+  type ParquetSample,
+} from "./plugins/parquet-engine.ts";
+export {
+  parquetPack,
+  parquetPlugin,
+  type ParquetFileRef,
+  type ParquetPackOptions,
+  type ParquetPluginOptions,
+  type ParquetSource,
+} from "./plugins/parquet.ts";
+
 export function defaultSurfacePlugins(modules: {
   markdown?: WebAssembly.Module;
   diff?: WebAssembly.Module;
   logs?: WebAssembly.Module;
   db?: WebAssembly.Module;
+  parquet?: WebAssembly.Module;
 }): Plugin[] {
   const out: Plugin[] = [];
   if (modules.markdown) out.push(markdownPlugin(modules.markdown));
   if (modules.diff) out.push(diffPlugin(modules.diff));
   if (modules.logs) out.push(logsPlugin(modules.logs));
   if (modules.db) out.push(dbPlugin({ wasm: modules.db }));
+  if (modules.parquet) out.push(parquetPlugin({ wasm: modules.parquet }));
   return out;
 }

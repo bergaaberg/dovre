@@ -46,6 +46,11 @@ const wasmTargets = [
     deps: ["src/canary/plugins/db.rs", "src/canary/wasm_abi.rs"],
   },
   {
+    entry: "src/canary/plugins/parquet.rs",
+    out: "dist/canary/parquet.wasm",
+    deps: ["src/canary/plugins/parquet.rs", "src/canary/wasm_abi.rs"],
+  },
+  {
     entry: "src/canary/tasks/engine.rs",
     out: "dist/canary/tasks.wasm",
     deps: ["src/canary/tasks/engine.rs", "src/canary/wasm_abi.rs"],
@@ -72,6 +77,7 @@ if (mode !== "build") {
     diff: loadMod("dist/canary/diff.wasm"),
     logs: loadMod("dist/canary/logs.wasm"),
     db: loadMod("dist/canary/db.wasm"),
+    parquet: loadMod("dist/canary/parquet.wasm"),
   });
   const isLive = args[0] === "--live";
   if (isLive) args.shift();

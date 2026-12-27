@@ -1,0 +1,297 @@
+/** Adapter-agnostic Parquet Explorer Pack & unified parquetPlugin (#732). */
+import { BLOCK_LIMITS, type Block, type TableRow } from "../blocks.ts";
+import type { Pack, View } from "../pack.ts";
+import type { Plugin } from "../plugin.ts";
+import { sanitizeCell } from "./db.ts";
+import {
+  createParquetEngine,
+  renderParquetSurface,
+  type ParquetEngine,
+} from "./parquet-engine.ts";
+import { createTableEngine, type TableEngine } from "./table.ts";
+
+const FILE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+export type ParquetFileRef = { name: string; bytes?: number; note?: string };
+export type ParquetSource = {
+  listFiles(): Promise<readonly ParquetFileRef[]>;
+  readFile(name: string): Promise<Uint8Array | undefined>;
+};
+
+export type ParquetPackOptions = {
+  source: ParquetSource;
+  parquetEngine: ParquetEngine;
+  tableEngine?: TableEngine;
+  id?: string;
+  label?: string;
+  shortcut?: string;
+};
+
+function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${n} B`;
+}
+
+function ratioLabel(uncomp: number, comp: number): string {
+  if (uncomp <= 0 || comp <= 0) return "1.0×";
+  return `${(uncomp / comp).toFixed(1)}×`;
+}
+
+export function parquetPack(opts: ParquetPackOptions): Pack {
+  const id = opts.id ?? "parquet";
+  const label = opts.label ?? "Parquet";
+  const baseCmd = `packs ${id}`;
+  const fileCmdRe = new RegExp(`^packs ${id} file ([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})$`);
+
+  async function loadOverview(base: View): Promise<{ view: View }> {
+    const files = await opts.source.listFiles();
+    const totalBytes = files.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+    const rows: TableRow[] = files.slice(0, BLOCK_LIMITS.maxTableRows).map((f, i) => ({
+      id: `pq-${i}`,
+      ...(FILE_NAME_RE.test(f.name) ? { command: `${baseCmd} file ${f.name}` } : {}),
+      cells: {
+        name: sanitizeCell(f.name, BLOCK_LIMITS.maxLabel),
+        size: f.bytes !== undefined ? formatBytes(f.bytes) : "\u2014",
+        note: f.note ? sanitizeCell(f.note, 80) : "\u2014",
+      },
+    }));
+    const blocks: Block[] = [
+      {
+        kind: "metrics",
+        items: [
+          { label: "Parquet files", value: String(files.length), tone: files.length > 0 ? "accent" : "neutral" },
+          { label: "Total size", value: totalBytes > 0 ? formatBytes(totalBytes) : "\u2014" },
+        ],
+      },
+      {
+        kind: "table",
+        title: "Files",
+        columns: [
+          { key: "name", label: "File" },
+          { key: "size", label: "Size", align: "right" },
+          { key: "note", label: "Note", priority: "secondary" },
+        ],
+        rows,
+        empty: "No Parquet files available.",
+      },
+    ];
+    return { view: { ...base, summary: `${files.length} files`, blocks } };
+  }
+
+  async function loadFile(name: string, base: View): Promise<{ view: View }> {
+    const listed = await opts.source.listFiles();
+    if (!listed.some((f) => f.name === name)) {
+      return {
+        view: {
+          ...base,
+          title: name,
+          summary: "File not found",
+          blocks: [
+            {
+              kind: "properties",
+              title: "Not found",
+              fields: [{ label: "File", value: `${sanitizeCell(name, 80)} is not available.`, tone: "bad" }],
+            },
+          ],
+        },
+      };
+    }
+
+    const bytes = await opts.source.readFile(name);
+    if (!bytes) {
+      return {
+        view: {
+          ...base,
+          title: name,
+          summary: "File unreadable",
+          blocks: [
+            {
+              kind: "properties",
+              title: "Unavailable",
+              fields: [{ label: "File", value: `Could not read ${sanitizeCell(name, 80)}.`, tone: "bad" }],
+            },
+          ],
+        },
+      };
+    }
+
+    const inspected = opts.parquetEngine.inspectBytes(bytes);
+    if (!inspected.ok) {
+      return {
+        view: {
+          ...base,
+          title: name,
+          summary: "Invalid Parquet",
+          blocks: [
+            {
+              kind: "properties",
+              title: "Inspect error",
+              fields: [
+                { label: "Code", value: sanitizeCell(inspected.code, 40), tone: "bad" },
+                { label: "Message", value: sanitizeCell(inspected.message, 160) },
+              ],
+            },
+          ],
+        },
+      };
+    }
+
+    const { meta, rowGroups, kv, raw } = inspected;
+    const blocks: Block[] = [
+      {
+        kind: "metrics",
+        items: [
+          { label: "Rows", value: String(meta.numRows), tone: "accent" },
+          { label: "Columns", value: String(meta.leafColumns) },
+          { label: "Row groups", value: String(meta.rowGroups) },
+          { label: "Compression", value: ratioLabel(meta.totalUncompressed, meta.totalCompressed), tone: "ok" },
+        ],
+      },
+      {
+        kind: "surface",
+        id: "parquet-schema",
+        mount: "parquet",
+        title: "Schema",
+        fallback: raw.slice(0, BLOCK_LIMITS.maxSurfaceFallback),
+        props: { full_file: meta.fullFile, version: meta.version },
+      },
+      {
+        kind: "table",
+        title: "Row groups",
+        columns: [
+          { key: "idx", label: "#", align: "right" },
+          { key: "rows", label: "Rows", align: "right" },
+          { key: "uncomp", label: "Uncompressed", align: "right", priority: "secondary" },
+          { key: "comp", label: "Compressed", align: "right" },
+          { key: "ratio", label: "Ratio", align: "right", priority: "secondary" },
+          { key: "cols", label: "Chunks", align: "right", priority: "secondary" },
+        ],
+        rows: rowGroups.slice(0, BLOCK_LIMITS.maxTableRows).map((rg) => ({
+          id: `rg-${rg.index}`,
+          cells: {
+            idx: String(rg.index),
+            rows: String(rg.numRows),
+            uncomp: formatBytes(rg.totalByteSize),
+            comp: formatBytes(rg.compressedSize),
+            ratio: ratioLabel(rg.totalByteSize, rg.compressedSize),
+            cols: String(rg.numColumns),
+          },
+        })),
+        empty: "No row groups.",
+      },
+    ];
+
+    if (kv.length > 0) {
+      blocks.push({
+        kind: "table",
+        title: "Key-value metadata",
+        columns: [
+          { key: "key", label: "Key" },
+          { key: "value", label: "Value" },
+        ],
+        rows: kv.slice(0, BLOCK_LIMITS.maxTableRows).map((item, i) => ({
+          id: `kv-${i}`,
+          cells: {
+            key: sanitizeCell(item.key, BLOCK_LIMITS.maxLabel),
+            value: sanitizeCell(item.value, BLOCK_LIMITS.maxText),
+          },
+        })),
+      });
+    }
+
+    if (meta.fullFile) {
+      const sample = opts.parquetEngine.sampleBytes(bytes, 50);
+      if (sample.ok && sample.headers.length > 0 && sample.rows.length > 0) {
+        const shownCols = sample.headers.slice(0, BLOCK_LIMITS.maxTableColumns);
+        blocks.push({
+          kind: "table",
+          title: "Sample rows",
+          columns: shownCols.map((h, i) => ({
+            key: `c${i}`,
+            label: sanitizeCell(h, BLOCK_LIMITS.maxLabel) || `col_${i}`,
+          })),
+          rows: sample.rows.slice(0, BLOCK_LIMITS.maxTableRows).map((r, ri) => {
+            const cells: Record<string, string> = {};
+            for (let ci = 0; ci < shownCols.length; ci++) {
+              cells[`c${ci}`] = sanitizeCell(r[ci] ?? "");
+            }
+            return { id: `row-${ri}`, cells };
+          }),
+        });
+      }
+    }
+
+    return {
+      view: {
+        ...base,
+        title: name,
+        summary: `${meta.numRows} rows · ${meta.leafColumns} cols · ${meta.rowGroups} row groups`,
+        blocks,
+      },
+    };
+  }
+
+  return {
+    id,
+    name: label,
+    icon: "layers",
+    about: "Inspect Parquet schemas, row groups, compression ratios, metadata, and uncompressed samples.",
+    entries: [],
+    ...(opts.shortcut ? { shortcut: opts.shortcut } : {}),
+    surfaces: { parquet: (block) => renderParquetSurface(block, opts.parquetEngine) },
+    operations: [
+      {
+        id: `${id}.file`,
+        command: `${baseCmd} file`,
+        title: "Inspect Parquet file",
+        summary: "Inspect Parquet schema, row groups, compression, and sample rows",
+        pack: id,
+        params: [{ name: "name", kind: "token", help: "Parquet file name" }],
+      },
+    ],
+    resolveView(command) {
+      const m = fileCmdRe.exec(command);
+      if (!m) return undefined;
+      return { command, title: m[1], summary: "Parquet file", layout: "detail", pack: id, sections: [] };
+    },
+    async loadView(command, base) {
+      if (command === baseCmd) return loadOverview(base);
+      const m = fileCmdRe.exec(command);
+      if (m) return loadFile(m[1], base);
+      return undefined;
+    },
+  };
+}
+
+export type ParquetPluginOptions = {
+  wasm: WebAssembly.Module;
+  source?: ParquetSource;
+  id?: string;
+  label?: string;
+  shortcut?: string;
+  tableWasm?: WebAssembly.Module;
+};
+
+export function parquetPlugin(opts: ParquetPluginOptions): Plugin {
+  const parquetEngine = createParquetEngine(opts.wasm);
+  const tableEngine = opts.tableWasm ? createTableEngine(opts.tableWasm) : undefined;
+  return {
+    id: opts.id ?? "parquet",
+    surfaces: { parquet: (block) => renderParquetSurface(block, parquetEngine) },
+    ...(opts.source
+      ? {
+          packs: () => [
+            parquetPack({
+              source: opts.source!,
+              parquetEngine,
+              tableEngine,
+              id: opts.id,
+              label: opts.label,
+              shortcut: opts.shortcut,
+            }),
+          ],
+        }
+      : {}),
+  };
+}

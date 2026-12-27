@@ -13,14 +13,18 @@ import {
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
 import {
+  bytesToBase64,
   createDbEngine,
   createDiffEngine,
   createLogsEngine,
   createMarkdownEngine,
+  createParquetEngine,
   createTableEngine,
   encodeDiffPayload,
   encodeLogsPayload,
   encodeMarkdownPayload,
+  encodeParquetInspectPayload,
+  encodeParquetSamplePayload,
   encodeSqlGuardPayload,
   encodeSqlHighlightPayload,
   encodeSqlPlanPayload,
@@ -28,11 +32,14 @@ import {
   parseDiffOutput,
   parseLogsOutput,
   parseMarkdownOutput,
+  parseParquetInspectOutput,
+  parseParquetSampleOutput,
   parseSqlGuardOutput,
   parseSqlHighlightOutput,
   parseSqlPlanOutput,
   parseTableOutput,
 } from "../src/canary/plugins.ts";
+import { buildParquetFixture } from "../test/parquet-fixture.ts";
 import { createTasksEngine, encodeTasksPayload, parseTasksOutput } from "../src/canary/tasks/engine.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
@@ -54,6 +61,7 @@ const diffNative = compileAndTest("src/canary/plugins/diff.rs", "diff-plugin");
 const logsNative = compileAndTest("src/canary/plugins/logs.rs", "logs-plugin");
 const tableNative = compileAndTest("src/canary/plugins/table.rs", "table-plugin");
 const dbNative = compileAndTest("src/canary/plugins/db.rs", "db-plugin");
+const parquetNative = compileAndTest("src/canary/plugins/parquet.rs", "parquet-plugin");
 const tasksNative = compileAndTest("src/canary/tasks/engine.rs", "tasks-engine");
 
 const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
@@ -63,6 +71,7 @@ const diffEngine = createDiffEngine(loadMod("dist/canary/diff.wasm"));
 const logsEngine = createLogsEngine(loadMod("dist/canary/logs.wasm"));
 const tableEngine = createTableEngine(loadMod("dist/canary/table.wasm"));
 const dbEngine = createDbEngine(loadMod("dist/canary/db.wasm"));
+const parquetEngine = createParquetEngine(loadMod("dist/canary/parquet.wasm"));
 const tasksEngine = createTasksEngine(loadMod("dist/canary/tasks.wasm"));
 const demo = catalog();
 const local = checkout(["a".repeat(40), "12345", "Commit", ""].join("\0"));
@@ -267,7 +276,7 @@ for (const opts of [
 }
 
 // Core resolve.wasm intentionally excludes extracted plugin modes.
-for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n"]) {
+for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n", "INSPECT\n", "SAMPLE\n"]) {
   assert.equal(execFileSync(native, { input: mode, encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.", mode);
 }
 
@@ -397,4 +406,11 @@ const planSteps = [
 const planNative = execFileSync(dbNative, { input: encodeSqlPlanPayload(planSteps), encoding: "utf8" });
 assert.deepEqual(dbEngine.analyzePlan(planSteps), parseSqlPlanOutput(planNative), "PLAN parity mismatch");
 
-console.log(`${commands.length} catalog commands + microkernel + 6 standalone Rust/Wasm plugins matched on native Rust and Wasm`);
+// PARQUET plugin parity (native vs Wasm).
+const pqB64 = bytesToBase64(buildParquetFixture());
+const pqInspNative = execFileSync(parquetNative, { input: encodeParquetInspectPayload(pqB64), encoding: "utf8" });
+assert.deepEqual(parquetEngine.inspectBase64(pqB64), parseParquetInspectOutput(pqInspNative), "PARQUET INSPECT parity mismatch");
+const pqSampNative = execFileSync(parquetNative, { input: encodeParquetSamplePayload(pqB64, 10), encoding: "utf8" });
+assert.deepEqual(parquetEngine.sampleBase64(pqB64, 10), parseParquetSampleOutput(pqSampNative), "PARQUET SAMPLE parity mismatch");
+
+console.log(`${commands.length} catalog commands + microkernel + 7 standalone Rust/Wasm plugins matched on native Rust and Wasm`);
