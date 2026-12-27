@@ -231,3 +231,77 @@ test("hosted SQL runner reads this instance's DB only when db.wasm is given, and
   const off = createHostedWorker({ wasm: mod("resolve"), authOverrides: { fetchFn: jwksFetch } });
   assert.doesNotMatch((await run(off, "SELECT 1")).headers.get("location") ?? "", /run/);
 });
+
+test("Database page loads beside D1's own unreadable tables, and a failed read says so", async (t) => {
+  if (!existsSync("dist/canary/db.wasm")) {
+    t.skip("dist/canary/db.wasm not built (run pnpm canary:build first)");
+    return;
+  }
+  t.mock.method(console, "error", () => {});
+  const mod = (name: string) => new WebAssembly.Module(readFileSync(`dist/canary/${name}.wasm`));
+  const { DB, raw } = openDb({ path: ":memory:" });
+  raw.exec('CREATE TABLE "_cf_KV" (key TEXT PRIMARY KEY, value BLOB)');
+  let refuse = /_cf_KV/;
+  const d1 = new Proxy(DB, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (sql: string) => {
+          if (refuse.test(sql)) throw new Error("D1_ERROR: not authorized: SQLITE_AUTH");
+          return target.prepare(sql);
+        };
+      }
+      const v = Reflect.get(target, prop);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  const aud = "canary-aud";
+  const { jwksFetch, sign } = await makeJwtSigner("wk3", "https://team.cloudflareaccess.com", aud);
+  const headers = { "cf-access-jwt-assertion": await sign({ email: "alice@example.com" }) };
+  const env: HostedBindings = {
+    DB: d1,
+    CF_ACCESS_TEAM: "team",
+    CF_ACCESS_AUD: aud,
+    ALLOWED_EMAILS: "alice@example.com",
+    CANARY_REPOS: "owner/app",
+    REPO_OWNERS: "owner",
+  };
+  const worker = createHostedWorker({ wasm: mod("resolve"), dbWasm: mod("db"), tableWasm: mod("table"), authOverrides: { fetchFn: jwksFetch } });
+  const page = async (q: string) =>
+    (await worker.fetch(new Request(`https://dovre.example.com/?q=${encodeURIComponent(q)}`, { headers }), env)).text();
+
+  // Every table is linked (names that start with _ are listed without a link).
+  const names = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_*'").all() as { name: string }[];
+  const overview = await page("packs db");
+  assert.match(overview, /Schema objects/);
+  assert.match(overview, /name="field_sql"/);
+  for (const { name } of names) assert.ok(overview.includes(`packs%20db%20table%20${name}`) || overview.includes(`packs+db+table+${name}`), name);
+  assert.doesNotMatch(overview, /_cf_KV/);
+  assert.match(await page("packs db table settings"), /Sample rows/);
+
+  refuse = /sqlite_master/;
+  assert.match(await page("packs db"), /The latest details couldn&#39;t be read|The latest details couldn't be read/);
+});
+
+test("a failed start answers 503 and the next request starts afresh", async (t) => {
+  const wasmPath = "dist/canary/resolve.wasm";
+  if (!existsSync(wasmPath)) {
+    t.skip("dist/canary/resolve.wasm not built (run pnpm canary:build first)");
+    return;
+  }
+  const logged = t.mock.method(console, "error", () => {});
+  let fail = true;
+  const worker = createHostedWorker({
+    wasm: new WebAssembly.Module(readFileSync(wasmPath)),
+    extraPacks: () => {
+      if (fail) throw new Error("secret detail");
+      return [];
+    },
+  });
+  const get = () => worker.fetch(new Request("https://dovre.example.com/"), { CANARY_REPOS: "owner/app" });
+  const down = await get();
+  assert.equal(down.status, 503);
+  assert.doesNotMatch(await down.text(), /secret detail/);
+  assert.equal(logged.mock.callCount(), 1);
+  fail = false;
+  assert.equal((await get()).status, 404);
+});

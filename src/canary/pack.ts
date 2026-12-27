@@ -277,9 +277,11 @@ export async function openView(
         ...(actions ? { actions: validateActions(actions, `load(${base.pack}).actions`) } : {}),
       },
     };
-  } catch {
+  } catch (err) {
+    console.error(`load(${base.pack}) failed:`, err);
     const problem = "The latest details couldn't be read.";
     const note: Block = { kind: "properties", title: "Not up to date", fields: [{ label: "Latest", value: problem, tone: "bad" }] };
-    return { view: base.blocks ? { ...base, blocks: [note, ...base.blocks] } : base, problem };
+    const bare = !base.blocks && base.sections.length === 0;
+    return { view: base.blocks || bare ? { ...base, blocks: [note, ...(base.blocks ?? [])] } : base, problem };
   }
 }
