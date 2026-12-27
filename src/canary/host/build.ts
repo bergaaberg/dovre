@@ -11,10 +11,12 @@ import type { Deploy } from "../../sources/ghe.ts";
 import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
 import { deploysCanaryPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, toCanaryPacks, type GitHubSnapshot } from "../github.ts";
-import { workspace, type CanaryPack, type Entry, type Workspace } from "../pack.ts";
+import { workspace, type CanaryPack, type Workspace } from "../pack.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
-import type { CanaryHost, CanaryHostOptions, CheckoutTarget } from "./types.ts";
+import { tasksCanaryPack, tasksContributions } from "../tasks.ts";
+import { commitsPack } from "./commits.ts";
+import type { CanaryHost, CanaryHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
 
 const REPO_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
 
@@ -24,38 +26,6 @@ function normalizeRepo(repo: string, owners: string): string {
     throw new Error(`Repository outside REPO_OWNERS: ${repo}`);
   }
   return clean;
-}
-
-function commitsPack(log: string, repoLabel: string, at: number): CanaryPack {
-  const fields = log ? log.split("\0") : [""];
-  const entries: Entry[] = [];
-  if (fields.pop() === "" && fields.length % 3 === 0) {
-    for (let i = 0; i < fields.length; i += 3) {
-      const hash = fields[i];
-      const date = new Date(Number(fields[i + 1]) * 1000);
-      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash) || !Number.isFinite(date.getTime())) continue;
-      const day = date.toISOString().slice(0, 10);
-      const title = fields[i + 2].replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "").trim();
-      entries.push({
-        id: hash.slice(0, 12),
-        group: day,
-        title: title.slice(0, 240) || "Untitled commit",
-        note: `${repoLabel} · ${hash.slice(0, 12)}`,
-        detail: hash,
-        detailNote: i === 0 ? "HEAD" : "Commit SHA",
-      });
-    }
-  }
-  return {
-    id: "commits",
-    name: "Commits",
-    icon: "branch",
-    layout: "timeline",
-    shortcut: "c",
-    about: `Recent commits for active checkout ${repoLabel}.`,
-    summary: entries.length ? `${entries.length} commit${entries.length === 1 ? "" : "s"} · ${repoLabel}` : `No commits · ${repoLabel}`,
-    entries,
-  };
 }
 
 export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryHost> {
@@ -85,12 +55,33 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
 
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
     const active = getActiveCheckout();
-    packs.push(commitsPack(gitLog, active?.label ?? activeRepo, at));
+    packs.push(commitsPack(gitLog, active?.label ?? activeRepo));
 
     if (statuses.github?.data) {
       const ghSnap = statuses.github.data as GitHubSnapshot;
       packs.push(...toCanaryPacks(ghSnap));
       contributions.push(...githubContributions(ghSnap));
+    }
+
+    if (statuses.tasks && statuses.tasks.state !== "offline") {
+      const payload = (statuses.tasks.data as TasksPayload | null) ?? { tasks: [], runs: [] };
+      packs.push(
+        tasksCanaryPack({
+          ...payload,
+          viewer: opts.viewer ?? "",
+          rexEnabled: opts.rexControlEnabled !== false,
+          harnesses: opts.rexAgents,
+          now: at,
+        }),
+      );
+      contributions.push(
+        tasksContributions({
+          ...payload,
+          now: at,
+          stale: statuses.tasks.state === "stale",
+          error: statuses.tasks.error,
+        }),
+      );
     }
 
     if (statuses.deploys && statuses.deploys.state !== "offline") {
@@ -115,6 +106,8 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
       packs.push(pack);
       contributions.push(contribution);
     }
+
+    if (opts.extraPacks) packs.push(...opts.extraPacks());
 
     return workspace(label, packs, () => {
       const home = projectHomeViews(contributions, { now: at, timeZone });
@@ -160,6 +153,14 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
           return { deploys, log };
         },
         isEmpty: (data) => (data as { deploys: Deploy[] }).deploys.length === 0,
+      },
+      {
+        id: "tasks",
+        label: "Tasks",
+        enabled: Boolean(opts.loadTasks),
+        intervalMs: opts.loadTasks ? refreshMs : 0,
+        load: () => opts.loadTasks!(),
+        isEmpty: (data) => (data as TasksPayload).tasks.length === 0,
       },
       {
         id: "agents",

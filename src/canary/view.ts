@@ -19,6 +19,7 @@ const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130
 
 export type CanarySkin = "editorial" | "workbench";
 export const CANARY_SKINS: readonly CanarySkin[] = ["editorial", "workbench"];
+export type CheckoutSwitcher = { active: string; options: readonly { repo: string; label: string }[] };
 
 export function normalizeSkin(raw?: string): CanarySkin {
   return raw === "workbench" ? "workbench" : "editorial";
@@ -35,6 +36,7 @@ export function canaryPage(
   skin: CanarySkin = "editorial",
   live = false,
   actFeedback?: ActionFeedback,
+  checkout?: CheckoutSwitcher,
 ) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
@@ -192,10 +194,22 @@ export function canaryPage(
   if (altSkin !== "editorial") skinParams.set("skin", altSkin);
   if (inspect?.source.command) skinParams.set("from", inspect.source.command);
   const skinHref = safeUrl("/?" + skinParams);
+  const switcher = checkout && checkout.options.length > 1
+    ? html`<form method="post" action="/checkout" class="cx-checkout-form">
+        <input type="hidden" name="q" value="${v.command}">
+        <input type="hidden" name="mode" value="${terminal ? "terminal" : "workspace"}">
+        ${skin !== "editorial" ? html`<input type="hidden" name="skin" value="${skin}">` : ""}
+        <select name="repo" aria-label="Active repository">
+          ${checkout.options.map((opt) => html`<option value="${opt.repo}"${opt.repo === checkout.active ? html` selected` : ""}>${opt.label}</option>`)}
+        </select>
+        <button type="submit">Switch</button>
+      </form>`
+    : "";
   const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}" data-live="${String(live)}">
     <div id="cx-live-status" class="cx-live-banner" role="status" aria-live="polite"></div>
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
+    ${switcher}
     <a class="cx-skin-toggle" href="${skinHref}" aria-label="Switch theme">${altSkin === "workbench" ? "Workbench" : "Editorial"}</a>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>

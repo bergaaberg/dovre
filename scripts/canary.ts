@@ -23,7 +23,9 @@ if (mode === "build" || !existsSync(wasm) || newestRust > statSync(wasm).mtimeMs
 }
 if (mode !== "build") {
   const resolve = resolver(new WebAssembly.Module(readFileSync(wasm)));
-  const local = args[0] === "--checkout";
+  const isLive = args[0] === "--live";
+  if (isLive) args.shift();
+  const local = !isLive && args[0] === "--checkout";
   if (local) args.shift();
   const log = local ? execFileSync("git", [
     "--no-lazy-fetch", "log", "--no-show-signature", "--no-notes", "--no-patch", "-30", "-z",
@@ -31,13 +33,15 @@ if (mode !== "build") {
   ], { encoding: "utf8", timeout: 5000 }) : "";
   const useRex = local && args[0] === "--rex";
   if (useRex) args.shift();
+  const live = isLive ? await (await import("./canary-live.ts")).localLive(mode === "serve") : undefined;
   const desk = useRex ? await (await import("./canary-rex.ts")).localRex(log, mode === "serve") : undefined;
-  const views = desk?.current() ?? (local ? checkout(log) : catalog());
+  const views = live?.host.current() ?? desk?.current() ?? (local ? checkout(log) : catalog());
   if (mode === "serve") {
     const token = randomUUID();
-    const app = createCanary(resolve, token, views, desk);
-    serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 4849 }, ({ port }) => {
-      console.log("Dovre canary · " + views.label + "\nhttp://127.0.0.1:" + port + "/login?tk=" + token);
+    const port = Number(process.env.CANARY_PORT) || 4849;
+    const app = createCanary(resolve, token, views, desk, live?.act, live?.host);
+    serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, ({ port: bound }) => {
+      console.log("Dovre canary · " + views.label + "\nhttp://127.0.0.1:" + bound + "/login?tk=" + token);
     });
   } else {
     const input = args.filter(x => x !== "--json").join(" ") || "now";
@@ -49,5 +53,6 @@ if (mode !== "build") {
     } else {
       console.log(args.includes("--json") ? JSON.stringify(view) : plain(view));
     }
+    live?.close();
   }
 }
