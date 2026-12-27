@@ -28,6 +28,7 @@ export type CanaryHostOptions = {
   activeRepo?: string;
   loadGit?: (checkout: CheckoutTarget) => Promise<string>;
   loadCommits?: (repo: string) => Promise<string>;
+  loadCommitDiff?: (repo: string, sha: string) => Promise<string | undefined>;
   refreshActionEnabled?: boolean;
   github?: Pick<Ghe, "rest">;
   viewerLogin?: string;

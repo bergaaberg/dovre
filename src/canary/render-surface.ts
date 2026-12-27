@@ -90,6 +90,26 @@ export function renderSurface(block: SurfaceBlock, engine?: CommandEngine): Chil
     }
   }
 
+  if (engine && typeof engine.analyzeLogs === "function" && block.mount === "terminal") {
+    const parsed = engine.analyzeLogs(block.fallback, 300);
+    if (parsed.entries.length > 0) {
+      return html`<div class="cx-surface" data-surface-mount="${block.mount}" data-surface-id="${block.id}" data-surface-props="${propsJson}" data-surface-ssr="true">
+        <div class="cx-surface-head">
+          <span class="cx-surface-badge">${block.mount}</span>
+          <span class="cx-log-stat"><span class="cx-tone-bad">${parsed.errors} err</span> · <span class="cx-tone-warn">${parsed.warns} warn</span> · ${parsed.totalLines} lines</span>
+        </div>
+        ${parsed.topErrors.length > 0
+          ? html`<div class="cx-log-clusters">${parsed.topErrors.slice(0, 3).map((c) =>
+              html`<div class="cx-log-cluster"><span class="cx-badge cx-tone-bad">${c.count}×</span><span>${c.signature}</span></div>`,
+            )}</div>`
+          : ""}
+        <div class="cx-surface-body">${parsed.entries.map((entry) =>
+          html`<div class="cx-log-line" data-level="${entry.level}"><span class="cx-log-num">${entry.lineNum}</span>${entry.location ? html`<span class="cx-log-loc">${entry.location}</span>` : ""}<span>${entry.text}</span></div>`,
+        )}</div>
+      </div>`;
+    }
+  }
+
   return html`<div class="cx-surface" data-surface-mount="${block.mount}" data-surface-id="${block.id}" data-surface-props="${propsJson}">
     <div class="cx-surface-head"><span class="cx-surface-badge">${block.mount}</span></div>
     <pre class="cx-surface-fallback">${block.fallback}</pre>

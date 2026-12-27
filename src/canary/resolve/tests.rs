@@ -185,3 +185,52 @@ fn tasks_query_enforces_privacy_stages_filters_sorts_and_counts() {
     let closed_out = exec(&payload.replace("\tpriority\t\t0\n", "\tupdated\t\t1\n"));
     assert!(closed_out.lines().nth(1).unwrap() == "ROW\t4\tdone");
 }
+
+#[test]
+fn logs_classifies_folds_stacks_extracts_locations_and_clusters_errors() {
+    let raw = concat!(
+        "LOGS\n20\n",
+        "INFO server started on port 4849\n",
+        "WARN cache stale for key foo\n",
+        "ERROR request 12345 failed at src/api.ts:42\n",
+        "    at handleRequest (src/server.ts:91)\n",
+        "    at dispatch (src/router.ts:12)\n",
+        "ERROR request 99999 failed at src/api.ts:42\n",
+        "INFO ok\twith\ttabs\n",
+    );
+    let out = exec(raw);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], "SUMMARY\t7\t2\t1\t2\t1", "{out}");
+    assert!(lines[1].starts_with("TOP\t2\t3\tERROR request # failed at src/api.ts:#"), "{out}");
+    assert!(lines.iter().any(|l| l.starts_with("ENTRY\t3\terror\t2\tsrc/api.ts:42\t")), "{out}");
+    assert!(lines.iter().any(|l| l.ends_with("\tINFO ok\twith\ttabs")), "{out}");
+}
+
+#[test]
+fn table_filters_sorts_numerically_and_exports_safe_csv() {
+    let raw = concat!(
+        "TABLE\n",
+        "amount\tdesc\t\t\t\t0\t1\t1\n",
+        "HDR\tname\tamount\tshare\tnote\n",
+        "ROW\t0\tAlpha\t$90\t2.1%\t=SUM(A1)\n",
+        "ROW\t1\tBeta\t$1,200\t12.5%\t-42\n",
+        "ROW\t2\tGamma\t$350\t5.0%\thello, \"world\"\n",
+    );
+    let out = exec(raw);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], "META\t3\t3", "{out}");
+    assert_eq!(&lines[1..4], &["IDX\t1", "IDX\t2", "IDX\t0"], "{out}");
+    assert_eq!(lines[4], "CSV\tname,amount,share,note");
+    assert_eq!(lines[5], "CSV\tBeta,\"$1,200\",12.5%,-42");
+    assert_eq!(lines[6], "CSV\tGamma,$350,5.0%,\"hello, \"\"world\"\"\"");
+    assert_eq!(lines[7], "CSV\tAlpha,$90,2.1%,'=SUM(A1)");
+
+    let fuzzy = exec(concat!(
+        "TABLE\n",
+        "\tasc\t\t\tgamam\t0\t0\t1\n",
+        "HDR\tname\tamount\n",
+        "ROW\t0\tAlpha\t$90\n",
+        "ROW\t1\tGamma\t$350\n",
+    ));
+    assert_eq!(fuzzy, "META\t2\t1\nIDX\t1");
+}

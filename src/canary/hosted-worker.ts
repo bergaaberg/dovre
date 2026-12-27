@@ -78,6 +78,35 @@ type Runtime = {
 const DEFAULT_REFRESH_TTL_MS = 60_000;
 
 type RawCommit = { sha?: string; commit?: { message?: string; author?: { date?: string } } };
+type RawCommitDetail = { files?: { filename?: unknown; status?: unknown; patch?: unknown }[] };
+
+async function loadGitHubCommitDiff(ghe: Ghe, repo: string, sha: string): Promise<string | undefined> {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) return undefined;
+  try {
+    const detail = await ghe.rest<RawCommitDetail>(`/repos/${repo}/commits/${sha}`);
+    if (!Array.isArray(detail?.files) || detail.files.length === 0) return undefined;
+    const chunks: string[] = [];
+    let len = 0;
+    for (const f of detail.files) {
+      if (len >= 15_000) break;
+      const name = typeof f?.filename === "string" ? f.filename.replace(/[\x00-\x1f\x7f]/g, "").trim() : "";
+      if (!name) continue;
+      let chunk = "";
+      if (typeof f.patch === "string" && f.patch.trim()) {
+        chunk = `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n${f.patch.replace(/\r\n/g, "\n")}`;
+      } else if (f.status === "modified" || f.status === "added" || f.status === "removed") {
+        chunk = `diff --git a/${name} b/${name}\nBinary files a/${name} and b/${name} differ`;
+      }
+      if (!chunk) continue;
+      const piece = chunk.slice(0, 15_000 - len);
+      chunks.push(piece);
+      len += piece.length + 1;
+    }
+    return chunks.length > 0 ? chunks.join("\n") : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 async function loadGitHubCommits(ghe: Ghe, repo: string): Promise<string> {
   const rows = await ghe.rest<RawCommit[]>(`/repos/${repo}/commits?per_page=15`);
@@ -153,6 +182,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
+      loadCommitDiff: ghe ? (repo, sha) => loadGitHubCommitDiff(ghe, repo, sha) : undefined,
       loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
       loadDeployLog: env.DB ? () => recentActions(env.DB!, 20).catch(() => []) : undefined,
       approveDeploys: Boolean(ghe && env.DB),

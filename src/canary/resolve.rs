@@ -18,6 +18,8 @@ mod diff_marks;
 mod dispatch;
 #[path = "resolve/fuzzy.rs"]
 mod fuzzy;
+#[path = "resolve/logs.rs"]
+mod logs;
 #[path = "resolve/markdown.rs"]
 mod markdown;
 #[path = "resolve/rank.rs"]
@@ -26,6 +28,8 @@ mod rank;
 mod schema;
 #[path = "resolve/search.rs"]
 mod search;
+#[path = "resolve/table.rs"]
+mod table;
 #[path = "resolve/tasks.rs"]
 mod tasks;
 
@@ -44,6 +48,8 @@ pub(crate) fn exec(input: &str) -> String {
         "DIFF" => diff::do_diff(rest),
         "MARKDOWN" => markdown::do_markdown(rest),
         "TASKS" => tasks::do_tasks(rest),
+        "LOGS" => logs::do_logs(rest),
+        "TABLE" => table::do_table(rest),
         "RESOLVE" | "COMPLETE" => {
             let mut lines = rest.split('\n');
             let raw = lines.next().unwrap_or("");
