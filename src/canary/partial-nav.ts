@@ -86,7 +86,7 @@ if (!prompt) {
     if (!link || link.target || link.hasAttribute("download")) return;
     if (link.matches('[data-mode], .cx-skin-toggle') || link.closest('nav[aria-label="Mode"]')) return;
     const isScoped = link.matches("[data-step], [data-return], .cx-card") ||
-      Boolean(link.closest(".cx-inspect, .cx-frame aside, .cx-table, .cx-rows"));
+      Boolean(link.closest(".cx-inspect, .cx-frame aside, .cx-table, .cx-rows, .cx-tabs-bar"));
     if (!isScoped) return;
     let parsed;
     try { parsed = new URL(link.href, location.href); } catch { return; }

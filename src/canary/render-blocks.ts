@@ -12,6 +12,7 @@ import type {
   MetricsBlock,
   PropertiesBlock,
   TableBlock,
+  TabsBlock,
   Tone,
 } from "./blocks.ts";
 import { renderChart } from "./render-chart.ts";
@@ -106,6 +107,12 @@ function renderColumns(block: ColumnsBlock, href: BlockHref, source: string): Ch
   </div>`)}</div>`;
 }
 
+function renderTabs(block: TabsBlock, href: BlockHref, source: string): Child {
+  return html`<nav class="cx-tabs-bar" aria-label="${block.title ?? "Views"}">${block.items.map((item) =>
+    html`<a class="cx-tab ${toneClass(item.tone)}" href="${href(item.command, false, source)}"${item.active ? html` aria-current="page"` : ""}><span>${item.label}</span>${item.count !== undefined ? html`<small class="cx-tab-count">${item.count}</small>` : ""}</a>`,
+  )}</nav>`;
+}
+
 function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
   let body: Child;
   switch (block.kind) {
@@ -116,6 +123,7 @@ function renderLeaf(block: LeafBlock, href: BlockHref, source: string): Child {
     case "properties": body = renderProperties(block, href, source); break;
     case "columns": body = renderColumns(block, href, source); break;
     case "stream": body = renderStream(block); break;
+    case "tabs": body = renderTabs(block, href, source); break;
   }
   return block.title
     ? html`<section class="cx-section"><h2>${block.title}</h2>${body}</section>`

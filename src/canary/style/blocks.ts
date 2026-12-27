@@ -72,4 +72,8 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-stream-entry { padding: 10px 12px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); }
 .cx-stream-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; font: 500 12px var(--cx-mono); color: var(--cx-muted); }
 .cx-stream-text { margin: 0; font: 400 13px/1.5 var(--cx-mono); color: var(--cx-ink); white-space: pre-wrap; word-break: break-word; }
+.cx-tabs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0; padding: 6px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-surface); }
+.cx .cx-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: var(--cx-radius-sm); font: 500 13px var(--cx-sans); text-decoration: none; white-space: nowrap; }
+.cx .cx-tab[aria-current="page"] { background: var(--cx-raised); color: var(--cx-accent); font-weight: 600; border: 1px solid var(--cx-edge); }
+.cx-tab-count { display: inline; font: 500 12px var(--cx-mono); color: var(--cx-muted); }
 `;

@@ -158,6 +158,20 @@ export type StreamBlock = {
   empty?: string;
 };
 
+export type TabItem = {
+  label: string;
+  command: string;
+  count?: number;
+  active?: boolean;
+  tone?: Tone;
+};
+
+export type TabsBlock = {
+  kind: "tabs";
+  title?: string;
+  items: TabItem[];
+};
+
 export type LeafBlock =
   | MetricsBlock
   | BarBlock
@@ -165,7 +179,8 @@ export type LeafBlock =
   | TableBlock
   | PropertiesBlock
   | ColumnsBlock
-  | StreamBlock;
+  | StreamBlock
+  | TabsBlock;
 
 export type SectionBlock = {
   kind: "section";
@@ -190,6 +205,7 @@ export const BLOCK_LIMITS = {
   maxChartSeries: 6,
   maxStreamEntries: 100,
   maxStreamText: 2000,
+  maxTabs: 12,
   maxBulkItems: 50,
   maxTableColumns: 10,
   maxTableRows: 200,

@@ -61,6 +61,10 @@ export function renderTerminalBlocks(
         return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.entries.length > 0
           ? block.entries.slice(-8).map((entry) => line(entry.label ?? entry.role, entry.text.replace(/\s+/g, " ").trim()))
           : line(block.empty ?? "No output yet.", "")}</section>`;
+      case "tabs":
+        return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.items.map((item) =>
+          line(`${item.active ? "• " : ""}${item.label}`, item.count !== undefined ? String(item.count) : "", item.command),
+        )}</section>`;
     }
   };
   return html`${blocks.map((block) =>

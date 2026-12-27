@@ -111,7 +111,28 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
       };
     });
 
+  const taskTabsBlock = (mode: "list" | "board", activeStage?: TaskStage): Block => {
+    const count = (s: TaskStage) => visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === s).length;
+    const openCount = visible.filter((t) => isOpenTask(t)).length;
+    return {
+      kind: "tabs",
+      title: "Task views",
+      items: [
+        { label: "List", command: "packs tasks", count: openCount, active: mode === "list" && !activeStage },
+        { label: "Board", command: "packs tasks board", count: openCount, active: mode === "board" && !activeStage },
+        ...(["review", "running", "ready", "blocked", "inbox"] as const).map((s) => ({
+          label: STAGE_LABEL[s],
+          command: `packs tasks board --stage ${s}`,
+          count: count(s),
+          active: activeStage === s,
+          tone: STAGE_TONE[s],
+        })),
+      ],
+    };
+  };
+
   const buildListBlocks = (items: readonly TaskRecord[]): Block[] => [
+    taskTabsBlock("list"),
     ...summaryBlocks(visible, runMap, blockedIds),
     {
       kind: "table",
@@ -156,7 +177,7 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
       layout: "board",
       pack: "tasks",
       sections: columns.map((c) => ({ title: c.title, rows: c.items.map((i) => ({ title: i.title, note: i.note ?? "", command: i.command, icon: "tasks" as const })) })),
-      blocks: [...summaryBlocks(visible, runMap, blockedIds), { kind: "columns", title: "Workflow stages", columns }],
+      blocks: [taskTabsBlock("board", filter.stage), ...summaryBlocks(visible, runMap, blockedIds), { kind: "columns", title: "Workflow stages", columns }],
       actions: taskPageActions(),
     };
   };
