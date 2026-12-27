@@ -54,8 +54,8 @@ wrangler secret put VAPID_SUBJECT      # e.g. mailto:ops@example.com
 
 Uncomment the `services` block in `wrangler.jsonc` to bind `SKRIBB`.
 
-- **RPC `Ops` entrypoint**: bind it and nothing more. `createHostedCanaryWorker` reads its six reports (`oversikt`, `helse`, `skribenter`, `inntekt`, `vekst`, `domener`) and calls `suspender` / `gjenopprett` as the operator Access verified (`src/canary/skribb/rpc.ts`).
-- **HTTP `/ops/*` entrypoint**: `GET /ops/snapshot[?skip=vekst]` answers `{ generatedAt, reports: { <name>: { data } | { error } } }`, and `POST /ops/accounts/:id/status` takes `{ "status": "active" | "paused" }`.
+- **RPC `Ops` entrypoint**: bind it and nothing more. `createHostedCanaryWorker` reads its six reports (`oversikt`, `helse`, `skribenter`, `inntekt`, `vekst`, `domener`), looks up one customer (`kunde`) when their page is opened, and writes (`suspender`, `gjenopprett`, `gjenopprettKonto`, `pakke`, `opphevSperre`) as the operator Access verified (`src/canary/skribb/rpc.ts`, `rpc-writes.ts`). A customer's record is kept nowhere.
+- **HTTP `/ops/*` entrypoint**: `GET /ops/snapshot[?skip=vekst]` answers `{ generatedAt, reports: { <name>: { data } | { error } } }`, and `POST /ops/accounts/:id/status` takes `{ "status": "active" | "paused" }`. `GET /ops/customer?q=` answers as `Ops.kunde` does. The other writes are `POST /ops/accounts/:id/restore` (`{ "type": "writer" | "reader" }`), `POST /ops/accounts/:id/plan` (`{ "plan": "mer" }`, empty to remove it) and `POST /ops/email/unblock` (`{ "address" }`).
 
 A report that fails says so on its tab. If it worked earlier, its last answer stays up, marked with the time it's from; a failure never shows as a zero.
 

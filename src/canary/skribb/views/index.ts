@@ -12,6 +12,7 @@ import { overviewBlocks } from "./overview.ts";
 import { revenueBlocks } from "./revenue.ts";
 
 export { accountEntry, type AccountPick } from "./accounts.ts";
+export { field, recordActions, recordBlocks, recordFields, standing, unread } from "./customer.ts";
 export type { Ctx } from "./kit.ts";
 
 /** What each tab's count is, when it could be read. */

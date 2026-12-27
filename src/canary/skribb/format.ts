@@ -68,6 +68,15 @@ export function ago(ts: string | null | undefined, now: number): string {
   return min < 60 ? `${min} min ago` : `${hours(min / 60)} ago`;
 }
 
+/** How long after signup something came: «+40 min», «+3 h». Empty for the signup itself. */
+export function since(signup: string | null | undefined, ts: string): string {
+  const from = timeOf(signup);
+  const to = timeOf(ts);
+  if (from === null || to === null || to <= from) return "";
+  const min = Math.floor((to - from) / 60_000);
+  return min < 60 ? `+${min} min` : min < 48 * 60 ? `+${Math.floor(min / 60)} h` : `+${Math.floor(min / 1440)} d`;
+}
+
 export function millis(ms: number): string {
   return ms <= 0 ? "—" : ms < 1000 ? `${Math.round(ms)} ms` : ms < 90_000 ? `${Math.round(ms / 100) / 10} s` : `${Math.round(ms / 60_000)} min`;
 }

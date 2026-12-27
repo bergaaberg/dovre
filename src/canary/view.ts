@@ -158,17 +158,20 @@ export function canaryPage(
         ${ConfirmSubmit({ label, question, kind: "agents.rex", primary: true })}
       </form></div>`;
   };
+  /** On a long record the actions, and what the last one did, would be out of sight at the end. */
+  const long = (v.blocks?.length ?? 0) > 4;
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
       <article aria-labelledby="cx-title">
         <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
+        ${long ? actions() : ""}
         ${v.blocks?.length
           ? renderBlocks(v.blocks, href, inspect.source.command)
           : v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
-        ${actions()}
+        ${long ? "" : actions()}
         <a class="cx-open-term" href="${href(v.command, true, inspect.source.command)}">${icon("agents")} Open in Terminal</a>
       </article>
     </div>`;

@@ -41,6 +41,8 @@ export type ActionDescriptor = {
   tone?: Tone;
   fields?: ActionField[];
   bulk?: BulkActionSpec;
+  /** What the write acts on, for its handler. Taken from the view on the server, never from the form. */
+  target?: Record<string, string>;
 };
 
 export type MetricItem = {

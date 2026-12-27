@@ -13,7 +13,8 @@ const TONES = new Set<string>(["neutral", "ok", "warn", "bad", "accent"]);
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$/;
 const KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 const WRITE_KIND_RE = /^[a-z][a-z0-9._-]{0,63}$/;
-const COMMAND_RE = /^[a-zA-Z0-9-]+(?: [a-zA-Z0-9-]+)*(?: --[a-z][a-z0-9-]* [a-zA-Z0-9-]+)*$/;
+/** The last positional word may be an email address. */
+const COMMAND_RE = /^[a-zA-Z0-9-]+(?: [a-zA-Z0-9-]+)*(?: [a-zA-Z0-9][a-zA-Z0-9._@+-]*)?(?: --[a-z][a-z0-9-]* [a-zA-Z0-9-]+)*$/;
 const CONTROL_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 const HTML_TAG_RE = /<\/?[a-zA-Z!][^>]*>/;
 const INLINE_STYLE_RE = /\bstyle\s*=/i;
@@ -205,6 +206,12 @@ export function validateActions(
         ...(itemLabel !== undefined ? { itemLabel } : {}),
       };
     }
+    let target: Record<string, string> | undefined;
+    if (item.target !== undefined) {
+      if (!isRecord(item.target)) throw new Error(`Expected object at ${p}.target`);
+      target = Object.fromEntries(Object.entries(item.target).map(([k, v]) =>
+        [assertKey(k, `${p}.target`), assertText(v, BLOCK_LIMITS.maxText, `${p}.target.${k}`, true)]));
+    }
     return {
       id,
       op: item.op,
@@ -215,6 +222,7 @@ export function validateActions(
       ...(tone !== undefined ? { tone } : {}),
       ...(fields ? { fields } : {}),
       ...(bulk ? { bulk } : {}),
+      ...(target ? { target } : {}),
     };
   });
 }

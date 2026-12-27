@@ -87,6 +87,18 @@ pub(crate) fn validate_value(param: &ParamSpec, value: &str) -> Result<(), Strin
             }
             Ok(())
         }
+        "address" => {
+            if value.is_empty()
+                || value.len() > 128
+                || !value.as_bytes()[0].is_ascii_alphanumeric()
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.@+".contains(&b))
+            {
+                return Err(format!("Invalid {}: use an email address or a name", param.name));
+            }
+            Ok(())
+        }
         "int" => {
             if value.is_empty()
                 || !value.bytes().all(|b| b.is_ascii_digit())

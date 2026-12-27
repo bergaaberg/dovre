@@ -112,6 +112,10 @@ export type Ctx = { snap: SkribbSnapshot; now: number; accounts?: readonly Accou
 
 export const tabCommand = (tab: SkribbTab) => (tab === "overview" ? "packs skribb" : `packs skribb tab ${tab}`);
 
+/** Anyone at Skribb by address, when it's one a command can carry. */
+export const customerCommand = (email: string): string | undefined =>
+  /^[a-zA-Z0-9][a-zA-Z0-9._@+-]{0,127}$/.test(email) ? `packs skribb customer ${email}` : undefined;
+
 /** An account's own page, when it's one this snapshot lists under an id that can be addressed. */
 export function accountCommand(ctx: Ctx, by: { id: string } | { email: string } | { handle: string }): string | undefined {
   const same = (a: Account) => ("id" in by ? a.id === by.id : "handle" in by ? a.handle === by.handle : a.email.toLowerCase() === by.email.toLowerCase());

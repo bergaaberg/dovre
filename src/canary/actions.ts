@@ -7,7 +7,7 @@
 import { logAction } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
 import type { ActionDescriptor, ActionField } from "./blocks.ts";
-import { viewFor, type View, type Workspace } from "./pack.ts";
+import { openView, type View, type Workspace } from "./pack.ts";
 
 export type CanaryActionInput = {
   command: string;
@@ -75,20 +75,21 @@ export async function dispatchCanaryAction(
   const op = (params.get("op") ?? "").trim();
   const version = params.get("version") ?? "";
 
-  const view = command ? viewFor(views, command) : undefined;
+  const { view, problem }: { view?: View; problem?: string } = command ? await openView(views, command) : {};
   if (!view) {
     return { ok: false, message: "Unknown target view." };
   }
   const descriptor = view.actions?.find((a) => a.id === actionId && a.op === op);
   if (!descriptor) {
-    return { ok: false, command, message: "Action is no longer available." };
+    return { ok: false, command, message: problem ? `Nothing changed, because the current state couldn't be read: ${problem}` : "Action is no longer available." };
   }
 
   const audit = async (ok: boolean, message: string) => {
     if (!opts?.db) return;
     await logAction(opts.db, {
       kind: descriptor.writeKind,
-      target: `${command} ${descriptor.op}`,
+      // The log is kept, so a looked-up person's address stays out of it.
+      target: `${command.replace(/\S+@\S+/g, "(address)")} ${descriptor.op}`,
       ok,
       ...(ok ? {} : { error: message }),
     });

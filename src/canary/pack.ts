@@ -50,6 +50,9 @@ export type Entry = {
   actions?: ActionDescriptor[];
 };
 export type PackViewResolver = (command: string, base: View) => View | undefined;
+/** A view with data read for it when it's opened; `problem` is why some of that couldn't be read. */
+export type OpenedView = { view: View; problem?: string };
+export type PackViewLoader = (command: string, base: View) => Promise<OpenedView | undefined>;
 export type CanaryPack = {
   id: string;
   name: string;
@@ -64,6 +67,8 @@ export type CanaryPack = {
   replaces?: readonly string[];
   operations?: readonly OperationSpec[];
   resolveView?: PackViewResolver;
+  /** Reads more for a view that already resolved, on every open and before every write from it. */
+  loadView?: PackViewLoader;
   badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
@@ -83,6 +88,7 @@ export function workspace(label: string, packs: CanaryPack[],
   }
   const activePacks = packs.filter((p) => !replaced.has(p.id));
   const packResolvers = new Map<string, PackViewResolver>();
+  const packLoaders = new Map<string, PackViewLoader>();
   const defaultClicks = new Map<string, "once" | "twice">();
   const views = Object.assign(new Map<string, View>(), {
     label,
@@ -91,6 +97,7 @@ export function workspace(label: string, packs: CanaryPack[],
     jumps: new Map([["now", "h"], ["today", "y"], ["packs", "x"]]),
     replaced: replaced as ReadonlyMap<string, string>,
     packResolvers,
+    packLoaders,
     defaultClicks,
   });
   const add = (v: View) => {
@@ -103,6 +110,7 @@ export function workspace(label: string, packs: CanaryPack[],
     const command = "packs " + p.id;
     if ((command + " list --limit 100").length > 250 || !/^[a-z][a-z0-9-]*$/.test(p.id) || p.id === "info") throw new Error("Invalid pack id");
     if (p.resolveView) packResolvers.set(p.id, p.resolveView);
+    if (p.loadView) packLoaders.set(p.id, p.loadView);
     if (p.defaultClicks) {
       for (const [kind, mode] of Object.entries(p.defaultClicks)) {
         defaultClicks.set(kind, mode);
@@ -219,4 +227,31 @@ export function viewFor(
   });
   const summary = "Showing " + (parsed.limit - remaining) + " of " + total;
   return { ...source, command, sections, summary };
+}
+
+/** `viewFor`, plus what its pack reads on demand. A read that breaks leaves the view as it was, and says so. */
+export async function openView(
+  views: Parameters<typeof viewFor>[0] & { packLoaders?: ReadonlyMap<string, PackViewLoader> },
+  command: string,
+): Promise<{ view?: View; problem?: string }> {
+  const base = viewFor(views, command);
+  const load = base?.pack && views.packLoaders?.get(base.pack);
+  if (!base || !load) return { view: base };
+  try {
+    const opened = await load(command, base);
+    if (!opened) return { view: base };
+    const { blocks, actions } = opened.view;
+    return {
+      ...opened,
+      view: {
+        ...opened.view,
+        ...(blocks ? { blocks: validateBlocks(blocks, undefined, `load(${base.pack}).blocks`) } : {}),
+        ...(actions ? { actions: validateActions(actions, `load(${base.pack}).actions`) } : {}),
+      },
+    };
+  } catch {
+    const problem = "The latest details couldn't be read.";
+    const note: Block = { kind: "properties", title: "Not up to date", fields: [{ label: "Latest", value: problem, tone: "bad" }] };
+    return { view: base.blocks ? { ...base, blocks: [note, ...base.blocks] } : base, problem };
+  }
 }
