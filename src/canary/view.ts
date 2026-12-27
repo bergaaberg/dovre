@@ -162,6 +162,8 @@ export function canaryPage(
   };
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
+  /** A short record without a list beside it is read first and acted on after, like one with. */
+  const after = !inspect && v.layout === "detail" && !long;
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
@@ -276,7 +278,7 @@ export function canaryPage(
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>`}${inspect ? "" : actions()}${layout()}</main></div>`}
+      </div>`}${inspect || after ? "" : actions()}${layout()}${after ? actions() : ""}</main></div>`}
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,

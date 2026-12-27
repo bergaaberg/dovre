@@ -140,11 +140,15 @@ export function validateActions(
         const name = assertKey(f.name, `${fp}.name`);
         if (seenNames.has(name)) throw new Error(`Duplicate field name "${name}" at ${fp}`);
         seenNames.add(name);
-        if (f.kind !== "select" && f.kind !== "text" && f.kind !== "checkbox") {
+        if (f.kind !== "select" && f.kind !== "text" && f.kind !== "textarea" && f.kind !== "checkbox") {
           throw new Error(`Invalid action field kind at ${fp}.kind`);
         }
         if (f.required !== undefined && typeof f.required !== "boolean") {
           throw new Error(`Invalid required flag at ${fp}.required`);
+        }
+        const { maxLength } = f;
+        if (maxLength !== undefined && (f.kind !== "textarea" || typeof maxLength !== "number" || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > BLOCK_LIMITS.maxTextarea)) {
+          throw new Error(`Invalid maxLength at ${fp}.maxLength`);
         }
         const fieldLabel = assertText(f.label, BLOCK_LIMITS.maxLabel, `${fp}.label`);
         const placeholder = assertOptionalText(f.placeholder, BLOCK_LIMITS.maxLabel, `${fp}.placeholder`);
@@ -177,6 +181,7 @@ export function validateActions(
           label: fieldLabel,
           kind: f.kind,
           ...(options ? { options } : {}),
+          ...(typeof maxLength === "number" ? { maxLength } : {}),
           ...(f.required !== undefined ? { required: f.required } : {}),
           ...(placeholder !== undefined ? { placeholder } : {}),
           ...(defaultValue !== undefined ? { defaultValue } : {}),

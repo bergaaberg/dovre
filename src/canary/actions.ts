@@ -47,8 +47,12 @@ function validateField(
     const checked = raw === "on" || raw === "true" || raw === "1";
     return { ok: true, value: checked ? "true" : "false" };
   }
-  const value = (raw ?? field.defaultValue ?? "").trim();
-  if (value.length > 500 || CONTROL_BIDI_RE.test(value)) {
+  const long = field.kind === "textarea";
+  const value = (raw ?? field.defaultValue ?? "").replace(/\r\n?/g, "\n").trim();
+  const max = (long && field.maxLength) || 500;
+  if (value.length > max) return { ok: false, message: `${field.label} is too long: ${value.length} characters, and ${max} is the most.` };
+  // Lines and tabs belong in a letter.
+  if (CONTROL_BIDI_RE.test(long ? value.replace(/[\n\t]/g, "") : value)) {
     return { ok: false, message: `Invalid value for ${field.label}.` };
   }
   if (field.kind === "select") {

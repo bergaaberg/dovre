@@ -8,6 +8,7 @@ import type { CanaryPack, Entry, View } from "../pack.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
 import { type Account, accountsOf } from "./accounts.ts";
 import { customerLoader, lookupView, type ReadCustomer } from "./customer.ts";
+import { boxOf, mailboxLoader, type ReadMailbox, recordView } from "./mailbox.ts";
 import { clock, kroner, plural, timeOf } from "./format.ts";
 import { dataOf } from "./reports/area.ts";
 import type { Helse } from "./reports/helse.ts";
@@ -33,13 +34,15 @@ export type SkribbProjectionInput = {
   now?: number;
   /** Reads one customer's full record when their page is opened. */
   readCustomer?: ReadCustomer;
+  /** Reads one box of Skribb's mailbox when it, or something in it, is opened. */
+  readMailbox?: ReadMailbox;
 };
 
 const IDENTITY = {
   id: "skribb",
   name: "Skribb",
   icon: "chart",
-  about: "Skribb's health, accounts, revenue, growth and domains, read through the SKRIBB service binding.",
+  about: "Skribb's health, accounts, revenue, growth, domains and mailbox, read through the SKRIBB service binding.",
 } as const;
 
 /** What stands wrong with the platform. Failing jobs, not ones whose window is too short to say. */
@@ -85,6 +88,7 @@ export function skribbContributions(input: SkribbProjectionInput): PackContribut
 function parse(command: string): { tab: SkribbTab; pick?: AccountPick } | undefined {
   const tab = /^packs skribb tab ([a-z]+)$/.exec(command)?.[1];
   if (tab) return SKRIBB_TABS.some((t) => t.id === tab) ? { tab: tab as SkribbTab } : undefined;
+  if (boxOf(command)) return { tab: "mailbox" };
   const m = /^packs skribb accounts(?: --type ([a-z-]+))?(?: --view ([a-z]+))?$/.exec(command);
   if (!m) return undefined;
   const type = ACCOUNT_TYPES.find((t) => t.id === m[1])?.id;
@@ -159,6 +163,8 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     return [blocks[0]!, note, ...blocks.slice(1)];
   };
 
+  const loaders = [...(input.readMailbox ? [mailboxLoader(ctx, input.readMailbox)] : []), ...(input.readCustomer ? [customerLoader(ctx, input.readCustomer)] : [])];
+
   return {
     ...base,
     defaultClicks: SKRIBB_DEFAULT_CLICKS,
@@ -167,10 +173,16 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     entries: entriesOf(ctx),
     page: { blocks: page("overview") },
     contributions: skribbContributions(input),
-    ...(input.readCustomer ? { loadView: customerLoader(ctx, input.readCustomer) } : {}),
+    async loadView(command, view) {
+      for (const load of loaders) {
+        const opened = await load(command, view);
+        if (opened) return opened;
+      }
+      return undefined;
+    },
     resolveView(command: string, view: View): View | undefined {
       const to = parse(command);
-      if (!to) return lookupView(command, view);
+      if (!to) return lookupView(command, view) ?? recordView(command, view);
       const title = `Skribb · ${SKRIBB_TABS.find((t) => t.id === to.tab)!.label}`;
       return { ...view, command, title, summary, sections: [], blocks: page(to.tab, to.pick) };
     },

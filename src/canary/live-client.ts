@@ -73,7 +73,14 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       }
     } catch {}
   }
+  // Something typed and not sent: a refresh would throw it away, so it waits.
+  function writing() {
+    const typed = [...document.querySelectorAll(".cx-actions textarea, .cx-actions input[type=text]")].some(el => el.value !== el.defaultValue);
+    if (typed) setLiveStatus("Updates are waiting until you've sent what you're writing.");
+    return typed;
+  }
   async function refreshWorkspace() {
+    if (writing()) return;
     if (refreshing) { queued = true; return; }
     refreshing = true;
     const seq = ++refreshSeq;
@@ -102,7 +109,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
         return;
       }
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
-      if (seq !== refreshSeq || location.href !== startedAt) return;
+      if (seq !== refreshSeq || location.href !== startedAt || writing()) return;
       const before = ridge.snapshot();
       const nextAside = page.querySelector(".cx-frame aside");
       const curAside = document.querySelector(".cx-frame aside");

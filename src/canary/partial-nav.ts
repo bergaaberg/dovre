@@ -75,6 +75,11 @@ if (!prompt) {
       const finalUrl = res.url || url;
       if (opts.push) history.pushState({ canaryUrl: finalUrl }, "", finalUrl);
       else if (method === "POST") history.replaceState({ canaryUrl: finalUrl }, "", finalUrl);
+      // A write that was refused gives back what was written.
+      if (opts.body && new URL(finalUrl, location.href).searchParams.get("act") === "err") {
+        const form = [...document.querySelectorAll('form[action="/act"]')].find(f => f.elements.actionId?.value === opts.body.get("actionId"));
+        form?.querySelectorAll("textarea").forEach(el => { el.value = opts.body.get(el.name) ?? ""; });
+      }
       restoreStreamScroll(streams);
       if (before) ridge.update(before, opts.body, res);
       window.scrollTo({ top: opts.preserveScroll ? scrollY : 0, behavior: "instant" });

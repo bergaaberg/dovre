@@ -16,7 +16,7 @@ const WHERE: Record<AttentionItem["kind"], SkribbTab> = {
   "disabled-endpoints": "health",
   "api-stuck": "health",
   "standing-job": "health",
-  "unread-inbox": "overview",
+  "unread-inbox": "mailbox",
   "unhandled-errors": "health",
   domain: "domains",
 };
@@ -48,7 +48,7 @@ function attentionLine(item: AttentionItem): string {
   }
 }
 
-const label = (tab: SkribbTab) => (tab === "overview" ? "Skribb's mailbox" : tab[0]!.toUpperCase() + tab.slice(1));
+const label = (tab: SkribbTab) => tab[0]!.toUpperCase() + tab.slice(1);
 
 function headline({ snap }: Ctx): Block[] {
   const o = snap.reports.oversikt.data;
