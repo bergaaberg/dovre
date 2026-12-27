@@ -26,12 +26,17 @@ body > svg:first-child { display: none; }
   --cx-pad: clamp(20px,3.5vw,56px);
   --cx-gap: 24px;
   --cx-row-py: 16px;
-  --cx-radius: 12px;
-  --cx-radius-sm: 8px;
+  --cx-radius: 16px;
+  --cx-radius-sm: 10px;
+  /* Soft: shapes are tints of the ink, so they sit right on any ground. Fill holds things, tint is pressed. */
+  --cx-fill: color-mix(in srgb, var(--cx-ink) 6%, transparent);
+  --cx-tint: color-mix(in srgb, var(--cx-ink) 11%, transparent);
+  --cx-tint-strong: color-mix(in srgb, var(--cx-ink) 18%, transparent);
+  --cx-line: color-mix(in srgb, var(--cx-ink) 9%, transparent);
+  --cx-ok-wash: color-mix(in srgb, var(--cx-ok) 9%, transparent);
+  --cx-warn-wash: color-mix(in srgb, var(--cx-warn) 9%, transparent);
+  --cx-bad-wash: color-mix(in srgb, var(--cx-bad) 9%, transparent);
   --cx-shadow: 0 14px 48px #0003;
-  --cx-shadow-sm: light-dark(0 1px 2px #0001, 0 1px 2px #0005);
-  --cx-shadow-card: light-dark(0 4px 14px -4px #0001, 0 6px 18px -6px #0006);
-  --cx-hover: light-dark(#00000008, #ffffff0a);
   /* Legacy aliases */
   --paper: var(--cx-bg);
   --side: var(--cx-surface);
@@ -64,7 +69,5 @@ body > svg:first-child { display: none; }
   --cx-pad: clamp(14px,2.5vw,36px);
   --cx-gap: 16px;
   --cx-row-py: 11px;
-  --cx-radius: 8px;
-  --cx-radius-sm: 6px;
 }
 `;

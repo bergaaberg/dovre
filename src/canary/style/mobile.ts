@@ -45,18 +45,18 @@ export const MOBILE_CSS = String.raw`
   .cx-col-secondary { display: none; }
   .cx-columns { grid-template-columns: 1fr; }
   .cx-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-  .cx-props { grid-template-columns: 1fr; gap: 4px; }
+  .cx-props { grid-template-columns: minmax(96px,max-content) minmax(0,1fr); }
   .cx-inspect { display: block; }
   .cx-inspect > :first-child { display: none; }
   .cx .cx-step { flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 14px; }
   .cx-step [data-return] { flex-basis: 100%; }
   .cx-step small { margin: 0 auto; }
   .cx { --tab-height: calc(70px + env(safe-area-inset-bottom)); }
-  .cx header { padding: calc(4px + env(safe-area-inset-top)) 16px 4px; border: 0; }
+  .cx header { padding: calc(4px + env(safe-area-inset-top)) 16px 4px; background: none; }
   .cx header strong { font-size: 22px; gap: 6px; }
   .cx header strong svg { display: block; width: 25px; }
   .cx header nav, .cx header small, #cx-shortcuts, .cx-frame aside, .cx-prompt nav { display: none; }
-  #cx-find { border: 0; justify-content: center; min-width: 44px; }
+  .cx header #cx-find { background: none; justify-content: center; min-width: 44px; }
   .cx-frame { min-height: 0; padding-bottom: var(--tab-height); }
   .cx-hero { padding: 12px 0 14px; }
   .cx-hero > small { font-size: 11px; }
@@ -64,18 +64,21 @@ export const MOBILE_CSS = String.raw`
   .cx-hero h1 { font-size: 36px; }
   .cx-hero .cx-ridge { width: 46%; top: 0; right: -5%; }
   .cx section { margin: 12px 0 22px; }
-  .cx section h2 { font-size: 23px; padding-bottom: 10px; }
-  .cx-rows > :is(div,a) { padding: 14px 0; gap: 12px; }
+  .cx section h2 { font-size: 21px; }
+  .cx-rows > :is(div,a) { padding: 11px 0; gap: 12px; }
+  .cx-inspect .cx-rows a[aria-current] { padding-inline: 12px; }
+  .cx-timeline .cx-rows::before { left: 18px; }
   .cx-rows a::after, .cx-pack-links a::after { content: "›"; margin-left: auto; font: 21px system-ui; color: var(--cx-muted); }
-  .cx-rows svg, .cx-pack-links svg { width: 36px; height: 36px; padding: 8px; border-radius: var(--cx-radius-sm); background: var(--cx-accent-wash); }
+  .cx-rows svg, .cx-pack-links svg { width: 36px; height: 36px; padding: 9px; border-radius: 50%; background: var(--cx-tint); }
   .cx-split, .cx-directory { display: block; }
   .cx-directory[data-selected="false"] article, .cx-directory[data-selected="true"] > .cx-rows { display: none; }
   .cx-directory article > a:first-child { display: flex; margin-bottom: 8px; }
   .cx-board { grid-template-columns: 1fr; gap: 12px; }
+  .cx-board .cx-rows a { padding: 12px 14px; }
   .cx-board section { margin: 0; }
   .cx-tabs {
     display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); position: fixed; bottom: 0; inset-inline: 0; z-index: 2;
-    height: var(--tab-height); padding: 6px 5px calc(7px + env(safe-area-inset-bottom)); background: var(--cx-bg); border-top: 1px solid var(--cx-edge);
+    height: var(--tab-height); padding: 6px 5px calc(7px + env(safe-area-inset-bottom)); background: var(--cx-surface);
   }
   .cx-tabs a, .cx-tabs button {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 11px/1.1 var(--cx-sans);
@@ -101,19 +104,18 @@ export const MOBILE_CSS = String.raw`
   }
   .cx :is(#cx-sheet,#cx-jump) > div { padding: 10px 20px calc(18px + env(safe-area-inset-bottom)); }
   .cx :is(#cx-sheet,#cx-jump) > div::before { content: ""; display: block; margin: 0 auto 8px; width: 40px; height: 4px; background: var(--cx-edge); border-radius: 4px; }
-  .cx :is(#cx-sheet,#cx-jump) button { min-width: 44px; min-height: 44px; border: 0; font-size: 17px; }
+  .cx :is(#cx-sheet,#cx-jump) .cx-tools button { min-width: 44px; min-height: 44px; justify-content: center; font-size: 15px; }
   .cx-switch-title, #cx-jump button span:last-child { display: block; }
   #cx-jump button span:first-child, #cx-results kbd { display: none; }
-  #cx-jump .cx-tools { background: var(--cx-surface); border-radius: var(--cx-radius); margin-top: 12px; padding: 3px 4px 3px 12px; }
-  #cx-jump button { background: transparent; }
-  .cx-pack-links a { padding: 14px 0; border-bottom: 1px solid var(--cx-edge); }
+  #cx-jump .cx-tools { background: var(--cx-fill); border-radius: 999px; margin-top: 12px; padding: 3px 4px 3px 16px; }
+  #cx-jump .cx-tools button { background: transparent; }
   .cx-inspect:has(> :only-child) > :first-child { display: block; }
   #cx-sheet h2 { font-size: 23px; }
   #cx-sheet .cx-tools, #cx-jump .cx-switch-title { touch-action: none; user-select: none; }
   #cx-sheet article { margin-top: 16px; }
   #cx-sheet h1 { font-size: 30px; margin: 14px 0 8px; }
-  #cx-sheet article p + p { border-top: 1px solid var(--cx-edge); padding-top: 16px; color: inherit; font-size: 16px; line-height: 1.55; }
-  #cx-sheet .cx-open-term { display: flex; justify-content: center; background: var(--cx-accent); color: var(--cx-accent-ink); margin: 18px 0 6px; border-radius: var(--cx-radius); font-weight: 600; }
+  #cx-sheet article p + p { padding-top: 8px; color: inherit; font-size: 16px; line-height: 1.55; }
+  #cx-sheet .cx-open-term { display: flex; justify-content: center; background: var(--cx-tint); color: inherit; margin: 18px 0 6px; border-radius: 999px; font-weight: 600; }
   #cx-sheet .cx-open-term svg { color: inherit; }
   #cx-sheet .cx-step { flex-wrap: nowrap; border: 0; padding: 0; margin-bottom: 0; color: var(--cx-accent); }
   #cx-sheet [data-return] { display: none; }

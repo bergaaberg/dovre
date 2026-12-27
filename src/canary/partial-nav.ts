@@ -85,6 +85,7 @@ if (!prompt) {
       if (before) ridge.update(before, opts.body, res);
       restorePanes(panes);
       showCurrentRow();
+      showCurrentTab();
       if (!opts.preserveScroll || !showLeftRecord(panes)) window.scrollTo({ top: opts.preserveScroll ? scrollY : 0, behavior: "instant" });
       // The clicked row went with the old page: space and the arrow keys now scroll the record.
       if (method === "GET") document.querySelector("#cx-record")?.focus({ preventScroll: true });

@@ -137,6 +137,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       restoreStreamScroll(streams);
       restoreOpened(opened);
       restorePanes(panes);
+      showCurrentTab();
       ridge.update(before);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);

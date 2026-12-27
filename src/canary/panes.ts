@@ -40,11 +40,19 @@ function showLeftRecord(before) {
   row?.scrollIntoView({ block: "center", behavior: "instant" });
   return Boolean(row);
 }
+// On a phone the tabs are one row that scrolls sideways: the open one starts in view.
+function showCurrentTab() {
+  for (const tab of document.querySelectorAll('.cx-tabs-bar [aria-current="page"]')) {
+    const bar = tab.closest(".cx-tabs-bar");
+    const box = bar.getBoundingClientRect(), at = tab.getBoundingClientRect();
+    if (at.left < box.left || at.right > box.right) bar.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
+  }
+}
 // What was opened to act on: the menu, and the question asked about one action.
 const openedKey = el => el.closest("form")?.elements.actionId?.value ?? "menu";
 const captureOpened = () => new Set([...document.querySelectorAll(".cx-rex details[open]")].map(openedKey));
 function restoreOpened(keys) {
   document.querySelectorAll(".cx-rex details").forEach(el => { if (keys.has(openedKey(el))) el.open = true; });
 }
-if (!prompt) showCurrentRow();
+if (!prompt) { showCurrentRow(); showCurrentTab(); }
 `;
