@@ -112,7 +112,9 @@ test("CANARY_STYLE defines semantic tokens, legacy aliases, block primitives, an
   assert.doesNotMatch(CANARY_STYLE, /overflow-wrap:\s*anywhere/);
   assert.match(CANARY_STYLE, /\.cx \.cx-bar-svg\s*\{/);
   assert.match(CANARY_STYLE, /\.cx \.cx-chart-svg\s*\{/);
-  assert.match(CANARY_STYLE, /\.cx \.cx-skin-toggle,\s*\.cx \.cx-checkout-form\s*\{\s*display:\s*none;/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-skin-toggle\s*\{\s*display:\s*none;/);
+  assert.match(CANARY_STYLE, /\.cx-repo-menu\s*\{/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-repo-list\s*\{/);
   assert.match(CANARY_STYLE, /\.cx-table thead th\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(CANARY_STYLE, /\.cx-nowrap\s*\{\s*white-space:\s*nowrap;\s*\}/);
   const rendered = String(renderBlocks([{

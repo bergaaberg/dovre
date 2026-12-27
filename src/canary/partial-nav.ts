@@ -36,6 +36,9 @@ if (!prompt) {
     const nextPackLinks = page.querySelector(".cx-pack-links");
     const curPackLinks = document.querySelector(".cx-pack-links");
     if (nextPackLinks && curPackLinks) curPackLinks.replaceChildren(...nextPackLinks.childNodes);
+    const nextRepos = page.querySelector(".cx-jump-repos");
+    const curRepos = document.querySelector(".cx-jump-repos");
+    if (nextRepos && curRepos) curRepos.replaceChildren(...nextRepos.childNodes);
   }
   async function swapPage(url, opts) {
     navController?.abort();
@@ -64,9 +67,6 @@ if (!prompt) {
       const nextSkin = page.querySelector(".cx-skin-toggle");
       const curSkin = document.querySelector(".cx-skin-toggle");
       if (nextSkin && curSkin) curSkin.replaceWith(nextSkin);
-      const nextCheckout = page.querySelector(".cx-checkout-form");
-      const curCheckout = document.querySelector(".cx-checkout-form");
-      if (nextCheckout && curCheckout) curCheckout.replaceWith(nextCheckout);
       syncSearchMenus(page);
       updateModes(page);
       document.title = page.title;
