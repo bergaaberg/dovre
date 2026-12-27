@@ -4,6 +4,7 @@ import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
 import type { Pack, Workspace } from "../pack.ts";
 import type { CommandEngine } from "../resolve.ts";
+import type { Plugin } from "../plugin.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
 import type { TaskRecord, TaskRunRecord, TasksEngine } from "../tasks.ts";
 
@@ -50,6 +51,8 @@ export type WorkspaceHostOptions = {
   engine?: CommandEngine;
   /** Optional standalone `tasks.wasm` attachment engine. */
   tasksEngine?: TasksEngine;
+  /** Optional unified Plugins contributing packs/surfaces. */
+  plugins?: readonly Plugin[];
 };
 
 export type WorkspaceHost = {

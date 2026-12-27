@@ -1,4 +1,5 @@
-/** Typed TSV codec for the Rust/Wasm TABLE filter/sort/CSV engine (#720). */
+/** Standalone Table/CSV Wasm Plugin (#725): fuzzy filter, scaled i128 numeric sort, safe RFC 4180 CSV. */
+import { createWasmBridge } from "../wasm-bridge.ts";
 
 export type TableQueryOptions = {
   sortCol?: string;
@@ -16,6 +17,14 @@ export type TableQueryResult = {
   matchedRows: number;
   indices: number[];
   csv?: string;
+};
+
+export type TableEngine = {
+  queryTable(
+    headers: readonly string[],
+    rows: readonly (readonly string[])[],
+    opts?: TableQueryOptions,
+  ): TableQueryResult;
 };
 
 function clean(value: string | undefined): string {
@@ -60,4 +69,12 @@ export function parseTableOutput(raw: string): TableQueryResult {
   }
   if (csvLines.length > 0) out.csv = csvLines.join("\n");
   return out;
+}
+
+export function createTableEngine(module: WebAssembly.Module): TableEngine {
+  const bridge = createWasmBridge(module);
+  return {
+    queryTable: (headers, rows, opts = {}) =>
+      parseTableOutput(bridge.call(encodeTablePayload(headers, rows, opts))),
+  };
 }

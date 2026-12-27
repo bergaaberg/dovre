@@ -12,6 +12,7 @@ import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
 import { deploysPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
 import { workspace, type Pack, type Workspace } from "../pack.ts";
+import { composePlugins } from "../plugin.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
 import { tasksPack, tasksContributions } from "../tasks.ts";
@@ -124,6 +125,13 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
 
     if (opts.extraPacks) {
       for (const p of opts.extraPacks()) {
+        packs.push(p);
+        if (p.contributions) contributions.push(p.contributions);
+      }
+    }
+
+    if (opts.plugins?.length) {
+      for (const p of composePlugins(opts.plugins).packsFor({ viewer: activeViewer, now: at })) {
         packs.push(p);
         if (p.contributions) contributions.push(p.contributions);
       }

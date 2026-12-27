@@ -1,10 +1,10 @@
 // Shared pure-std growable Wasm attachment ABI for standalone canary pack engines (#723).
 //
-// Usage in any pack's `engine.rs`:
+// Usage in any plugin's engine:
 //   #[path = "../wasm_abi.rs"]
 //   mod wasm_abi;
 //   fn exec(input: &str) -> String { ... }
-//   wasm_abi::export_wasm_attachment!(exec);
+//   wasm_abi::export_wasm_plugin!(exec);
 
 #[cfg(target_arch = "wasm32")]
 pub mod abi {
@@ -71,7 +71,7 @@ pub mod abi {
 }
 
 #[cfg(target_arch = "wasm32")]
-macro_rules! export_wasm_attachment {
+macro_rules! export_wasm_plugin {
     ($handler:path) => {
         #[no_mangle]
         pub extern "C" fn max_capacity() -> usize {
@@ -94,9 +94,9 @@ macro_rules! export_wasm_attachment {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unused_macros)]
-macro_rules! export_wasm_attachment {
+macro_rules! export_wasm_plugin {
     ($handler:path) => {};
 }
 
 #[allow(unused_imports)]
-pub(crate) use export_wasm_attachment;
+pub(crate) use export_wasm_plugin;

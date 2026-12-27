@@ -1,4 +1,4 @@
-/** Workers receive a precompiled core module. Pack engines attach separately via createWasmBridge. */
+/** Workers receive a precompiled lean microkernel. Format parsers and pack engines are Plugins. */
 import {
   type OperationSpec,
   type ResolveErrorCode,
@@ -7,70 +7,26 @@ import {
   serializeOperations,
 } from "./operations.ts";
 import {
-  type DiffFileSummary,
-  type DiffLine,
-  type DiffLineKind,
-  type ParsedDiff,
   type RankGroup,
   type RankItem,
   type RankOptions,
   type RankedRef,
   type SearchDoc,
   type SearchHit,
-  encodeDiffPayload,
   encodeRankPayload,
   encodeSearchPayload,
-  parseDiffOutput,
   parseRankOutput,
   parseSearchOutput,
 } from "./resolve-codec.ts";
-import {
-  type LogAnalysis,
-  type LogCluster,
-  type LogEntry,
-  type LogLevel,
-  encodeLogsPayload,
-  parseLogsOutput,
-} from "./resolve-logs.ts";
-import {
-  type MarkdownBlock,
-  type MarkdownListItem,
-  type MarkdownSpan,
-  type MarkdownSpanKind,
-  type ParsedMarkdown,
-  encodeMarkdownPayload,
-  parseMarkdownOutput,
-} from "./resolve-markdown.ts";
-import {
-  type TableQueryOptions,
-  type TableQueryResult,
-  encodeTablePayload,
-  parseTableOutput,
-} from "./resolve-table.ts";
 import { createWasmBridge } from "./wasm-bridge.ts";
 
 export type {
-  DiffFileSummary,
-  DiffLine,
-  DiffLineKind,
-  LogAnalysis,
-  LogCluster,
-  LogEntry,
-  LogLevel,
-  MarkdownBlock,
-  MarkdownListItem,
-  MarkdownSpan,
-  MarkdownSpanKind,
-  ParsedDiff,
-  ParsedMarkdown,
   RankGroup,
   RankItem,
   RankOptions,
   RankedRef,
   SearchDoc,
   SearchHit,
-  TableQueryOptions,
-  TableQueryResult,
 };
 
 export type CommandEngine = {
@@ -80,10 +36,6 @@ export type CommandEngine = {
   complete(ops: readonly OperationSpec[], prefix: string): string[];
   search(docs: readonly SearchDoc[], query: string, limit?: number): SearchHit[];
   rank(items: readonly RankItem[], opts: RankOptions): RankedRef[];
-  parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
-  parseMarkdown(rawMarkdown: string): ParsedMarkdown;
-  analyzeLogs(rawLogs: string, maxEntries?: number): LogAnalysis;
-  queryTable(headers: readonly string[], rows: readonly (readonly string[])[], opts?: TableQueryOptions): TableQueryResult;
 };
 
 const VALID_ERROR_CODES = new Set<string>([
@@ -150,22 +102,6 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   const rank = (items: readonly RankItem[], opts: RankOptions): RankedRef[] =>
     parseRankOutput(bridge.call(encodeRankPayload(items, opts)));
 
-  const parseDiff = (rawDiff: string, maxLines = 200): ParsedDiff =>
-    parseDiffOutput(bridge.call(encodeDiffPayload(rawDiff, maxLines)));
-
-  const parseMarkdown = (rawMarkdown: string): ParsedMarkdown =>
-    parseMarkdownOutput(bridge.call(encodeMarkdownPayload(rawMarkdown)));
-
-  const analyzeLogs = (rawLogs: string, maxEntries = 200): LogAnalysis =>
-    parseLogsOutput(bridge.call(encodeLogsPayload(rawLogs, maxEntries)));
-
-  const queryTable = (
-    headers: readonly string[],
-    rows: readonly (readonly string[])[],
-    opts: TableQueryOptions = {},
-  ): TableQueryResult =>
-    parseTableOutput(bridge.call(encodeTablePayload(headers, rows, opts)));
-
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
     return res.ok ? res.command : undefined;
@@ -174,9 +110,5 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   engine.complete = complete;
   engine.search = search;
   engine.rank = rank;
-  engine.parseDiff = parseDiff;
-  engine.parseMarkdown = parseMarkdown;
-  engine.analyzeLogs = analyzeLogs;
-  engine.queryTable = queryTable;
   return engine;
 }

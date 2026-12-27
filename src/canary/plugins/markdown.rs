@@ -1,3 +1,7 @@
+// Standalone Wasm plugin for Dovre 2.0 (MARKDOWN mode, #725).
+#[path = "../wasm_abi.rs"]
+mod wasm_abi;
+
 // Pure Rust Markdown block & inline parser (MARKDOWN mode).
 //
 // Output protocol (newline-separated TSV):
@@ -267,4 +271,63 @@ pub(crate) fn do_markdown(input: &str) -> String {
     }
 
     out.join("\n")
+}
+
+
+pub(crate) fn exec(input: &str) -> String {
+    let (m, rest) = match input.split_once('\n') {
+        Some((m, r)) => (m, r),
+        None => (input, ""),
+    };
+    if m != "MARKDOWN" {
+        return "ERR\tunknown_command\tUnknown markdown engine mode.".to_string();
+    }
+    do_markdown(rest)
+}
+
+wasm_abi::export_wasm_plugin!(exec);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let out = exec(&input);
+    if !out.is_empty() {
+        print!("{}", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec;
+    #[test]
+    fn parses_blocks_tabs_checklists_and_filters_unsafe_urls() {
+        let raw = concat!(
+            "MARKDOWN\n",
+            "## Release notes\n\n",
+            "> Quoted **bold** and *italic* note\n\n",
+            "- [x] Ship `wasm` core\n",
+            "- [ ] Check [docs](https://example.com/docs) and [xss](javascript:alert(1)) and [data](data:text/html,hi)\n\n",
+            "```ts\n",
+            "\tconst ok = true;\n",
+            "```\n",
+            "Final paragraph with <script>alert(1)</script>."
+        );
+        let out = exec(raw);
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.contains(&"BLK\t0\th\t2"), "{out}");
+        assert!(lines.contains(&"BLK\t1\tquote\t"), "{out}");
+        assert!(lines.iter().any(|l| *l == "SPAN\t1\t\tstrong\t\tbold"), "{out}");
+        assert!(lines.iter().any(|l| *l == "SPAN\t1\t\tem\t\titalic"), "{out}");
+        assert!(lines.contains(&"BLK\t2\tlist\tul"), "{out}");
+        assert!(lines.contains(&"ITEM\t2\t0\tdone"), "{out}");
+        assert!(lines.contains(&"ITEM\t2\t1\ttodo"), "{out}");
+        assert!(lines.contains(&"SPAN\t2\t0\tcode\t\twasm"), "{out}");
+        assert!(lines.contains(&"SPAN\t2\t1\tlink\thttps://example.com/docs\tdocs"), "{out}");
+        assert!(!out.contains("javascript:"), "{out}");
+        assert!(!out.contains("data:text/html"), "{out}");
+        assert!(lines.contains(&"SPAN\t2\t1\ttext\t\txss"), "{out}");
+        assert!(lines.contains(&"BLK\t3\tcode\tts"), "{out}");
+        assert!(lines.contains(&"CODE\t3\t\tconst ok = true;"), "{out}");
+        assert!(lines.contains(&"BLK\t4\tp\t"), "{out}");
+    }
 }

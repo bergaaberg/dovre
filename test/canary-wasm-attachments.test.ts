@@ -24,12 +24,14 @@ test("core resolve.wasm stays lean and standalone tasks.wasm uses createWasmBrid
   }
   const resolveBytes = statSync(resolveWasmPath).size;
   const tasksBytes = statSync(tasksWasmPath).size;
-  assert.ok(resolveBytes < 162 * 1024, `expected lean resolve.wasm < 162 KiB, got ${resolveBytes}`);
+  assert.ok(resolveBytes < 115 * 1024, `expected lean microkernel resolve.wasm < 115 KiB, got ${resolveBytes}`);
   assert.ok(tasksBytes < 70 * 1024, `expected tiny tasks.wasm < 70 KiB, got ${tasksBytes}`);
 
   const resolveBridge = createWasmBridge(new WebAssembly.Module(readFileSync(resolveWasmPath)));
   assert.equal(resolveBridge.dynamic, true);
-  assert.equal(resolveBridge.call("TASKS\n"), "ERR\tunknown_command\tUnknown engine mode.");
+  for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n"]) {
+    assert.equal(resolveBridge.call(mode), "ERR\tunknown_command\tUnknown engine mode.", mode);
+  }
 
   const tasksModule = new WebAssembly.Module(readFileSync(tasksWasmPath));
   const tasksBridge = createWasmBridge(tasksModule);

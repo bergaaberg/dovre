@@ -95,6 +95,7 @@ pub(crate) fn term_match_score(term: &str, text_lower: &str) -> u32 {
     best
 }
 
+#[allow(dead_code)]
 pub(crate) fn suggest_command<'a>(
     raw_words: &[&str],
     commands: impl Iterator<Item = &'a str>,

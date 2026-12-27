@@ -15,6 +15,7 @@ import type { ServiceBinding, ServiceEnvelope } from "./hosted.ts";
 import { createNotifier } from "./notifications.ts";
 import type { Pack } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
+import { composePlugins, type Plugin } from "./plugin.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import {
@@ -58,6 +59,8 @@ export type HostedWorkerOptions = {
   wasm: WebAssembly.Module;
   /** Optional standalone `tasks.wasm` attachment module. */
   tasksWasm?: WebAssembly.Module;
+  /** Optional Plugins contributing SSR surfaces (markdown, diff, terminal, sql, parquet) and/or packs. */
+  plugins?: readonly Plugin[];
   repos?: readonly string[];
   label?: string;
   timeZone?: string;
@@ -183,6 +186,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       now,
       engine,
       tasksEngine,
+      plugins: opts.plugins,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
@@ -243,6 +247,8 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       { db: env.DB, handle: actionHandler },
       host,
       prefs,
+      opts.plugins?.length ? composePlugins(opts.plugins).surfaces : undefined,
+      opts.plugins,
     );
 
     return {

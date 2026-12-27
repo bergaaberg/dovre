@@ -17,8 +17,9 @@ import { completeFallback } from "./operations.ts";
 import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { ShellPrefs } from "./prefs.ts";
+import { composePlugins, type Plugin } from "./plugin.ts";
 import type { CommandEngine } from "./resolve.ts";
-import type { SurfaceRegistry } from "./surface-registry.ts";
+import { createSurfaceRegistry, type SurfaceRegistry } from "./surface-registry.ts";
 import { renderWorkspacePage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
@@ -33,7 +34,20 @@ export function createWorkspaceApp(
   host?: WorkspaceHost,
   prefs?: ShellPrefs,
   surfaces?: SurfaceRegistry,
+  plugins?: readonly Plugin[],
 ) {
+  const mergedSurfaces = (() => {
+    if (!surfaces && !plugins?.length) return undefined;
+    const reg = createSurfaceRegistry();
+    if (plugins?.length) {
+      const fromPlugins = composePlugins(plugins).surfaces;
+      for (const m of fromPlugins.mounts()) reg.register(m, (b, e) => fromPlugins.render(b, e));
+    }
+    if (surfaces) {
+      for (const m of surfaces.mounts()) reg.register(m, (b, e) => surfaces.render(b, e));
+    }
+    return reg;
+  })();
   const auth = typeof authOrToken === "string" ? localTokenAuth(authOrToken) : authOrToken;
   const currentViews = (viewer?: string) =>
     host?.forViewer ? host.forViewer(viewer) : (host?.current() ?? desk?.current() ?? initial);
@@ -212,8 +226,8 @@ export function createWorkspaceApp(
           Boolean(liveHub),
           actFeedback,
           switcherOf(),
-          "parseMarkdown" in resolve ? resolve : undefined,
-          surfaces,
+          "resolve" in resolve ? resolve : undefined,
+          mergedSurfaces,
         ),
         view ? 200 : 400,
       );

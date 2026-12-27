@@ -1,3 +1,7 @@
+// Standalone Wasm plugin for Dovre 2.0 (LOGS mode, #725).
+#[path = "../wasm_abi.rs"]
+mod wasm_abi;
+
 // Pure Rust log & terminal output analyzer (LOGS mode).
 //
 // Input (after "LOGS\n"):
@@ -245,4 +249,51 @@ pub(crate) fn do_logs(rest: &str) -> String {
         ));
     }
     out.join("\n")
+}
+
+
+pub(crate) fn exec(input: &str) -> String {
+    let (m, rest) = match input.split_once('\n') {
+        Some((m, r)) => (m, r),
+        None => (input, ""),
+    };
+    if m != "LOGS" {
+        return "ERR\tunknown_command\tUnknown logs engine mode.".to_string();
+    }
+    do_logs(rest)
+}
+
+wasm_abi::export_wasm_plugin!(exec);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let out = exec(&input);
+    if !out.is_empty() {
+        print!("{}", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec;
+    #[test]
+    fn classifies_folds_stacks_and_clusters_errors() {
+        let raw = concat!(
+            "LOGS\n20\n",
+            "INFO server started on port 4849\n",
+            "WARN cache stale for key foo\n",
+            "ERROR request 12345 failed at src/api.ts:42\n",
+            "    at handleRequest (src/server.ts:91)\n",
+            "    at dispatch (src/router.ts:12)\n",
+            "ERROR request 99999 failed at src/api.ts:42\n",
+            "INFO ok\twith\ttabs\n",
+        );
+        let out = exec(raw);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "SUMMARY\t7\t2\t1\t2\t1", "{out}");
+        assert!(lines[1].starts_with("TOP\t2\t3\tERROR request # failed at src/api.ts:#"), "{out}");
+        assert!(lines.iter().any(|l| l.starts_with("ENTRY\t3\terror\t2\tsrc/api.ts:42\t")), "{out}");
+        assert!(lines.iter().any(|l| l.ends_with("\tINFO ok\twith\ttabs")), "{out}");
+    }
 }

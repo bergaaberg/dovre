@@ -1,0 +1,67 @@
+/**
+ * Dovre 2.0 Plugin barrel (#725): standalone Wasm surface & data plugins.
+ * Use `defaultSurfacePlugins({ markdown, diff, logs })` to attach the standard kit in one call.
+ */
+import { type Plugin, type PluginContext, composePlugins } from "./plugin.ts";
+import { diffPlugin } from "./plugins/diff.ts";
+import { logsPlugin } from "./plugins/logs.ts";
+import { markdownPlugin } from "./plugins/markdown.ts";
+
+export { composePlugins, type Plugin, type PluginContext };
+export {
+  createMarkdownEngine,
+  encodeMarkdownPayload,
+  markdownPlugin,
+  parseMarkdownOutput,
+  renderMarkdownSurface,
+  type MarkdownBlock,
+  type MarkdownEngine,
+  type MarkdownListItem,
+  type MarkdownSpan,
+  type MarkdownSpanKind,
+  type ParsedMarkdown,
+} from "./plugins/markdown.ts";
+export {
+  createDiffEngine,
+  diffPlugin,
+  encodeDiffPayload,
+  parseDiffOutput,
+  renderDiffSurface,
+  type DiffEngine,
+  type DiffFileSummary,
+  type DiffLine,
+  type DiffLineKind,
+  type ParsedDiff,
+} from "./plugins/diff.ts";
+export {
+  createLogsEngine,
+  encodeLogsPayload,
+  logsPlugin,
+  parseLogsOutput,
+  renderTerminalSurface,
+  type LogAnalysis,
+  type LogCluster,
+  type LogEntry,
+  type LogLevel,
+  type LogsEngine,
+} from "./plugins/logs.ts";
+export {
+  createTableEngine,
+  encodeTablePayload,
+  parseTableOutput,
+  type TableEngine,
+  type TableQueryOptions,
+  type TableQueryResult,
+} from "./plugins/table.ts";
+
+export function defaultSurfacePlugins(modules: {
+  markdown?: WebAssembly.Module;
+  diff?: WebAssembly.Module;
+  logs?: WebAssembly.Module;
+}): Plugin[] {
+  const out: Plugin[] = [];
+  if (modules.markdown) out.push(markdownPlugin(modules.markdown));
+  if (modules.diff) out.push(diffPlugin(modules.diff));
+  if (modules.logs) out.push(logsPlugin(modules.logs));
+  return out;
+}

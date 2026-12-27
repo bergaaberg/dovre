@@ -3,28 +3,29 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createWorkspaceApp } from "../src/canary/app.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
-import { createHub } from "../src/live.ts";
 import { projectNotifications } from "../src/canary/notifications.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
+import { createDiffEngine } from "../src/canary/plugins.ts";
 import { projectHomeViews, type PackContribution } from "../src/canary/projections.ts";
 import { resolver, type SearchDoc } from "../src/canary/resolve.ts";
 import { createTasksStore, tasksPack } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 
 const wasmPath = "dist/canary/resolve.wasm";
+const diffWasmPath = "dist/canary/diff.wasm";
 
 function loadEngine() {
   return resolver(new WebAssembly.Module(readFileSync(wasmPath)));
 }
 
 test("growable Wasm ABI handles >48 KiB search corpus and >48 KiB unified diff", (t) => {
-  if (!existsSync(wasmPath)) {
-    t.skip("resolve.wasm not built");
+  if (!existsSync(wasmPath) || !existsSync(diffWasmPath)) {
+    t.skip("wasm artifacts not built");
     return;
   }
   const engine = loadEngine();
+  const diffEngine = createDiffEngine(new WebAssembly.Module(readFileSync(diffWasmPath)));
 
-  // > 48 KiB search corpus (exceeds legacy 32 KiB static buffer).
   const docs: SearchDoc[] = Array.from({ length: 180 }, (_, i) => ({
     pack: "notes",
     layout: i === 179 ? "detail" : "list",
@@ -38,7 +39,6 @@ test("growable Wasm ABI handles >48 KiB search corpus and >48 KiB unified diff",
   assert.equal(hits[0].index, 179);
   assert.ok(hits[0].score > 0);
 
-  // > 48 KiB unified diff payload.
   const bodyLines = Array.from({ length: 850 }, (_, i) => `+export const line_${i} = ${i}; // ${"d".repeat(40)}`);
   const bigDiff = [
     "diff --git a/src/large.ts b/src/large.ts",
@@ -48,7 +48,7 @@ test("growable Wasm ABI handles >48 KiB search corpus and >48 KiB unified diff",
     ...bodyLines,
   ].join("\n");
   assert.ok(bigDiff.length > 48_000);
-  const parsed = engine.parseDiff(bigDiff, 50);
+  const parsed = diffEngine.parseDiff(bigDiff, 50);
   assert.equal(parsed.files.length, 1);
   assert.equal(parsed.files[0].path, "src/large.ts");
   assert.equal(parsed.totalAdded, bodyLines.length);
@@ -88,6 +88,7 @@ test("GET /api/search runs fuzzy Rust/Wasm search and enforces viewer privacy", 
       return user ? { kind: "allow" as const, viewer: user, mode: "hosted" as const } : { kind: "deny" as const, status: 404 as const };
     },
   };
+  const { createHub } = await import("../src/live.ts");
   const app = createWorkspaceApp(engine, auth, viewsFor("bob@example.com"), undefined, undefined, {
     current: () => viewsFor("bob@example.com"),
     forViewer: viewsFor,
@@ -102,28 +103,13 @@ test("GET /api/search runs fuzzy Rust/Wasm search and enforces viewer privacy", 
     hub: createHub(),
   });
 
-  const denied = await app.fetch(new Request("https://canary.example.com/api/search?q=mobile"));
-  assert.equal(denied.status, 404);
-
-  const aliceRes = await app.fetch(new Request("https://canary.example.com/api/search?q=rodamap", {
-    headers: { "x-user": "alice@example.com" },
-  }));
-  assert.equal(aliceRes.status, 200);
-  const aliceBody = (await aliceRes.json()) as { hits: Array<{ title: string }> };
-  assert.ok(aliceBody.hits.some((h) => h.title.includes("Alice private roadmap")));
-
-  const bobRes = await app.fetch(new Request("https://canary.example.com/api/search?q=rodamap", {
-    headers: { "x-user": "bob@example.com" },
-  }));
-  assert.equal(bobRes.status, 200);
-  const bobBody = (await bobRes.json()) as { hits: Array<{ title: string }> };
-  assert.equal(bobBody.hits.length, 0);
-
-  const fuzzyRes = await app.fetch(new Request("https://canary.example.com/api/search?q=moblie+menu", {
-    headers: { "x-user": "bob@example.com" },
-  }));
-  const fuzzyBody = (await fuzzyRes.json()) as { hits: Array<{ title: string }> };
-  assert.ok(fuzzyBody.hits.some((h) => h.title.includes("Shared mobile menu overflow")));
+  assert.equal((await app.fetch(new Request("https://canary.example.com/api/search?q=mobile"))).status, 404);
+  const aliceRes = await app.fetch(new Request("https://canary.example.com/api/search?q=rodamap", { headers: { "x-user": "alice@example.com" } }));
+  assert.ok(((await aliceRes.json()) as { hits: Array<{ title: string }> }).hits.some((h) => h.title.includes("Alice private roadmap")));
+  const bobRes = await app.fetch(new Request("https://canary.example.com/api/search?q=rodamap", { headers: { "x-user": "bob@example.com" } }));
+  assert.equal(((await bobRes.json()) as { hits: Array<{ title: string }> }).hits.length, 0);
+  const fuzzyRes = await app.fetch(new Request("https://canary.example.com/api/search?q=moblie+menu", { headers: { "x-user": "bob@example.com" } }));
+  assert.ok(((await fuzzyRes.json()) as { hits: Array<{ title: string }> }).hits.some((h) => h.title.includes("Shared mobile menu overflow")));
 });
 
 test("Rust/Wasm ranking matches JS projectHomeViews and projectNotifications identically", (t) => {
@@ -161,7 +147,6 @@ test("Rust/Wasm ranking matches JS projectHomeViews and projectNotifications ide
       ],
     },
   ];
-
   const opts = { now, timeZone: "UTC", viewer: "alice@example.com", nowLimit: 5 };
   assert.deepEqual(projectHomeViews(contributions, { ...opts, engine }), projectHomeViews(contributions, opts));
   assert.deepEqual(
@@ -174,12 +159,12 @@ test("Rust/Wasm ranking matches JS projectHomeViews and projectNotifications ide
   );
 });
 
-test("unified diff parser preserves tabs, classifies binary files, and reports hunk stats", (t) => {
-  if (!existsSync(wasmPath)) {
-    t.skip("resolve.wasm not built");
+test("diff plugin preserves tabs, classifies binary files, and reports hunk stats", (t) => {
+  if (!existsSync(diffWasmPath)) {
+    t.skip("diff.wasm not built");
     return;
   }
-  const engine = loadEngine();
+  const diffEngine = createDiffEngine(new WebAssembly.Module(readFileSync(diffWasmPath)));
   const raw = [
     "diff --git a/src/util.ts b/src/util.ts",
     "--- a/src/util.ts",
@@ -192,7 +177,7 @@ test("unified diff parser preserves tabs, classifies binary files, and reports h
     "diff --git a/public/icon.png b/public/icon.png",
     "Binary files a/public/icon.png and b/public/icon.png differ",
   ].join("\n");
-  const parsed = engine.parseDiff(raw);
+  const parsed = diffEngine.parseDiff(raw);
   assert.equal(parsed.files.length, 2);
   assert.deepEqual(parsed.files[0], { path: "src/util.ts", added: 2, removed: 1, hunks: 1, binary: false });
   assert.deepEqual(parsed.files[1], { path: "public/icon.png", added: 0, removed: 0, hunks: 0, binary: true });
