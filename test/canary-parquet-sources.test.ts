@@ -10,6 +10,7 @@ import {
   createParquetEngine,
   parquetPlugin,
   r2ParquetSource,
+  type ParquetListing,
   type R2Bucket,
 } from "../src/canary/plugins.ts";
 import { dirParquetSource } from "../src/canary/plugins/parquet-fs.ts";
@@ -53,12 +54,23 @@ function fakeR2(entries: Record<string, Uint8Array>) {
   const bucket: R2Bucket = {
     async list(opts) {
       const prefix = opts?.prefix ?? "";
-      const limit = opts?.limit ?? 100;
-      const objects = Object.entries(entries)
-        .filter(([k]) => k.startsWith(prefix))
-        .slice(0, limit)
-        .map(([key, buf]) => ({ key, size: buf.byteLength, uploaded: new Date("2026-12-27T00:00:00Z") }));
-      return { objects };
+      const limit = opts?.limit ?? 1000;
+      // Like R2: keys in order, a subfolder folded into one entry that counts toward the page.
+      const seen = new Set<string>();
+      const all = Object.keys(entries).filter((k) => k.startsWith(prefix)).sort().flatMap((key) => {
+        const cut = opts?.delimiter ? key.indexOf(opts.delimiter, prefix.length) : -1;
+        if (cut === -1) return [{ key, folder: false }];
+        const folder = key.slice(0, cut + 1);
+        if (seen.has(folder)) return [];
+        seen.add(folder);
+        return [{ key: folder, folder: true }];
+      });
+      const start = Number(opts?.cursor ?? 0);
+      const objects = all.slice(start, start + limit).filter((e) => !e.folder)
+        .map(({ key }) => ({ key, size: entries[key].byteLength, uploaded: new Date("2026-12-27T00:00:00Z") }));
+      return start + limit < all.length
+        ? { objects, truncated: true, cursor: String(start + limit) }
+        : { objects, truncated: false };
     },
     async get(key, opts) {
       getCalls.push({ key, ...(opts?.range ? { range: opts.range } : {}) });
@@ -175,13 +187,60 @@ test("r2ParquetSource enforces prefix scoping and rejects traversal, subdirector
     "other/secret.parquet": pq,
   });
   const source = r2ParquetSource(bucket, { prefix: "data/" });
-  const files = await source.listFiles();
+  const { files } = await source.listFiles() as ParquetListing;
   assert.deepEqual(files.map((f) => f.name), ["good.parquet"]);
 
   assert.equal(await source.readFile("../other/secret.parquet"), undefined);
   assert.equal(await source.readFile("nested/sub.parquet"), undefined);
   assert.equal(await source.readFile("notes.txt"), undefined);
   assert.equal(getCalls.length, 0);
+});
+
+function parquetWorkspace(parquetWasm: WebAssembly.Module, entries: Record<string, Uint8Array>) {
+  const source = r2ParquetSource(fakeR2(entries).bucket);
+  return workspace("R2 Parquet", composePlugins([parquetPlugin({ wasm: parquetWasm, source })]).packsFor({ now: Date.now() }), () => [
+    { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
+    { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
+  ]);
+}
+
+test("files in subfolders and other formats don't hide the Parquet files beside them", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const one = new Uint8Array(1);
+  const entries: Record<string, Uint8Array> = { "plain.parquet": buildParquetFixture() };
+  for (let i = 0; i < 120; i++) entries[`2026/part-${i}.parquet`] = one;
+  for (let i = 0; i < 1200; i++) entries[`log-${i}.txt`] = one;
+  const ws = parquetWorkspace(mods.parquetWasm, entries);
+  assert.equal((await openView(ws, "packs parquet")).view?.summary, "1 files");
+  assert.match((await openView(ws, "packs parquet file plain.parquet")).view?.summary ?? "", /^3 rows/);
+});
+
+test("a listing that stops early says so, and a file past its end still opens by name", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const pq = buildParquetFixture();
+  const entries: Record<string, Uint8Array> = {};
+  for (let i = 0; i < 100; i++) entries[`f${String(i).padStart(3, "0")}.parquet`] = pq;
+  const exact = await openView(parquetWorkspace(mods.parquetWasm, entries), "packs parquet");
+  assert.equal(exact.view?.summary, "100 files");
+  entries["f100.parquet"] = pq;
+  const ws = parquetWorkspace(mods.parquetWasm, entries);
+  const list = await openView(ws, "packs parquet");
+  assert.equal(list.view?.summary, "100+ files");
+  assert.ok(list.view?.blocks?.some((b) => b.kind === "properties" && b.title === "More files"));
+  assert.match((await openView(ws, "packs parquet file f100.parquet")).view?.summary ?? "", /^3 rows/);
+  assert.equal((await openView(ws, "packs parquet file f101.parquet")).view?.summary, "File not found");
+});
+
+test("control and text-direction characters in the metadata don't blank the page", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const ws = parquetWorkspace(mods.parquetWasm, { "odd.parquet": buildParquetFixture({ kvValue: "a\u202eb\u0085c" }) });
+  const opened = await openView(ws, "packs parquet file odd.parquet");
+  assert.equal(opened.problem, undefined);
+  const schema = opened.view?.blocks?.find((b) => b.kind === "surface" && b.id === "parquet-schema");
+  assert.ok(schema && schema.kind === "surface" && schema.fallback.includes("a b c"));
 });
 
 test("dirParquetSource skips symlinks/non-parquet files and tail-reads large files", async (t) => {
@@ -197,8 +256,11 @@ test("dirParquetSource skips symlinks/non-parquet files and tail-reads large fil
     symlinkSync(join(dir, "small.parquet"), join(dir, "link.parquet"));
 
     const source = dirParquetSource(dir, { maxFullBytes: 4096, initialSuffixBytes: 2048 });
-    const files = await source.listFiles();
-    assert.deepEqual(files.map((f) => f.name), ["large.parquet", "small.parquet"]);
+    const listed = await source.listFiles() as ParquetListing;
+    assert.deepEqual(listed.files.map((f) => f.name), ["large.parquet", "small.parquet"]);
+    assert.equal(listed.more, false);
+    const capped = await dirParquetSource(dir, { maxFiles: 1 }).listFiles() as ParquetListing;
+    assert.deepEqual([capped.files.map((f) => f.name), capped.more], [["large.parquet"], true]);
     assert.equal(await source.readFile("link.parquet"), undefined);
     assert.equal(await source.readFile("../escape.parquet"), undefined);
 

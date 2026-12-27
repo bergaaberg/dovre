@@ -1,7 +1,7 @@
 /** Node local directory adapter for parquetPlugin (#740): refuses symlinks and path traversal. */
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
-import type { ParquetFileRef, ParquetSource } from "./parquet.ts";
+import type { ParquetFileRef, ParquetListing, ParquetSource } from "./parquet.ts";
 import { isValidParquetFileName, readParquetFooterLen } from "./parquet-sources.ts";
 
 export type DirParquetSourceOptions = {
@@ -36,17 +36,16 @@ export function dirParquetSource(dir: string, opts: DirParquetSourceOptions = {}
   const maxFooterBytes = Math.max(8, Math.floor(opts.maxFooterBytes ?? DEFAULT_MAX_FOOTER_BYTES));
 
   return {
-    async listFiles(): Promise<readonly ParquetFileRef[]> {
+    async listFiles(): Promise<ParquetListing> {
       let root: string;
       try {
         root = await realpath(dir);
       } catch {
-        return [];
+        return { files: [], more: false };
       }
       const entries = await readdir(root);
       const out: ParquetFileRef[] = [];
       for (const name of entries.sort()) {
-        if (out.length >= maxFiles) break;
         if (!isValidParquetFileName(name)) continue;
         try {
           const full = join(root, name);
@@ -54,12 +53,13 @@ export function dirParquetSource(dir: string, opts: DirParquetSourceOptions = {}
           if (st.isSymbolicLink() || !st.isFile()) continue;
           const resolved = await realpath(full);
           if (!resolved.startsWith(root + sep)) continue;
+          if (out.length === maxFiles) return { files: out, more: true };
           out.push({ name, bytes: st.size });
         } catch {
           continue;
         }
       }
-      return out;
+      return { files: out, more: false };
     },
 
     async readFile(name: string): Promise<Uint8Array | undefined> {

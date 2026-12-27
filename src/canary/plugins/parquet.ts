@@ -14,8 +14,10 @@ const FILE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const FALLBACK_CTRL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g;
 
 export type ParquetFileRef = { name: string; bytes?: number; note?: string };
+/** `more` says the source holds files beyond the ones listed. */
+export type ParquetListing = { files: readonly ParquetFileRef[]; more: boolean };
 export type ParquetSource = {
-  listFiles(): Promise<readonly ParquetFileRef[]>;
+  listFiles(): Promise<readonly ParquetFileRef[] | ParquetListing>;
   readFile(name: string): Promise<Uint8Array | undefined>;
 };
 
@@ -34,6 +36,11 @@ function formatBytes(n: number): string {
   return `${n} B`;
 }
 
+async function listingOf(source: ParquetSource): Promise<ParquetListing> {
+  const listed = await source.listFiles();
+  return "files" in listed ? listed : { files: listed, more: false };
+}
+
 function ratioLabel(uncomp: number, comp: number): string {
   if (uncomp <= 0 || comp <= 0) return "1.0×";
   return `${(uncomp / comp).toFixed(1)}×`;
@@ -46,9 +53,12 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
   const fileCmdRe = new RegExp(`^packs ${id} file ([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})$`);
 
   async function loadOverview(base: View): Promise<{ view: View }> {
-    const files = await opts.source.listFiles();
+    const listing = await listingOf(opts.source);
+    const files = listing.files.slice(0, BLOCK_LIMITS.maxTableRows);
+    const more = listing.more || files.length < listing.files.length;
+    const count = `${files.length}${more ? "+" : ""}`;
     const totalBytes = files.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
-    const rows: TableRow[] = files.slice(0, BLOCK_LIMITS.maxTableRows).map((f, i) => ({
+    const rows: TableRow[] = files.map((f, i) => ({
       id: `pq-${i}`,
       ...(FILE_NAME_RE.test(f.name) ? { command: `${baseCmd} file ${f.name}` } : {}),
       cells: {
@@ -61,8 +71,8 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
       {
         kind: "metrics",
         items: [
-          { label: "Parquet files", value: String(files.length), tone: files.length > 0 ? "accent" : "neutral" },
-          { label: "Total size", value: totalBytes > 0 ? formatBytes(totalBytes) : "\u2014" },
+          { label: "Parquet files", value: count, tone: files.length > 0 ? "accent" : "neutral" },
+          { label: more ? "Size of files shown" : "Total size", value: totalBytes > 0 ? formatBytes(totalBytes) : "\u2014" },
         ],
       },
       {
@@ -77,12 +87,23 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
         empty: "No Parquet files available.",
       },
     ];
-    return { view: { ...base, summary: `${files.length} files`, blocks } };
+    if (more) {
+      blocks.push({
+        kind: "properties",
+        title: "More files",
+        fields: [
+          { label: "Shown", value: files.length > 0 ? `The first ${files.length} files.` : "The folder is too large to list." },
+          { label: "Open another", value: `${baseCmd} file NAME.parquet` },
+        ],
+      });
+    }
+    return { view: { ...base, summary: `${count} files`, blocks } };
   }
 
   async function loadFile(name: string, base: View): Promise<{ view: View }> {
-    const listed = await opts.source.listFiles();
-    if (!listed.some((f) => f.name === name)) {
+    // Read first: a file past the end of the listing still opens by name.
+    const bytes = await opts.source.readFile(name);
+    if (!bytes && !(await listingOf(opts.source)).files.some((f) => f.name === name)) {
       return {
         view: {
           ...base,
@@ -99,7 +120,6 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
       };
     }
 
-    const bytes = await opts.source.readFile(name);
     if (!bytes) {
       return {
         view: {
@@ -154,7 +174,7 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
         id: "parquet-schema",
         mount: "parquet",
         title: "Schema",
-        fallback: raw.slice(0, BLOCK_LIMITS.maxSurfaceFallback),
+        fallback: raw.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback),
         props: { full_file: meta.fullFile, version: meta.version },
       },
       {

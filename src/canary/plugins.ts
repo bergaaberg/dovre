@@ -117,6 +117,7 @@ export {
   parquetPack,
   parquetPlugin,
   type ParquetFileRef,
+  type ParquetListing,
   type ParquetPackOptions,
   type ParquetPluginOptions,
   type ParquetSource,

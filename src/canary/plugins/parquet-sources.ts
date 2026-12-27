@@ -1,10 +1,14 @@
 /** Worker-pure Cloudflare R2 adapter for parquetPlugin (#740): zero node:* imports. */
-import type { ParquetFileRef, ParquetSource } from "./parquet.ts";
+import type { ParquetFileRef, ParquetListing, ParquetSource } from "./parquet.ts";
 
 export type R2Object = { key: string; size: number; uploaded?: Date };
 export type R2ObjectBody = { arrayBuffer(): Promise<ArrayBuffer>; size: number };
 export type R2Bucket = {
-  list(opts?: { prefix?: string; limit?: number }): Promise<{ objects: R2Object[] }>;
+  list(opts?: { prefix?: string; limit?: number; delimiter?: string; cursor?: string }): Promise<{
+    objects: R2Object[];
+    truncated?: boolean;
+    cursor?: string;
+  }>;
   get(
     key: string,
     opts?: { range?: { suffix?: number; offset?: number; length?: number } },
@@ -21,6 +25,8 @@ export type R2ParquetSourceOptions = {
 
 const PARQUET_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const DEFAULT_MAX_FILES = 100;
+/** R2 gives at most 1000 keys a page. Stop after this many pages, and say there may be more. */
+const MAX_LIST_PAGES = 10;
 const DEFAULT_MAX_FULL_BYTES = 512 * 1024;
 const DEFAULT_INITIAL_SUFFIX_BYTES = 64 * 1024;
 const DEFAULT_MAX_FOOTER_BYTES = 1024 * 1024;
@@ -65,20 +71,35 @@ export function r2ParquetSource(bucket: R2Bucket, opts: R2ParquetSourceOptions =
   const maxFooterBytes = Math.max(8, Math.floor(opts.maxFooterBytes ?? DEFAULT_MAX_FOOTER_BYTES));
 
   return {
-    async listFiles(): Promise<readonly ParquetFileRef[]> {
-      const listed = await bucket.list({ ...(prefix ? { prefix } : {}), limit: maxFiles });
-      const out: ParquetFileRef[] = [];
-      for (const obj of listed.objects ?? []) {
-        if (prefix && !obj.key.startsWith(prefix)) continue;
-        const name = prefix ? obj.key.slice(prefix.length) : obj.key;
-        if (!name || name.includes("/") || !isValidParquetFileName(name)) continue;
-        out.push({
-          name,
-          bytes: obj.size,
-          ...(obj.uploaded ? { note: obj.uploaded.toISOString().slice(0, 10) } : {}),
+    async listFiles(): Promise<ParquetListing> {
+      const files: ParquetFileRef[] = [];
+      const listing = (more: boolean): ParquetListing => ({
+        files: files.sort((a, b) => a.name.localeCompare(b.name)),
+        more,
+      });
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_LIST_PAGES; page++) {
+        // The delimiter folds each subfolder into one entry, so its files don't fill the page.
+        const listed = await bucket.list({
+          ...(prefix ? { prefix } : {}),
+          delimiter: "/",
+          ...(cursor ? { cursor } : {}),
         });
+        for (const obj of listed.objects) {
+          if (!obj.key.startsWith(prefix)) continue;
+          const name = obj.key.slice(prefix.length);
+          if (!isValidParquetFileName(name)) continue;
+          if (files.length === maxFiles) return listing(true);
+          files.push({
+            name,
+            bytes: obj.size,
+            ...(obj.uploaded ? { note: obj.uploaded.toISOString().slice(0, 10) } : {}),
+          });
+        }
+        if (!listed.truncated || !listed.cursor) return listing(false);
+        cursor = listed.cursor;
       }
-      return out.sort((a, b) => a.name.localeCompare(b.name));
+      return listing(true);
     },
 
     async readFile(name: string): Promise<Uint8Array | undefined> {
