@@ -29,6 +29,9 @@ body > svg:first-child { display: none; }
   --cx-radius: 12px;
   --cx-radius-sm: 8px;
   --cx-shadow: 0 14px 48px #0003;
+  --cx-shadow-sm: light-dark(0 1px 2px #0001, 0 1px 2px #0005);
+  --cx-shadow-card: light-dark(0 4px 14px -4px #0001, 0 6px 18px -6px #0006);
+  --cx-hover: light-dark(#00000008, #ffffff0a);
   /* Legacy aliases */
   --paper: var(--cx-bg);
   --side: var(--cx-surface);

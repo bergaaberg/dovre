@@ -121,9 +121,9 @@ export function projectHomeViews(
   }
 
   const nowMetrics: MetricItem[] = [
-    { label: "Needs attention", value: String(urgent.length), tone: urgent.length > 0 ? "warn" : "ok" },
+    { label: "Needs attention", value: String(urgent.length), tone: urgent.length > 0 ? "warn" : "ok", command: "needs" },
     { label: "Active", value: String(active.length), tone: active.length > 0 ? "accent" : "neutral" },
-    { label: "Last 24h", value: String(recent24h.length) },
+    { label: "Last 24h", value: String(recent24h.length), command: "today" },
   ];
   const nowBlocks: Block[] = [
     { kind: "metrics", title: "Right now", items: nowMetrics },
@@ -148,6 +148,34 @@ export function projectHomeViews(
             { key: "note", label: "Context", priority: "secondary" as const },
           ],
           rows: tableRows(active, () => "Active", () => ({ status: "ok" })),
+        }]
+      : []),
+    ...(dueToday.length > 0
+      ? [{
+          kind: "table" as const,
+          title: "Up next",
+          columns: [
+            { key: "title", label: "Item", priority: "primary" as const },
+            { key: "status", label: "Due", priority: "primary" as const },
+            { key: "note", label: "Context", priority: "secondary" as const },
+          ],
+          rows: tableRows(
+            dueToday.slice(0, 5),
+            (i) => (classifyDueBucket(i.dueAt, opts.now, opts.timeZone) === "overdue" ? "Overdue" : "Today"),
+            (i) => ({ status: classifyDueBucket(i.dueAt, opts.now, opts.timeZone) === "overdue" ? "bad" : "accent" }),
+          ),
+        }]
+      : []),
+    ...(recent24h.length > 0
+      ? [{
+          kind: "table" as const,
+          title: "Recent activity",
+          columns: [
+            { key: "title", label: "Activity", priority: "primary" as const },
+            { key: "status", label: "Window", priority: "secondary" as const },
+            { key: "note", label: "Context", priority: "secondary" as const },
+          ],
+          rows: tableRows(recent24h.slice(0, 5), () => "24h"),
         }]
       : []),
   ];
