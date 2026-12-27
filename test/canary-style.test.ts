@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCanary } from "../src/canary/app.ts";
 import { catalog } from "../src/canary/model.ts";
+import { renderBlocks } from "../src/canary/render-blocks.ts";
 import { canaryPage, normalizeSkin } from "../src/canary/view.ts";
 import { CANARY_STYLE, STYLE } from "../src/ui/style.ts";
 
@@ -107,6 +108,25 @@ test("CANARY_STYLE defines semantic tokens, legacy aliases, block primitives, an
 
   assert.match(CANARY_STYLE, /max-width:\s*1680px/);
   assert.match(CANARY_STYLE, /overflow-x:\s*clip/);
+  assert.match(CANARY_STYLE, /overflow-wrap:\s*break-word/);
+  assert.doesNotMatch(CANARY_STYLE, /overflow-wrap:\s*anywhere/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-bar-svg\s*\{/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-chart-svg\s*\{/);
+  assert.match(CANARY_STYLE, /\.cx \.cx-skin-toggle,\s*\.cx \.cx-checkout-form\s*\{\s*display:\s*none;/);
+  assert.match(CANARY_STYLE, /\.cx-table thead th\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(CANARY_STYLE, /\.cx-nowrap\s*\{\s*white-space:\s*nowrap;\s*\}/);
+  const rendered = String(renderBlocks([{
+    kind: "table",
+    columns: [
+      { key: "id", label: "ID", priority: "primary" },
+      { key: "title", label: "Title", priority: "primary" },
+      { key: "due", label: "Due", priority: "secondary" },
+    ],
+    rows: [{ id: "1", cells: { id: "BUG-2", title: "Fix wrapping", due: "2026-12-26" } }],
+  }], (c) => `/?q=${c}`, "packs tasks"));
+  assert.match(rendered, /<td class="cx-nowrap">BUG-2<\/td>/);
+  assert.match(rendered, /<td>Fix wrapping<\/td>/);
+  assert.match(rendered, /<td class="cx-col-secondary cx-nowrap">2026-12-26<\/td>/);
   assert.match(CANARY_STYLE, /@media\(max-width:\s*760px\)/);
   assert.match(CANARY_STYLE, /@media\(max-height:\s*500px\)/);
   assert.doesNotMatch(STYLE, /--cx-/);

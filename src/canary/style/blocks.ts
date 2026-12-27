@@ -6,7 +6,7 @@ export const BLOCKS_CSS = String.raw`
 .cx-metric small { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .8px; color: var(--cx-muted); }
 .cx-metric strong { display: block; margin-top: 6px; font: 600 clamp(22px,2.2vw,30px)/1.15 var(--cx-display); font-variant-numeric: tabular-nums; }
 .cx-bar { margin: 16px 0; }
-.cx-bar-svg { display: block; width: 100%; height: 12px; border-radius: 999px; overflow: hidden; background: var(--cx-surface); border: 1px solid var(--cx-edge); }
+.cx .cx-bar-svg { display: block; width: 100%; height: 12px; border-radius: 999px; overflow: hidden; background: var(--cx-surface); border: 1px solid var(--cx-edge); }
 .cx-bar-track { display: flex; gap: 2px; width: 100%; height: 12px; border-radius: 999px; overflow: hidden; background: var(--cx-surface); border: 1px solid var(--cx-edge); }
 .cx-bar-seg { min-width: 4px; height: 100%; background: var(--cx-muted); fill: var(--cx-muted); }
 .cx-bar-seg.cx-tone-ok { background: var(--cx-ok); fill: var(--cx-ok); }
@@ -15,7 +15,7 @@ export const BLOCKS_CSS = String.raw`
 .cx-bar-seg.cx-tone-accent { background: var(--cx-accent); fill: var(--cx-accent); }
 .cx-bar-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font-size: 13px; color: var(--cx-muted); }
 .cx-chart { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-surface); }
-.cx-chart-svg { display: block; width: 100%; height: auto; max-height: 160px; }
+.cx .cx-chart-svg { display: block; width: 100%; height: auto; max-height: 160px; }
 .cx-chart-axis { stroke: var(--cx-edge); stroke-width: 1; }
 .cx-chart-line { fill: none; stroke: var(--cx-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .cx-chart-line.cx-tone-ok { stroke: var(--cx-ok); }
@@ -30,7 +30,6 @@ export const BLOCKS_CSS = String.raw`
 .cx-chart-bar.cx-tone-warn { fill: var(--cx-warn); }
 .cx-chart-bar.cx-tone-bad { fill: var(--cx-bad); }
 .cx-chart-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font: 500 12px var(--cx-mono); color: var(--cx-muted); }
-.cx-metric strong { display: block; margin-top: 6px; font: 600 clamp(22px,2.2vw,30px)/1.15 var(--cx-display); font-variant-numeric: tabular-nums; }
 .cx-card { display: block; background: var(--cx-raised); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); padding: 12px 14px; margin-top: 10px; min-width: 0; }
 a.cx-metric, a.cx-card { text-decoration: none; color: inherit; }
 a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-color: var(--cx-accent); }
@@ -40,9 +39,10 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); margin: 16px 0; }
 .cx-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cx-table th, .cx-table td { padding: var(--cx-row-py) 14px; text-align: left; border-bottom: 1px solid var(--cx-edge); vertical-align: top; }
-.cx-table thead th { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .7px; color: var(--cx-muted); background: var(--cx-surface); }
+.cx-table thead th { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .7px; color: var(--cx-muted); background: var(--cx-surface); white-space: nowrap; }
 .cx-table tbody tr:last-child td { border-bottom: 0; }
 .cx-table .cx-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cx-nowrap { white-space: nowrap; }
 .cx-props { display: grid; grid-template-columns: minmax(110px,max-content) minmax(0,1fr); gap: 8px 18px; margin: 16px 0; padding: 14px 16px; background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); }
 .cx-props dt { color: var(--cx-muted); font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .6px; }
 .cx-props dd { margin: 0; min-width: 0; color: var(--cx-ink); }
@@ -52,7 +52,8 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font: 400 12px var(--cx-mono); color: var(--cx-muted); }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.cx-action-field { display: inline-flex; align-items: center; gap: 6px; font: 500 13px var(--cx-sans); color: var(--cx-muted); }
+.cx-action-field { display: inline-flex; align-items: center; gap: 6px; font: 500 13px var(--cx-sans); color: var(--cx-muted); white-space: nowrap; }
+.cx-actions button, .cx-actions summary { white-space: nowrap; }
 .cx-action-field :is(input[type="text"],select) { min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); color: var(--cx-ink); font: 400 14px var(--cx-sans); }
 .cx-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--cx-edge); background: var(--cx-surface); color: var(--cx-ink); font: 500 12px/1.4 var(--cx-mono); white-space: nowrap; }
 .cx-empty { padding: 20px 16px; border: 1px dashed var(--cx-edge); border-radius: var(--cx-radius); color: var(--cx-muted); font-size: 14px; background: var(--cx-surface); }
