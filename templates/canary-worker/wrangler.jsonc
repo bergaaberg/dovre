@@ -1,0 +1,45 @@
+// {{name}} hosted Dovre 2.0 canary Worker.
+// Fails closed (404) until CF_ACCESS_TEAM and CF_ACCESS_AUD are configured.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "{{worker}}",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "{{domain}}", "custom_domain": true }],
+  "observability": { "enabled": true },
+  "minify": true,
+  "upload_source_maps": true,
+  "vars": {
+    "GHE_HOST": "github.com",
+    "REPO_OWNERS": "{{owners}}",
+    "CANARY_REPOS": "{{repos}}",
+    "GITHUB_USER": "",
+    "CF_ACCESS_TEAM": "",
+    "CF_ACCESS_AUD": "",
+    "ALLOWED_EMAILS": "",
+    "TZ_NAME": "UTC",
+    "CANARY_LABEL": "{{name}}"
+  },
+  // Secrets (wrangler secret put): GITHUB_TOKEN, SKRIBB_OPS_SECRET (optional),
+  // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optional, for cron Web Push).
+  "d1_databases": [
+    // `wrangler d1 create {{db}}` prints the database_id to paste here.
+    {
+      "binding": "DB",
+      "database_name": "{{db}}",
+      "database_id": "",
+      "migrations_dir": "../dovre/migrations"
+    }
+  ],
+  // Optional service binding for hosted Skribb ops pack:
+  // "services": [
+  //   { "binding": "SKRIBB", "service": "skribb-web", "entrypoint": "Ops" }
+  // ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "build": {
+    "command": "pnpm --dir ../dovre canary:build && cp ../dovre/dist/canary/resolve.wasm ./resolve.wasm"
+  }
+}
