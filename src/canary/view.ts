@@ -8,6 +8,7 @@ import { renderActions, type ActionFeedback } from "./render-actions.ts";
 import { renderBlocks } from "./render-blocks.ts";
 import { renderTerminalBlocks } from "./render-terminal.ts";
 import type { CommandEngine } from "./resolve.ts";
+import { createSurfaceRegistry, type SurfaceRegistry } from "./surface-registry.ts";
 
 const ridge = html`<svg class="cx-ridge" aria-hidden="true" viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid meet">
 <circle cx="258" cy="39" r="21" fill="#d99554" opacity=".52"/>
@@ -39,8 +40,20 @@ export function canaryPage(
   actFeedback?: ActionFeedback,
   checkout?: CheckoutSwitcher,
   engine?: CommandEngine,
+  extraSurfaces?: SurfaceRegistry,
 ) {
   const { jumps, label } = views;
+  const surfaces = views.surfaceRenderers?.size || extraSurfaces
+    ? (() => {
+        const reg = createSurfaceRegistry(views.surfaceRenderers);
+        if (extraSurfaces) {
+          for (const m of extraSurfaces.mounts()) {
+            if (!reg.has(m)) reg.register(m, (b, e) => extraSurfaces.render(b, e));
+          }
+        }
+        return reg;
+      })()
+    : undefined;
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
     const params = new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" });
@@ -172,7 +185,7 @@ export function canaryPage(
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${long ? actions() : ""}
         ${v.blocks?.length
-          ? renderBlocks(v.blocks, href, inspect.source.command, engine)
+          ? renderBlocks(v.blocks, href, inspect.source.command, engine, surfaces)
           : v.sections.map(section => section.rows.filter(r => !r.command).map(r => html`<p>${r.title}</p><small>${r.note}</small>`))}
         ${inspect.source.command === "packs " + v.pack ? "" : link("packs " + v.pack, "Open " + views.get("packs " + v.pack)?.title + " →")}
         ${long ? "" : actions()}
@@ -181,13 +194,13 @@ export function canaryPage(
     </div>`;
     switch (v.layout) {
       case "overview": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command, engine)
+        ? renderBlocks(v.blocks, href, v.command, engine, surfaces)
         : html`<div class="cx-split"><div>${groups.slice(0, 2)}</div><div>${groups.slice(2)}</div></div>`;
       case "timeline": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command, engine)
+        ? renderBlocks(v.blocks, href, v.command, engine, surfaces)
         : html`<div class="cx-timeline">${groups}</div>`;
       case "board": return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command, engine)
+        ? renderBlocks(v.blocks, href, v.command, engine, surfaces)
         : html`<div class="cx-board">${groups}</div>`;
       case "directory": {
         const selected = v.pack ? v : views.get(directory[0].command!)!;
@@ -198,7 +211,7 @@ export function canaryPage(
           <h3>Current work</h3><div class="cx-rows">${selected.sections[0].rows.map(r => row(r, selected.command))}</div></article></div>`;
       }
       default: return v.blocks?.length
-        ? renderBlocks(v.blocks, href, v.command, engine)
+        ? renderBlocks(v.blocks, href, v.command, engine, surfaces)
         : html`<div class="cx-list">${groups}</div>`;
     }
   };

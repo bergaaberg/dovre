@@ -178,7 +178,8 @@ export type TabsBlock = {
   items: TabItem[];
 };
 
-export type SurfaceMount = "diff" | "terminal" | "sql" | "markdown";
+export type BuiltinSurfaceMount = "diff" | "terminal" | "sql" | "markdown";
+export type SurfaceMount = BuiltinSurfaceMount | (string & {});
 export type SurfacePropValue = string | number | boolean;
 
 /** Host-owned declarative mount point for interactive pack surfaces with deterministic text fallback. */
@@ -250,6 +251,7 @@ export const BLOCK_LIMITS = {
 export type BlockValidationOptions = {
   knownCommands?: ReadonlySet<string>;
   isValidCommand?: (cmd: string) => boolean;
+  extraSurfaceMounts?: ReadonlySet<string>;
 };
 
 export type BlockSection = {

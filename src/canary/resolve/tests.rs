@@ -162,31 +162,6 @@ fn diff_marks_snap_words_and_use_utf16_offsets() {
 }
 
 #[test]
-fn tasks_query_enforces_privacy_stages_filters_sorts_and_counts() {
-    let payload = concat!(
-        "TASKS\n",
-        "alice@example.com\t\t\t\tpriority\t\t0\n",
-        "T\t0\t1\ttask\tnext\tnormal\t2027-01-10\t0\talice@example.com\t100\t\t0\n",
-        "T\t1\t2\tbug\tdoing\tlow\t2027-01-05\t0\talice@example.com\t200\t\t0\n",
-        "T\t2\t3\ttask\tnext\turgent\t\t1\tbob@example.com\t300\t\t0\n",
-        "T\t3\t4\ttask\tnext\thigh\t\t1\talice@example.com\t150\thanded-off\t0\n",
-        "T\t4\t5\ttask\tdone\turgent\t\t0\talice@example.com\t500\t\t0\n",
-    );
-    let out = exec(payload);
-    let lines: Vec<&str> = out.lines().collect();
-    // Bob's private task (idx 2) is excluded; counts include Alice's open & done tasks.
-    assert_eq!(lines[0], "COUNTS\t3\t1\t1\t1\t0\t0\t1\t1");
-    assert_eq!(&lines[1..], &["ROW\t3\treview", "ROW\t0\tready", "ROW\t1\trunning"]);
-
-    let due_out = exec(&payload.replace("\tpriority\t\t0\n", "\tdue\t2\n"));
-    let due_lines: Vec<&str> = due_out.lines().collect();
-    assert_eq!(&due_lines[1..], &["ROW\t1\trunning", "ROW\t0\tready"]);
-
-    let closed_out = exec(&payload.replace("\tpriority\t\t0\n", "\tupdated\t\t1\n"));
-    assert!(closed_out.lines().nth(1).unwrap() == "ROW\t4\tdone");
-}
-
-#[test]
 fn logs_classifies_folds_stacks_extracts_locations_and_clusters_errors() {
     let raw = concat!(
         "LOGS\n20\n",

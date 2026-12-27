@@ -5,7 +5,7 @@
  */
 import type { Block, ColumnGroup, FieldValue, TableRow, Tone } from "../blocks.ts";
 import type { CanaryPack, Entry, View } from "../pack.ts";
-import type { CommandEngine } from "../resolve.ts";
+import type { TasksEngine } from "./engine.ts";
 import {
   STAGE_LABEL,
   TASK_STAGES,
@@ -33,8 +33,8 @@ export type TasksProjectionInput = {
   rexEnabled?: boolean;
   harnesses?: readonly string[];
   now?: number;
-  /** Optional Rust/Wasm engine for task privacy, filtering, sorting, and stage counts. */
-  engine?: CommandEngine;
+  /** Optional standalone `tasks.wasm` attachment for privacy, filtering, sorting, and stage counts. */
+  tasksEngine?: TasksEngine;
 };
 
 const STAGE_TONE: Record<TaskStage, Tone> = {
@@ -94,7 +94,7 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
   const visibleIds = new Set(visible.map((t) => t.id));
   const runMap = new Map<number, TaskRunRecord>();
   for (const r of input.runs ?? []) if (visibleIds.has(r.taskId)) runMap.set(r.taskId, r);
-  const wasmTasks = input.engine && typeof input.engine.queryTasks === "function" ? input.engine : undefined;
+  const wasmTasks = input.tasksEngine && typeof input.tasksEngine.queryTasks === "function" ? input.tasksEngine : undefined;
   const queryRows = wasmTasks
     ? input.tasks.map((t) => ({
         id: t.id,

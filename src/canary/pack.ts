@@ -2,6 +2,7 @@
 import type { IconName } from "../ui/icons.ts";
 import type { ExecutionMode } from "./hosted.ts";
 import type { PackContribution } from "./projections.ts";
+import { SURFACE_MOUNT_ID_RE, type SurfaceRenderer } from "./surface-registry.ts";
 import {
   type ActionDescriptor,
   type Block,
@@ -72,6 +73,8 @@ export type CanaryPack = {
   badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
+  /** Optional pack-owned SSR surface mount renderers (e.g. "sql", "parquet"). */
+  surfaces?: Readonly<Record<string, SurfaceRenderer>>;
 };
 
 export function workspace(label: string, packs: CanaryPack[],
@@ -90,6 +93,7 @@ export function workspace(label: string, packs: CanaryPack[],
   const packResolvers = new Map<string, PackViewResolver>();
   const packLoaders = new Map<string, PackViewLoader>();
   const defaultClicks = new Map<string, "once" | "twice">();
+  const surfaceRenderers = new Map<string, SurfaceRenderer>();
   const views = Object.assign(new Map<string, View>(), {
     label,
     routes: [] as string[],
@@ -99,6 +103,7 @@ export function workspace(label: string, packs: CanaryPack[],
     packResolvers,
     packLoaders,
     defaultClicks,
+    surfaceRenderers: surfaceRenderers as ReadonlyMap<string, SurfaceRenderer>,
   });
   const add = (v: View) => {
     if (v.command.length > 250 || views.has(v.command) || !/^[a-zA-Z0-9-]+(?: [a-zA-Z0-9-]+)*$/.test(v.command)) throw new Error("Invalid canary command");
@@ -114,6 +119,14 @@ export function workspace(label: string, packs: CanaryPack[],
     if (p.defaultClicks) {
       for (const [kind, mode] of Object.entries(p.defaultClicks)) {
         defaultClicks.set(kind, mode);
+      }
+    }
+    if (p.surfaces) {
+      for (const [mount, renderer] of Object.entries(p.surfaces)) {
+        if (!SURFACE_MOUNT_ID_RE.test(mount)) {
+          throw new Error(`Invalid surface mount "${mount}" in pack "${p.id}"`);
+        }
+        surfaceRenderers.set(mount, renderer);
       }
     }
     if (p.shortcut !== undefined) {
@@ -164,7 +177,11 @@ export function workspace(label: string, packs: CanaryPack[],
     activePacks.flatMap((p) => p.operations ?? []),
   );
   views.routes = routesFromOperations(views.operations);
-  const refCheck = { isValidCommand: (cmd: string) => !!viewFor(views, cmd) };
+  const extraSurfaceMounts = surfaceRenderers.size > 0 ? new Set(surfaceRenderers.keys()) : undefined;
+  const refCheck = {
+    isValidCommand: (cmd: string) => !!viewFor(views, cmd),
+    ...(extraSurfaceMounts ? { extraSurfaceMounts } : {}),
+  };
   for (const item of pendingValidation) {
     if (item.page) {
       item.view.blocks = validateBlocks(item.page.blocks, refCheck, `pack(${item.view.pack}).page.blocks`);
@@ -231,7 +248,10 @@ export function viewFor(
 
 /** `viewFor`, plus what its pack reads on demand. A read that breaks leaves the view as it was, and says so. */
 export async function openView(
-  views: Parameters<typeof viewFor>[0] & { packLoaders?: ReadonlyMap<string, PackViewLoader> },
+  views: Parameters<typeof viewFor>[0] & {
+    packLoaders?: ReadonlyMap<string, PackViewLoader>;
+    surfaceRenderers?: ReadonlyMap<string, SurfaceRenderer>;
+  },
   command: string,
 ): Promise<{ view?: View; problem?: string }> {
   const base = viewFor(views, command);
@@ -241,11 +261,14 @@ export async function openView(
     const opened = await load(command, base);
     if (!opened) return { view: base };
     const { blocks, actions } = opened.view;
+    const extraSurfaceMounts = views.surfaceRenderers?.size ? new Set(views.surfaceRenderers.keys()) : undefined;
     return {
       ...opened,
       view: {
         ...opened.view,
-        ...(blocks ? { blocks: validateBlocks(blocks, undefined, `load(${base.pack}).blocks`) } : {}),
+        ...(blocks
+          ? { blocks: validateBlocks(blocks, extraSurfaceMounts ? { extraSurfaceMounts } : undefined, `load(${base.pack}).blocks`) }
+          : {}),
         ...(actions ? { actions: validateActions(actions, `load(${base.pack}).actions`) } : {}),
       },
     };

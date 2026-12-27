@@ -1,12 +1,17 @@
-// Pure Rust Tasks query, privacy, stage classification, and sorting engine (TASKS mode).
-// Matches src/canary/tasks/model.ts 1:1.
+// Standalone Wasm attachment for the Canary Tasks pack (#723).
+// Compiled independently from core `resolve.wasm` -> `dist/canary/tasks.wasm`.
+// Matches `src/canary/tasks/model.ts` 1:1.
 //
-// Input (after "TASKS\n"):
-//   Line 1: <viewer_lower>\t<status>\t<kind>\t<stage>\t<sort>\t<limit_or_empty>\t<include_closed:0|1>
-//   Lines 2+: T\t<idx>\t<id>\t<kind>\t<status>\t<priority>\t<due>\t<private:0|1>\t<created_by_lower>\t<updated_at>\t<run_status>\t<blocked:0|1>
+// Input:
+//   Line 1: TASKS
+//   Line 2: <viewer_lower>\t<status>\t<kind>\t<stage>\t<sort>\t<limit_or_empty>\t<include_closed:0|1>
+//   Lines 3+: T\t<idx>\t<id>\t<kind>\t<status>\t<priority>\t<due>\t<private:0|1>\t<created_by_lower>\t<updated_at>\t<run_status>\t<blocked:0|1>
 // Output:
 //   COUNTS\t<open>\t<review>\t<running>\t<ready>\t<blocked>\t<inbox>\t<done>\t<private>
 //   ROW\t<idx>\t<stage>
+
+#[path = "../wasm_abi.rs"]
+mod wasm_abi;
 
 fn is_open_status(status: &str) -> bool {
     status != "done" && status != "dropped"
@@ -62,7 +67,18 @@ struct TaskEntry<'a> {
     updated_at: i64,
 }
 
-pub(crate) fn do_tasks(rest: &str) -> String {
+pub(crate) fn exec(input: &str) -> String {
+    let (mode, rest) = match input.split_once('\n') {
+        Some((m, r)) => (m, r),
+        None => (input, ""),
+    };
+    if mode != "TASKS" {
+        return "ERR\tunknown_command\tUnknown tasks engine mode.".to_string();
+    }
+    do_tasks(rest)
+}
+
+fn do_tasks(rest: &str) -> String {
     let mut lines = rest.split('\n');
     let header = lines.next().unwrap_or("");
     let mut hp = header.split('\t');
@@ -186,4 +202,48 @@ pub(crate) fn do_tasks(rest: &str) -> String {
         out.push(format!("ROW\t{}\t{}", m.idx, m.stage));
     }
     out.join("\n")
+}
+
+wasm_abi::export_wasm_attachment!(exec);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let out = exec(&input);
+    if !out.is_empty() {
+        print!("{}", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec;
+
+    #[test]
+    fn tasks_query_enforces_privacy_stages_filters_sorts_and_counts() {
+        let payload = concat!(
+            "TASKS\n",
+            "alice@example.com\t\t\t\tpriority\t\t0\n",
+            "T\t0\t1\ttask\tnext\tnormal\t2027-01-10\t0\talice@example.com\t100\t\t0\n",
+            "T\t1\t2\tbug\tdoing\tlow\t2027-01-05\t0\talice@example.com\t200\t\t0\n",
+            "T\t2\t3\ttask\tnext\turgent\t\t1\tbob@example.com\t300\t\t0\n",
+            "T\t3\t4\ttask\tnext\thigh\t\t1\talice@example.com\t150\thanded-off\t0\n",
+            "T\t4\t5\ttask\tdone\turgent\t\t0\talice@example.com\t500\t\t0\n",
+        );
+        let out = exec(payload);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "COUNTS\t3\t1\t1\t1\t0\t0\t1\t1");
+        assert_eq!(&lines[1..], &["ROW\t3\treview", "ROW\t0\tready", "ROW\t1\trunning"]);
+
+        let due_out = exec(&payload.replace("\tpriority\t\t0\n", "\tdue\t2\n"));
+        assert_eq!(&due_out.lines().collect::<Vec<_>>()[1..], &["ROW\t1\trunning", "ROW\t0\tready"]);
+
+        let closed_out = exec(&payload.replace("\tpriority\t\t0\n", "\tupdated\t\t1\n"));
+        assert_eq!(closed_out.lines().nth(1), Some("ROW\t4\tdone"));
+    }
+
+    #[test]
+    fn rejects_unknown_mode() {
+        assert!(exec("OTHER\n").starts_with("ERR\tunknown_command\t"));
+    }
 }

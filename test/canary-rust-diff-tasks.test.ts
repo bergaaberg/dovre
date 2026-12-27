@@ -6,10 +6,11 @@ import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { renderSurface } from "../src/canary/render-surface.ts";
 import { resolver } from "../src/canary/resolve.ts";
-import { createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
+import { createTasksEngine, createTasksStore, tasksCanaryPack } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 
 const wasmPath = "dist/canary/resolve.wasm";
+const tasksWasmPath = "dist/canary/tasks.wasm";
 const SHA_A = "a".repeat(40);
 const home = (): View[] => [
   { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
@@ -138,12 +139,12 @@ test("GitHub provider fetches PR files best-effort and projects Changes + diff s
   assert.equal(dSnap.repos[0].pulls[0].diff, undefined);
 });
 
-test("Rust/Wasm tasksCanaryPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
-  if (!existsSync(wasmPath)) {
-    t.skip("resolve.wasm not built");
+test("standalone tasks.wasm tasksCanaryPack matches JS identically across filters, sorts, board, and privacy", async (t) => {
+  if (!existsSync(tasksWasmPath)) {
+    t.skip("tasks.wasm not built");
     return;
   }
-  const engine = loadEngine();
+  const tasksEngine = createTasksEngine(new WebAssembly.Module(readFileSync(tasksWasmPath)));
   const db = openDb({ path: ":memory:" });
   const store = createTasksStore(db.DB, { kv: createMemoryKv() });
   await store.migrate();
@@ -160,7 +161,7 @@ test("Rust/Wasm tasksCanaryPack matches JS identically across filters, sorts, bo
 
   for (const viewer of ["alice@example.com", "bob@example.com"]) {
     const jsPack = tasksCanaryPack({ ...data, viewer, blockedIds });
-    const rsPack = tasksCanaryPack({ ...data, viewer, blockedIds, engine });
+    const rsPack = tasksCanaryPack({ ...data, viewer, blockedIds, tasksEngine });
     assert.deepEqual(rsPack.badge, jsPack.badge);
     assert.equal(rsPack.summary, jsPack.summary);
     assert.deepEqual(rsPack.page, jsPack.page);

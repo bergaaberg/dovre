@@ -1,5 +1,7 @@
 import {
   BLOCK_LIMITS,
+  type BlockValidationOptions,
+  type BuiltinSurfaceMount,
   type SurfaceBlock,
   type SurfaceMount,
   type SurfacePropValue,
@@ -12,14 +14,23 @@ import {
   isRecord,
 } from "./validate-actions.ts";
 
-const SURFACE_MOUNTS = new Set<SurfaceMount>(["diff", "terminal", "sql", "markdown"]);
+const BUILTIN_SURFACE_MOUNTS = new Set<string>(["diff", "terminal", "sql", "markdown"] satisfies BuiltinSurfaceMount[]);
+const CUSTOM_MOUNT_RE = /^[a-z][a-z0-9-]{1,23}$/;
 // Allows \n and \t for diffs/SQL/code/markdown while rejecting NUL, control, and bidi characters.
 const FALLBACK_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 
-export function validateSurfaceBlock(block: Record<string, unknown>, path: string): SurfaceBlock {
+export function validateSurfaceBlock(
+  block: Record<string, unknown>,
+  path: string,
+  opts?: BlockValidationOptions,
+): SurfaceBlock {
   const id = assertId(block.id, `${path}.id`);
   const mount = block.mount;
-  if (typeof mount !== "string" || !SURFACE_MOUNTS.has(mount as SurfaceMount)) {
+  const allowed =
+    typeof mount === "string" &&
+    (BUILTIN_SURFACE_MOUNTS.has(mount) ||
+      (CUSTOM_MOUNT_RE.test(mount) && Boolean(opts?.extraSurfaceMounts?.has(mount))));
+  if (!allowed) {
     throw new Error(`Invalid surface mount "${String(mount)}" at ${path}.mount`);
   }
   const title = assertOptionalText(block.title, BLOCK_LIMITS.maxLabel, `${path}.title`);

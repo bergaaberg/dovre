@@ -8,6 +8,7 @@ import { safeUrl } from "../pages/parts.ts";
 import type { Child } from "../ui/kit.ts";
 import type { SurfaceBlock } from "./blocks.ts";
 import type { CommandEngine, MarkdownBlock, MarkdownSpan } from "./resolve.ts";
+import type { SurfaceRegistry } from "./surface-registry.ts";
 
 function renderSpan(span: MarkdownSpan): Child {
   switch (span.kind) {
@@ -54,7 +55,13 @@ function renderMarkdownBlock(block: MarkdownBlock): Child {
   }
 }
 
-export function renderSurface(block: SurfaceBlock, engine?: CommandEngine): Child {
+export function renderSurface(
+  block: SurfaceBlock,
+  engine?: CommandEngine,
+  surfaces?: SurfaceRegistry,
+): Child {
+  const custom = surfaces?.render(block, engine);
+  if (custom !== undefined) return custom;
   const propsJson = block.props ? JSON.stringify(block.props) : "{}";
 
   if (engine && typeof engine.parseMarkdown === "function" && block.mount === "markdown") {
