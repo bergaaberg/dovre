@@ -131,4 +131,12 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-sql-tok[data-tok="num"] { color: var(--cx-warn); }
 .cx-sql-tok[data-tok="comment"] { color: var(--cx-muted); font-style: italic; }
 .cx-sql-tok[data-tok="op"] { color: var(--cx-muted); }
+.cx-pq-stat { font: 500 12px var(--cx-mono); color: var(--cx-muted); white-space: nowrap; }
+.cx-pq-schema { padding: 8px 0; background: var(--cx-raised); font: 400 13px/1.5 var(--cx-mono); }
+.cx-pq-col { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 3px 14px; border-bottom: 1px solid var(--cx-edge); white-space: pre; }
+.cx-pq-col:last-child { border-bottom: 0; }
+.cx-pq-name { color: var(--cx-ink); font-weight: 600; }
+.cx-pq-type { color: var(--cx-accent); font-size: 12px; }
+.cx-pq-type[data-kind="group"] { color: var(--cx-muted); }
+.cx-pq-meta { color: var(--cx-muted); font-size: 12px; margin-inline-start: auto; }
 `;
