@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+resolve.wasm
+.dev.vars

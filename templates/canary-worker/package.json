@@ -1,0 +1,21 @@
+{
+  "name": "{{worker}}",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build:wasm": "pnpm --dir ../dovre canary:build && cp ../dovre/dist/canary/resolve.wasm ./resolve.wasm",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev --local",
+    "deploy": "wrangler d1 migrations apply {{db}} --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "dovre": "link:../dovre"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "wrangler": "^4.152.0"
+  }
+}
