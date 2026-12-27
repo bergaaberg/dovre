@@ -1,10 +1,10 @@
 /**
- * Unified Node-only live test harness for the Dovre 2.0 canary (#672).
+ * Unified Node-only live test harness for the Dovre 2.0 canary (#672, #684).
  *
- * Connects `createCanaryHost()` with real local Git checkouts, a SQLite-backed
- * `tasks` store, sample waiting deploys (dry-run overlay), optional real GitHub
- * reads (when `GITHUB_TOKEN` is set), sample agent sessions, a `pulse` chart
- * showcase pack, and confirmed `POST /act` handling.
+ * Connects `createCanaryHost()` with real local Git checkouts, SQLite-backed
+ * `tasks`, live Rex + Claude/Codex transcript tailing (when `DOVRE_REX_SESSION`
+ * is set), live GitHub Actions deploys (opt-in `DOVRE_APPROVE_DEPLOYS=1` writes),
+ * a `pulse` chart showcase pack, and confirmed `POST /act` handling.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
@@ -18,7 +18,8 @@ import type { CanaryPack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createTasksStore, executeTaskAction } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
-import { createGhe, type Deploy } from "../src/sources/ghe.ts";
+import { createGhe } from "../src/sources/ghe.ts";
+import { decideLiveDeploy, loadLiveDeploys, loadLiveSessions, sampleSessions } from "./canary-live-sources.ts";
 
 const GITHUB_ORIGIN_RE = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i;
 
@@ -41,16 +42,14 @@ function discoverCheckouts(): { checkouts: CheckoutTarget[]; owner: string } {
   const currentRepo = repoFromDir(cwd) ?? "local/dovre";
   const owner = currentRepo.split("/")[0] || "local";
   const checkouts: CheckoutTarget[] = [{ repo: currentRepo, cwd, label: currentRepo.split("/")[1] }];
-  const parent = dirname(cwd);
   try {
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    for (const entry of readdirSync(dirname(cwd), { withFileTypes: true })) {
       if (checkouts.length >= 5) break;
       if (!entry.isDirectory()) continue;
-      const full = join(parent, entry.name);
+      const full = join(dirname(cwd), entry.name);
       if (full === cwd || !existsSync(join(full, ".git"))) continue;
       const repo = repoFromDir(full);
-      if (!repo || repo.split("/")[0] !== owner) continue;
-      if (checkouts.some((c) => c.repo === repo)) continue;
+      if (!repo || repo.split("/")[0] !== owner || checkouts.some((c) => c.repo === repo)) continue;
       checkouts.push({ repo, cwd: realpathSync(full), label: repo.split("/")[1] });
     }
   } catch {
@@ -83,108 +82,17 @@ function pulsePack(): CanaryPack {
     entries: [],
     page: {
       blocks: [
-        {
-          kind: "metrics",
-          title: "Weekly summary",
-          items: [
-            { label: "PRs merged", value: "24", tone: "ok" },
-            { label: "Median cycle", value: "3.4 h" },
-            { label: "Deploys", value: "11", tone: "accent" },
-            { label: "Failures", value: "1", tone: "warn" },
-          ],
-        },
-        {
-          kind: "chart",
-          variant: "sparkline",
-          title: "Latency p95",
-          unit: "ms",
-          labels: days,
-          series: [{ label: "p95", values: [18, 22, 19, 25, 20, 17, 19], tone: "accent" }],
-        },
-        {
-          kind: "chart",
-          variant: "columns",
-          title: "Merged PRs per day",
-          labels: days,
-          series: [{ label: "Merged", values: [3, 5, 2, 6, 4, 2, 2], tone: "ok" }],
-        },
-        {
-          kind: "chart",
-          variant: "stacked",
-          title: "Check outcomes",
-          labels: days,
-          series: [
-            { label: "Passed", values: [14, 18, 12, 21, 16, 8, 9], tone: "ok" },
-            { label: "Retried", values: [2, 1, 2, 1, 0, 1, 0], tone: "warn" },
-            { label: "Failed", values: [0, 1, 0, 0, 0, 0, 0], tone: "bad" },
-          ],
-        },
+        { kind: "metrics", title: "Weekly summary", items: [{ label: "PRs merged", value: "24", tone: "ok" }, { label: "Median cycle", value: "3.4 h" }, { label: "Deploys", value: "11", tone: "accent" }, { label: "Failures", value: "1", tone: "warn" }] },
+        { kind: "chart", variant: "sparkline", title: "Latency p95", unit: "ms", labels: days, series: [{ label: "p95", values: [18, 22, 19, 25, 20, 17, 19], tone: "accent" }] },
+        { kind: "chart", variant: "columns", title: "Merged PRs per day", labels: days, series: [{ label: "Merged", values: [3, 5, 2, 6, 4, 2, 2], tone: "ok" }] },
+        { kind: "chart", variant: "stacked", title: "Check outcomes", labels: days, series: [{ label: "Passed", values: [14, 18, 12, 21, 16, 8, 9], tone: "ok" }, { label: "Retried", values: [2, 1, 2, 1, 0, 1, 0], tone: "warn" }, { label: "Failed", values: [0, 1, 0, 0, 0, 0, 0], tone: "bad" }] },
       ],
     },
   };
 }
 
-function sampleDeploys(repo: string, now: number): Deploy[] {
-  const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-  return [
-    {
-      id: 9001,
-      name: "Deploy production",
-      title: "Release canary-2.0.0-rc1",
-      actor: "andreas",
-      createdAt: new Date(now - 25 * 60_000).toISOString(),
-      url: `https://github.com/${repo}/actions/runs/9001`,
-      sha: sha.slice(0, 7),
-      headSha: sha,
-      branch: "dovre-2.0",
-      repo,
-      envs: [{ id: 1, name: "production" }],
-      superseded: [{
-        id: 8999,
-        name: "Deploy production",
-        sha: "0f1e2d3",
-        headSha: "0f1e2d3456789012345678901234567890abcdef",
-        branch: "dovre-2.0",
-        actor: "andreas",
-        title: "Previous RC",
-        createdAt: new Date(now - 3 * 3600_000).toISOString(),
-        url: `https://github.com/${repo}/actions/runs/8999`,
-      }],
-      more: false,
-    },
-  ];
-}
-
-function sampleSessions(repo: string, now: number): AgentSessionRecord[] {
-  return [
-    {
-      sessionId: "sess-1",
-      title: "Review canary chart renderer",
-      intent: "review",
-      targetRef: "#670",
-      harness: "claude",
-      repo,
-      state: "needs_input",
-      pane: "%1",
-      updatedAt: now - 4 * 60_000,
-    },
-    {
-      sessionId: "sess-2",
-      title: "Verify Tasks viewer isolation",
-      intent: "issue",
-      targetRef: "#666",
-      harness: "codex",
-      repo,
-      state: "working",
-      pane: "%2",
-      updatedAt: now - 2 * 60_000,
-    },
-  ];
-}
-
 async function seedTasksIfEmpty(store: ReturnType<typeof createTasksStore>, repo: string, now: number) {
-  const existing = await store.list("");
-  if (existing.tasks.length > 0) return;
+  if ((await store.list("")).tasks.length > 0) return;
   const review = await store.create({ title: "Audit 1C confirmation cards", kind: "task", status: "next", priority: "high", repo, notes: "Check desktop and mobile spacing." }, "");
   await store.upsertRun({ taskId: review.id, status: "handed-off", repo, agent: "claude", pr: `https://github.com/${repo}/pull/671`, startedAt: now - 40 * 60_000, updatedAt: now - 5 * 60_000 });
   await store.create({ title: "Fix header wrapping on narrow phones", kind: "bug", status: "doing", priority: "urgent", repo, due: new Date(now - 86400_000).toISOString().slice(0, 10) }, "");
@@ -206,8 +114,8 @@ export async function localLive(serve: boolean) {
 
   const deployOverlay = new Map<number, "approved" | "rejected">();
   const deployLog: Logged[] = [];
-  const liveSessions: AgentSessionRecord[] = sampleSessions(primaryRepo, nowMs);
-  let sessionSeq = liveSessions.length + 1;
+  const extraSessions: AgentSessionRecord[] = sampleSessions(primaryRepo, nowMs);
+  let sessionSeq = extraSessions.length + 1;
   let logSeq = 1;
   const rexSession = process.env.DOVRE_REX_SESSION?.trim();
   const bridge = rexSession
@@ -226,10 +134,10 @@ export async function localLive(serve: boolean) {
     loadGit: async (c) => gitLog(c),
     github,
     loadTasks: async () => store.list(""),
-    loadDeploys: async () => sampleDeploys(primaryRepo, Date.now()).filter((d) => !deployOverlay.has(d.id)),
+    loadDeploys: () => loadLiveDeploys({ github, repos, overlay: deployOverlay, primaryRepo }),
     loadDeployLog: async () => deployLog,
     approveDeploys: true,
-    loadSessions: async () => [...liveSessions],
+    loadSessions: () => loadLiveSessions({ bridge, primaryRepo, extraSessions }),
     rexAgents: ["codex", "claude", "agy"],
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
@@ -248,28 +156,10 @@ export async function localLive(serve: boolean) {
           launchRex: async (req) => {
             const harness = req.harness as AgentHarness;
             const checkout = checkouts.find((c) => c.repo === req.repo) ?? checkouts[0];
-            if (bridge) {
-              await bridge.interactive(req.repo, checkout.cwd, { kind: "issue", number: req.task.id, agent: harness });
-            }
-            liveSessions.unshift({
-              sessionId: `task-${req.task.id}`,
-              title: req.task.title,
-              intent: "issue",
-              targetRef: `#${req.task.id}`,
-              targetCommand: input.command,
-              harness,
-              repo: req.repo,
-              state: "working",
-              pane: bridge ? `%task-${req.task.id}` : undefined,
-              updatedAt: Date.now(),
-            });
+            if (bridge) await bridge.interactive(req.repo, checkout.cwd, { kind: "issue", number: req.task.id, agent: harness });
+            extraSessions.unshift({ sessionId: `task-${req.task.id}`, title: req.task.title, intent: "issue", targetRef: `#${req.task.id}`, targetCommand: input.command, harness, repo: req.repo, state: "working", pane: bridge ? `%task-${req.task.id}` : undefined, updatedAt: Date.now() });
             await host.refresh("agents");
-            return {
-              ok: true,
-              message: bridge
-                ? `Launched ${harness} in Rex for ${req.repo}.`
-                : `Dry-run (set DOVRE_REX_SESSION for real Rex): queued ${harness} for ${req.repo}.`,
-            };
+            return { ok: true, message: bridge ? `Launched ${harness} in Rex for ${req.repo}.` : `Dry-run (set DOVRE_REX_SESSION for real Rex): queued ${harness} for ${req.repo}.` };
           },
         });
         if (res.ok) await host.refresh("tasks");
@@ -278,49 +168,23 @@ export async function localLive(serve: boolean) {
       if (input.op === "agents.start") {
         const harness = (input.fields.harness || "codex") as AgentHarness;
         const active = host.activeCheckout() ?? checkouts[0];
-        if (bridge) {
-          await bridge.interactive(active.repo, active.cwd, { kind: "session", agent: harness });
-        }
+        if (bridge) await bridge.interactive(active.repo, active.cwd, { kind: "session", agent: harness });
         const id = `sess-${sessionSeq++}`;
-        liveSessions.unshift({
-          sessionId: id,
-          title: `Interactive ${harness} session`,
-          intent: "session",
-          harness,
-          repo: active.repo,
-          state: "working",
-          pane: bridge ? `%${id}` : undefined,
-          updatedAt: Date.now(),
-        });
+        extraSessions.unshift({ sessionId: id, title: `Interactive ${harness} session`, intent: "session", harness, repo: active.repo, state: "working", pane: bridge ? `%${id}` : undefined, updatedAt: Date.now() });
         await host.refresh("agents");
-        return {
-          ok: true,
-          message: bridge
-            ? `Started ${harness} session in Rex (${active.repo}).`
-            : `Dry-run (set DOVRE_REX_SESSION for real Rex): started ${harness} session.`,
-        };
+        return { ok: true, message: bridge ? `Started ${harness} session in Rex (${active.repo}).` : `Dry-run (set DOVRE_REX_SESSION for real Rex): started ${harness} session.` };
       }
       if (input.op === "agents.resume") {
         const active = host.activeCheckout() ?? checkouts[0];
-        if (bridge) {
-          await bridge.interactive(active.repo, active.cwd, { kind: "resume", pane: input.version });
-        }
-        return {
-          ok: true,
-          message: bridge
-            ? `Focused Rex pane ${input.version}.`
-            : `Dry-run (set DOVRE_REX_SESSION for real Rex): focus pane ${input.version}.`,
-        };
+        if (bridge) await bridge.interactive(active.repo, active.cwd, { kind: "resume", pane: input.version });
+        return { ok: true, message: bridge ? `Focused Rex pane ${input.version}.` : `Dry-run (set DOVRE_REX_SESSION for real Rex): focus pane ${input.version}.` };
       }
       if (input.op.startsWith("deploys.")) {
         const idMatch = /^packs deploys show (\d+)$/.exec(input.command);
         if (!idMatch) return { ok: false, message: "Unknown deploy run." };
-        const id = Number(idMatch[1]);
-        const approved = input.op === "deploys.approve";
-        deployOverlay.set(id, approved ? "approved" : "rejected");
-        deployLog.unshift({ id: logSeq++, at: new Date().toISOString(), kind: approved ? "deploy.approve" : "deploy.reject", target: `${primaryRepo}#${id}`, ok: 1, detail: "Dry-run in live canary", error: null });
-        await host.refresh("deploys");
-        return { ok: true, message: `Dry-run: ${approved ? "approved" : "rejected"} run #${id}.` };
+        const res = await decideLiveDeploy({ github, db: db.DB, repo: primaryRepo, runId: Number(idMatch[1]), approved: input.op === "deploys.approve", overlay: deployOverlay, deployLog, nextLogId: () => logSeq++ });
+        if (res.ok) await host.refresh("deploys");
+        return res;
       }
       return { ok: false, message: `Unsupported action ${input.op}.` };
     },
