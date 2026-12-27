@@ -145,7 +145,7 @@ export function callCanaryMcpTool(
   if (name === "dovre_search") {
     const query = typeof args.query === "string" ? args.query : "";
     const limit = typeof args.limit === "number" ? args.limit : 20;
-    const hits = searchCanaryWorkspace(views, query, limit);
+    const hits = searchCanaryWorkspace(views, query, limit, engine);
     const text = hits.length
       ? hits.map((h) => `${h.title} · ${h.command}\n  ${h.snippet}`).join("\n")
       : "No matching records.";

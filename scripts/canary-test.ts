@@ -6,9 +6,20 @@ import { checkout } from "../src/canary/checkout.ts";
 import { catalog } from "../src/canary/model.ts";
 import { type OperationSpec, serializeOperations } from "../src/canary/operations.ts";
 import { viewFor, workspace, type CanaryPack } from "../src/canary/pack.ts";
+import {
+  encodeDiffPayload,
+  encodeRankPayload,
+  encodeSearchPayload,
+  parseDiffOutput,
+  parseRankOutput,
+  parseSearchOutput,
+} from "../src/canary/resolve-codec.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const native = "dist/canary/resolve";
+const nativeTest = "dist/canary/resolve-test";
+execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", "src/canary/resolve.rs", "-o", nativeTest], { stdio: "inherit" });
+execFileSync(nativeTest, [], { stdio: "inherit" });
 execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "src/canary/resolve.rs", "-o", native]);
 const engine = resolver(new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")));
 const demo = catalog();
@@ -144,4 +155,96 @@ const build = (p: CanaryPack) => workspace("Scale", [p], () => [
 assert.equal(serializeOperations(build(bigPack).operations), serializeOperations(build(smallPack).operations));
 assert.ok(!table.includes("FJ-82"), "record IDs never appear in operation table");
 
-console.log(`${commands.length} catalog commands, typed args, 1C write refusal, and completions matched on native Rust and Wasm`);
+// RESOLVE typo suggestion parity.
+const typoNative = runNative("RESOLVE", "paks tasks");
+const typoWasm = engine.resolve(ops, "paks tasks");
+assert.equal(typoWasm.ok, false);
+if (!typoWasm.ok) {
+  assert.equal(typoWasm.code, "unknown_command");
+  assert.match(typoWasm.message, /Did you mean `packs tasks`\?/);
+  assert.equal(typoNative.trim(), `ERR\t${typoWasm.code}\t${typoWasm.message}`);
+}
+const toadyWasm = engine.resolve(ops, "toady");
+assert.equal(toadyWasm.ok, false);
+if (!toadyWasm.ok) {
+  assert.equal(toadyWasm.code, "unknown_command");
+  assert.match(toadyWasm.message, /Did you mean `today`\?/);
+}
+const noiseNative = runNative("RESOLVE", "zzzzzzzz");
+const noiseWasm = engine.resolve(ops, "zzzzzzzz");
+assert.equal(noiseWasm.ok, false);
+if (!noiseWasm.ok) {
+  assert.doesNotMatch(noiseWasm.message, /Did you mean/);
+  assert.equal(noiseNative.trim(), `ERR\t${noiseWasm.code}\t${noiseWasm.message}`);
+}
+
+// SEARCH parity (native vs Wasm).
+const docs = [
+  {
+    pack: "tasks",
+    layout: "detail",
+    command: "packs tasks show FJ-82",
+    title: "Check the mobile menu",
+    summary: "Overflow bug on small phones",
+    snippets: ["Check mobile menu layout with æøå text", "x".repeat(220)],
+  },
+  {
+    pack: "agents",
+    layout: "list",
+    command: "packs agents",
+    title: "Agents",
+    summary: "Running sessions",
+    snippets: ["Menu idle"],
+  },
+];
+for (const [q, limit] of [["moblie menu", 10], ["mobile menu", 1], ["æøå", 5]] as const) {
+  const payload = encodeSearchPayload(docs, q, limit);
+  const nativeOut = execFileSync(native, { input: payload, encoding: "utf8" });
+  const wasmHits = engine.search(docs, q, limit);
+  assert.deepEqual(wasmHits, parseSearchOutput(nativeOut), `SEARCH mismatch for "${q}"`);
+  assert.ok(wasmHits.length > 0 && wasmHits[0].index === 0, `expected doc 0 first for "${q}"`);
+}
+
+// RANK parity (native vs Wasm).
+const rankItems = [
+  { id: "ci-1", kind: "failed_checks", priority: 50, timestamp: 100 },
+  { id: "secret", kind: "blocked_agent", priority: 1, timestamp: 999, viewer: "bob@example.com" },
+  { id: "dup-old", kind: "blocked_agent", priority: 20, timestamp: 150, dedupeKey: "dup-1", viewer: "alice@example.com" },
+  { id: "dup-new", kind: "blocked_agent", priority: 5, timestamp: 120, dedupeKey: "dup-1", viewer: "alice@example.com" },
+  { id: "act-1", kind: "active_work", priority: 1, timestamp: 500 },
+];
+for (const opts of [
+  { group: "attention" as const, viewer: "alice@example.com", allowedKinds: ["blocked_agent", "failed_checks"] },
+  { group: "agenda" as const, viewer: "alice@example.com" },
+  { group: "activity" as const, viewer: "bob@example.com" },
+]) {
+  const payload = encodeRankPayload(rankItems, opts);
+  const nativeOut = execFileSync(native, { input: payload, encoding: "utf8" });
+  const wasmRanked = engine.rank(rankItems, opts);
+  assert.deepEqual(wasmRanked, parseRankOutput(nativeOut), `RANK mismatch for ${opts.group}`);
+}
+
+// DIFF parity (native vs Wasm).
+const sampleDiff = [
+  "diff --git a/src/a.ts b/src/a.ts",
+  "--- a/src/a.ts",
+  "+++ b/src/a.ts",
+  "@@ -1,2 +1,3 @@",
+  " const a = 1;",
+  "-const b = 2;",
+  "+\tconst b = 3;",
+  "+const c = 4;",
+  "diff --git a/img.png b/img.png",
+  "Binary files a/img.png and b/img.png differ",
+].join("\n");
+const diffPayload = encodeDiffPayload(sampleDiff, 3);
+const diffNative = execFileSync(native, { input: diffPayload, encoding: "utf8" });
+const diffWasm = engine.parseDiff(sampleDiff, 3);
+assert.deepEqual(diffWasm, parseDiffOutput(diffNative), "DIFF parity mismatch");
+assert.equal(diffWasm.files.length, 2);
+assert.equal(diffWasm.totalAdded, 2);
+assert.equal(diffWasm.totalRemoved, 1);
+assert.equal(diffWasm.truncated, true);
+assert.equal(diffWasm.files[1].binary, true);
+
+console.log(`${commands.length} catalog commands, typed args, 1C write refusal, completions, typo hints, search, rank, and diff matched on native Rust and Wasm`);

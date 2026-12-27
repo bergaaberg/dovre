@@ -1,3 +1,4 @@
+use crate::fuzzy::suggest_command;
 use crate::schema::{validate_value, OpSpec, ParamSpec};
 
 pub(crate) fn do_resolve(raw: &str, ops: &[OpSpec]) -> String {
@@ -30,7 +31,17 @@ pub(crate) fn do_resolve(raw: &str, ops: &[OpSpec]) -> String {
     }
 
     let Some((op_idx, prefix_len)) = best else {
-        return "ERR\tunknown_command\tUnknown command. Try dovre help.".to_string();
+        let suggestion = suggest_command(
+            &words,
+            ops.iter().filter(|o| !o.mutates).map(|o| o.command.as_str()),
+        );
+        return match suggestion {
+            Some(cmd) => format!(
+                "ERR\tunknown_command\tUnknown command. Did you mean `{}`? Try dovre help.",
+                cmd
+            ),
+            None => "ERR\tunknown_command\tUnknown command. Try dovre help.".to_string(),
+        };
     };
     let op = &ops[op_idx];
     let rest = &words[prefix_len..];

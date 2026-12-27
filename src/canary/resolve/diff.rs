@@ -1,0 +1,197 @@
+// Pure Rust unified diff analyzer (DIFF mode).
+//
+// Input (after "DIFF\n"):
+//   Line 1: <max_lines>
+//   Lines 2+: raw unified diff text
+// Output:
+//   SUMMARY\t<file_count>\t<total_added>\t<total_removed>\t<truncated:0|1>
+//   FILE\t<file_idx>\t<path>\t<added>\t<removed>\t<hunks>\t<binary:0|1>
+//   LINE\t<file_idx>\t<kind:hunk|add|del|ctx>\t<old_line>\t<new_line>\t<text>
+
+struct FileStat {
+    path: String,
+    added: usize,
+    removed: usize,
+    hunks: usize,
+    binary: bool,
+}
+
+fn parse_hunk_start(segment: &str) -> usize {
+    let digits = segment
+        .split(',')
+        .next()
+        .unwrap_or("0")
+        .trim_start_matches(['-', '+']);
+    digits.parse::<usize>().unwrap_or(0)
+}
+
+fn parse_hunk_header(line: &str) -> Option<(usize, usize)> {
+    let rest = line.strip_prefix("@@ ")?;
+    let (range_part, _) = rest.split_once(" @@")?;
+    let mut toks = range_part.split_ascii_whitespace();
+    let old_s = toks.next()?;
+    let new_s = toks.next()?;
+    Some((parse_hunk_start(old_s), parse_hunk_start(new_s)))
+}
+
+fn clean_diff_path(raw: &str) -> String {
+    let s = raw.trim().split('\t').next().unwrap_or("").trim();
+    if let Some(stripped) = s.strip_prefix("b/") {
+        stripped.to_string()
+    } else if let Some(stripped) = s.strip_prefix("a/") {
+        stripped.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn path_from_git_header(line: &str) -> String {
+    if let Some((_, b_part)) = line.rsplit_once(" b/") {
+        return b_part.trim().to_string();
+    }
+    line.split_ascii_whitespace()
+        .last()
+        .map(clean_diff_path)
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn ensure_file(files: &mut Vec<FileStat>, fallback_path: &str) -> usize {
+    if files.is_empty() {
+        files.push(FileStat {
+            path: fallback_path.to_string(),
+            added: 0,
+            removed: 0,
+            hunks: 0,
+            binary: false,
+        });
+    }
+    files.len() - 1
+}
+
+pub(crate) fn do_diff(rest: &str) -> String {
+    let (header, body) = rest.split_once('\n').unwrap_or((rest, ""));
+    let max_lines = header.trim().parse::<usize>().unwrap_or(200).clamp(1, 2000);
+
+    let mut files: Vec<FileStat> = Vec::new();
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut total_added = 0usize;
+    let mut total_removed = 0usize;
+    let mut truncated = false;
+    let mut in_hunk = false;
+    let mut old_line = 0usize;
+    let mut new_line = 0usize;
+
+    for raw in body.split('\n') {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.starts_with("diff --git ") {
+            in_hunk = false;
+            files.push(FileStat {
+                path: path_from_git_header(line),
+                added: 0,
+                removed: 0,
+                hunks: 0,
+                binary: false,
+            });
+            continue;
+        }
+        if line.starts_with("Binary files ") || line == "GIT binary patch" {
+            let idx = ensure_file(&mut files, "binary");
+            files[idx].binary = true;
+            in_hunk = false;
+            continue;
+        }
+        if let Some(rest_old) = line.strip_prefix("--- ") {
+            if !in_hunk && files.is_empty() {
+                let p = clean_diff_path(rest_old);
+                files.push(FileStat {
+                    path: if p == "/dev/null" { "new-file".to_string() } else { p },
+                    added: 0,
+                    removed: 0,
+                    hunks: 0,
+                    binary: false,
+                });
+            }
+            continue;
+        }
+        if let Some(rest_new) = line.strip_prefix("+++ ") {
+            if !in_hunk {
+                let p = clean_diff_path(rest_new);
+                if p != "/dev/null" && !p.is_empty() {
+                    let idx = ensure_file(&mut files, &p);
+                    files[idx].path = p;
+                }
+            }
+            continue;
+        }
+        if let Some((os, ns)) = parse_hunk_header(line) {
+            let idx = ensure_file(&mut files, "patch");
+            files[idx].hunks += 1;
+            old_line = os;
+            new_line = ns;
+            in_hunk = true;
+            if out_lines.len() < max_lines {
+                out_lines.push(format!("LINE\t{}\thunk\t\t\t{}", idx, line));
+            } else {
+                truncated = true;
+            }
+            continue;
+        }
+        if !in_hunk {
+            continue;
+        }
+        let idx = ensure_file(&mut files, "patch");
+        if let Some(text) = line.strip_prefix('+') {
+            files[idx].added += 1;
+            total_added += 1;
+            let nl = new_line;
+            new_line += 1;
+            if out_lines.len() < max_lines {
+                out_lines.push(format!("LINE\t{}\tadd\t\t{}\t{}", idx, nl, text));
+            } else {
+                truncated = true;
+            }
+        } else if let Some(text) = line.strip_prefix('-') {
+            files[idx].removed += 1;
+            total_removed += 1;
+            let ol = old_line;
+            old_line += 1;
+            if out_lines.len() < max_lines {
+                out_lines.push(format!("LINE\t{}\tdel\t{}\t\t{}", idx, ol, text));
+            } else {
+                truncated = true;
+            }
+        } else if let Some(text) = line.strip_prefix(' ') {
+            let ol = old_line;
+            let nl = new_line;
+            old_line += 1;
+            new_line += 1;
+            if out_lines.len() < max_lines {
+                out_lines.push(format!("LINE\t{}\tctx\t{}\t{}\t{}", idx, ol, nl, text));
+            } else {
+                truncated = true;
+            }
+        }
+    }
+
+    let mut out: Vec<String> = Vec::with_capacity(1 + files.len() + out_lines.len());
+    out.push(format!(
+        "SUMMARY\t{}\t{}\t{}\t{}",
+        files.len(),
+        total_added,
+        total_removed,
+        usize::from(truncated)
+    ));
+    for (i, f) in files.iter().enumerate() {
+        out.push(format!(
+            "FILE\t{}\t{}\t{}\t{}\t{}\t{}",
+            i,
+            f.path,
+            f.added,
+            f.removed,
+            f.hunks,
+            usize::from(f.binary)
+        ));
+    }
+    out.extend(out_lines);
+    out.join("\n")
+}

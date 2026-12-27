@@ -11,6 +11,7 @@ import { CANARY_STYLE } from "../ui/style.ts";
 import { dispatchCanaryAction, type CanaryActionConfig } from "./actions.ts";
 import { localTokenAuth, type CanaryAuth, type CanaryAuthMode } from "./auth.ts";
 import { attachCanaryEvents } from "./live-events.ts";
+import { searchCanaryWorkspace } from "./mcp/search.ts";
 import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
@@ -146,6 +147,22 @@ export function createCanary(
       ? resolve.complete(views.operations, prefix)
       : completeFallback(views.operations, prefix);
     return c.json({ completions });
+  });
+  app.get("/api/search", c => {
+    const views = currentViews(c.get("viewer"));
+    const rawQuery = c.req.query("q") ?? "";
+    if (rawQuery.length > 256) {
+      return c.json({ error: "Query is too long (max 256 bytes).", code: "too_long" }, 400);
+    }
+    const rawLimit = Number(c.req.query("limit") ?? 20);
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20;
+    const hits = searchCanaryWorkspace(
+      views,
+      rawQuery,
+      limit,
+      "search" in resolve ? resolve : undefined,
+    );
+    return c.json({ query: rawQuery, hits });
   });
   for (const path of ["/", "/api/view"]) {
     app.get(path, async c => {

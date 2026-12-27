@@ -11,7 +11,9 @@ await build({
       import { hostedAccessAuth } from "./src/canary/auth.ts";
       import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
+      import { resolver } from "./src/canary/resolve.ts";
       const app = canaryWorker(wasm, "fixture");
+      const engine = resolver(wasm);
       const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
       const hosted = canaryWorker(wasm, hostedAccessAuth(async (req) => {
         const user = req.headers.get("x-test-user");
@@ -30,6 +32,16 @@ await build({
           if (comp.status !== 200 || !(await comp.json()).completions.includes("packs tasks list --limit ")) throw Error("complete");
           const bad = await app.fetch(new Request("http://localhost/api/view?q=packs+tasks+list+--limit+0", { headers: { cookie: "dovre_canary=fixture" } }));
           if (bad.status !== 400 || (await bad.json()).code !== "invalid_arg") throw Error("bad limit");
+          const srch = await app.fetch(new Request("http://localhost/api/search?q=moblie+menu", { headers: { cookie: "dovre_canary=fixture" } }));
+          const srchBody = await srch.json();
+          if (srch.status !== 200 || !srchBody.hits?.some((h) => h.title.includes("mobile menu"))) throw Error("search");
+          const ranked = engine.rank([
+            { id: "a", kind: "failed_checks", priority: 10, timestamp: 100 },
+            { id: "b", kind: "blocked_agent", priority: 5, timestamp: 50 },
+          ], { group: "attention" });
+          if (ranked[0]?.index !== 1) throw Error("rank");
+          const diff = engine.parseDiff("--- a/f.ts\\n+++ b/f.ts\\n@@ -1,1 +1,2 @@\\n a\\n+b\\n");
+          if (diff.totalAdded !== 1 || diff.files[0]?.path !== "f.ts") throw Error("diff");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");
