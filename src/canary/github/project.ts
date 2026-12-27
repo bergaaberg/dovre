@@ -68,11 +68,19 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
         { label: "Head SHA", value: pull.headSha.slice(0, 12), mono: true },
         { label: "Checks", value: pull.checks, tone: CHECK_TONE[pull.checks] },
         ...(pull.reviewRequested ? [{ label: "Review", value: "Requested", tone: "accent" as const }] : []),
+        ...(pull.filesChanged !== undefined
+          ? [{ label: "Changes", value: `+${pull.additions ?? 0} / -${pull.deletions ?? 0} · ${pull.filesChanged} ${pull.filesChanged === 1 ? "file" : "files"}`, mono: true }]
+          : []),
       ],
-      ...(pull.body
+      ...((pull.body || pull.diff)
         ? {
             blocks: [
-              { kind: "surface" as const, id: `pr-${id}-body`, mount: "markdown" as const, title: "Description", fallback: pull.body },
+              ...(pull.body
+                ? [{ kind: "surface" as const, id: `pr-${id}-body`, mount: "markdown" as const, title: "Description", fallback: pull.body }]
+                : []),
+              ...(pull.diff
+                ? [{ kind: "surface" as const, id: `pr-${id}-diff`, mount: "diff" as const, title: "Changed files", fallback: pull.diff }]
+                : []),
             ],
           }
         : {}),

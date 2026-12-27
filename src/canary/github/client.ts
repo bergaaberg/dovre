@@ -8,6 +8,7 @@ import type {
   RawCheckRuns,
   RawIssue,
   RawPull,
+  RawPullFile,
   RepoReadResult,
   VerifyIssueResult,
   VerifyPullResult,
@@ -94,7 +95,51 @@ function mapIssue(repo: string, raw: RawIssue): GitHubIssue | null {
   };
 }
 
-function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks: CheckRollup): GitHubPull | null {
+function buildPullDiffStats(rawFiles: unknown): {
+  filesChanged: number;
+  additions: number;
+  deletions: number;
+  diff?: string;
+} | undefined {
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) return undefined;
+  let additions = 0;
+  let deletions = 0;
+  const chunks: string[] = [];
+  let bytes = 0;
+  const MAX_DIFF_BYTES = 12_000;
+  for (const raw of rawFiles as RawPullFile[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const fname = sanitizeText(raw.filename, 180);
+    if (!fname) continue;
+    if (typeof raw.additions === "number" && Number.isFinite(raw.additions) && raw.additions >= 0) additions += Math.trunc(raw.additions);
+    if (typeof raw.deletions === "number" && Number.isFinite(raw.deletions) && raw.deletions >= 0) deletions += Math.trunc(raw.deletions);
+    if (bytes >= MAX_DIFF_BYTES) continue;
+    let chunk = "";
+    if (typeof raw.patch === "string" && raw.patch.trim()) {
+      const cleaned = raw.patch
+        .replace(/\r\n/g, "\n")
+        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+      chunk = `diff --git a/${fname} b/${fname}\n--- a/${fname}\n+++ b/${fname}\n${cleaned}`;
+    } else if (raw.status === "modified" || raw.status === "added" || raw.status === "removed") {
+      chunk = `diff --git a/${fname} b/${fname}\nBinary files a/${fname} and b/${fname} differ`;
+    }
+    if (!chunk) continue;
+    const remaining = MAX_DIFF_BYTES - bytes;
+    const clipped = chunk.length > remaining ? chunk.slice(0, remaining) : chunk;
+    chunks.push(clipped);
+    bytes += clipped.length + 1;
+  }
+  const diff = chunks.length > 0 ? chunks.join("\n") : undefined;
+  return { filesChanged: rawFiles.length, additions, deletions, ...(diff ? { diff } : {}) };
+}
+
+function mapPull(
+  repo: string,
+  raw: RawPull,
+  viewerLogin: string | null,
+  checks: CheckRollup,
+  diffStats?: { filesChanged: number; additions: number; deletions: number; diff?: string },
+): GitHubPull | null {
   const headSha = typeof raw.head?.sha === "string" ? raw.head.sha.toLowerCase() : "";
   const baseRepo = typeof raw.base?.repo?.full_name === "string" ? raw.base.repo.full_name.toLowerCase() : "";
   if (
@@ -127,6 +172,7 @@ function mapPull(repo: string, raw: RawPull, viewerLogin: string | null, checks:
     checks,
     isFork,
     ...(body ? { body } : {}),
+    ...(diffStats ? diffStats : {}),
     updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : "",
   };
 }
@@ -190,7 +236,16 @@ export function createGitHubProvider(opts: {
         } catch {
           checks = "none";
         }
-        return mapPull(repo, raw, viewerLogin, checks);
+        let diffStats: { filesChanged: number; additions: number; deletions: number; diff?: string } | undefined;
+        if (validRawPulls.indexOf(raw) < 8 && Number.isSafeInteger(raw.number) && (raw.number as number) > 0) {
+          try {
+            const files = await opts.github.rest<RawPullFile[]>(`/repos/${repo}/pulls/${raw.number}/files?per_page=20`);
+            diffStats = buildPullDiffStats(files);
+          } catch {
+            diffStats = undefined;
+          }
+        }
+        return mapPull(repo, raw, viewerLogin, checks, diffStats);
       });
       const cleanPulls = pulls.filter((p): p is GitHubPull => p !== null);
       const truncated =

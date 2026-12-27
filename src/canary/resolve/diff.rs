@@ -1,4 +1,4 @@
-// Pure Rust unified diff analyzer (DIFF mode).
+// Pure Rust unified diff analyzer with word-level inline marks (DIFF mode).
 //
 // Input (after "DIFF\n"):
 //   Line 1: <max_lines>
@@ -6,7 +6,9 @@
 // Output:
 //   SUMMARY\t<file_count>\t<total_added>\t<total_removed>\t<truncated:0|1>
 //   FILE\t<file_idx>\t<path>\t<added>\t<removed>\t<hunks>\t<binary:0|1>
-//   LINE\t<file_idx>\t<kind:hunk|add|del|ctx>\t<old_line>\t<new_line>\t<text>
+//   LINE\t<file_idx>\t<kind:hunk|add|del|ctx>\t<old>\t<new>\t<mark_start>\t<mark_end>\t<text>
+
+use crate::diff_marks::{compute_word_marks, RawDiffLine};
 
 struct FileStat {
     path: String,
@@ -68,12 +70,36 @@ fn ensure_file(files: &mut Vec<FileStat>, fallback_path: &str) -> usize {
     files.len() - 1
 }
 
+fn push_line(
+    out_lines: &mut Vec<RawDiffLine>,
+    max_lines: usize,
+    truncated: &mut bool,
+    file_idx: usize,
+    kind: &'static str,
+    old_line: Option<usize>,
+    new_line: Option<usize>,
+    text: &str,
+) {
+    if out_lines.len() < max_lines {
+        out_lines.push(RawDiffLine {
+            file_idx,
+            kind,
+            old_line,
+            new_line,
+            text: text.to_string(),
+            mark: None,
+        });
+    } else {
+        *truncated = true;
+    }
+}
+
 pub(crate) fn do_diff(rest: &str) -> String {
     let (header, body) = rest.split_once('\n').unwrap_or((rest, ""));
     let max_lines = header.trim().parse::<usize>().unwrap_or(200).clamp(1, 2000);
 
     let mut files: Vec<FileStat> = Vec::new();
-    let mut out_lines: Vec<String> = Vec::new();
+    let mut out_lines: Vec<RawDiffLine> = Vec::new();
     let mut total_added = 0usize;
     let mut total_removed = 0usize;
     let mut truncated = false;
@@ -129,11 +155,7 @@ pub(crate) fn do_diff(rest: &str) -> String {
             old_line = os;
             new_line = ns;
             in_hunk = true;
-            if out_lines.len() < max_lines {
-                out_lines.push(format!("LINE\t{}\thunk\t\t\t{}", idx, line));
-            } else {
-                truncated = true;
-            }
+            push_line(&mut out_lines, max_lines, &mut truncated, idx, "hunk", None, None, line);
             continue;
         }
         if !in_hunk {
@@ -145,33 +167,23 @@ pub(crate) fn do_diff(rest: &str) -> String {
             total_added += 1;
             let nl = new_line;
             new_line += 1;
-            if out_lines.len() < max_lines {
-                out_lines.push(format!("LINE\t{}\tadd\t\t{}\t{}", idx, nl, text));
-            } else {
-                truncated = true;
-            }
+            push_line(&mut out_lines, max_lines, &mut truncated, idx, "add", None, Some(nl), text);
         } else if let Some(text) = line.strip_prefix('-') {
             files[idx].removed += 1;
             total_removed += 1;
             let ol = old_line;
             old_line += 1;
-            if out_lines.len() < max_lines {
-                out_lines.push(format!("LINE\t{}\tdel\t{}\t\t{}", idx, ol, text));
-            } else {
-                truncated = true;
-            }
+            push_line(&mut out_lines, max_lines, &mut truncated, idx, "del", Some(ol), None, text);
         } else if let Some(text) = line.strip_prefix(' ') {
             let ol = old_line;
             let nl = new_line;
             old_line += 1;
             new_line += 1;
-            if out_lines.len() < max_lines {
-                out_lines.push(format!("LINE\t{}\tctx\t{}\t{}\t{}", idx, ol, nl, text));
-            } else {
-                truncated = true;
-            }
+            push_line(&mut out_lines, max_lines, &mut truncated, idx, "ctx", Some(ol), Some(nl), text);
         }
     }
+
+    compute_word_marks(&mut out_lines);
 
     let mut out: Vec<String> = Vec::with_capacity(1 + files.len() + out_lines.len());
     out.push(format!(
@@ -192,6 +204,17 @@ pub(crate) fn do_diff(rest: &str) -> String {
             usize::from(f.binary)
         ));
     }
-    out.extend(out_lines);
+    for l in out_lines {
+        let old_s = l.old_line.map(|n| n.to_string()).unwrap_or_default();
+        let new_s = l.new_line.map(|n| n.to_string()).unwrap_or_default();
+        let (ms, me) = match l.mark {
+            Some((s, e)) => (s.to_string(), e.to_string()),
+            None => (String::new(), String::new()),
+        };
+        out.push(format!(
+            "LINE\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            l.file_idx, l.kind, old_s, new_s, ms, me, l.text
+        ));
+    }
     out.join("\n")
 }

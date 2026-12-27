@@ -45,6 +45,8 @@ export type DiffLine = {
   kind: DiffLineKind;
   oldLine?: number;
   newLine?: number;
+  markStart?: number;
+  markEnd?: number;
   text: string;
 };
 
@@ -158,24 +160,27 @@ export function parseDiffOutput(raw: string): ParsedDiff {
         binary: p[6] === "1",
       });
     } else if (line.startsWith("LINE\t")) {
-      // Preserve literal tabs in code text by splitting only the 5 header columns.
+      // Preserve literal tabs in code text by splitting only the 7 header columns.
       let pos = 0;
       const fields: string[] = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 7; i++) {
         const next = line.indexOf("\t", pos);
         if (next === -1) break;
         fields.push(line.slice(pos, next));
         pos = next + 1;
       }
-      if (fields.length < 5) continue;
+      if (fields.length < 7) continue;
       const kind = fields[2] as DiffLineKind;
       const oldVal = fields[3] ? Number(fields[3]) : undefined;
       const newVal = fields[4] ? Number(fields[4]) : undefined;
+      const markStart = fields[5] ? Number(fields[5]) : undefined;
+      const markEnd = fields[6] ? Number(fields[6]) : undefined;
       result.lines.push({
         fileIndex: Number(fields[1]) || 0,
         kind,
         ...(oldVal !== undefined ? { oldLine: oldVal } : {}),
         ...(newVal !== undefined ? { newLine: newVal } : {}),
+        ...(markStart !== undefined && markEnd !== undefined ? { markStart, markEnd } : {}),
         text: line.slice(pos),
       });
     }

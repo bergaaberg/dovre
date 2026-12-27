@@ -12,6 +12,8 @@
 mod complete;
 #[path = "resolve/diff.rs"]
 mod diff;
+#[path = "resolve/diff_marks.rs"]
+mod diff_marks;
 #[path = "resolve/dispatch.rs"]
 mod dispatch;
 #[path = "resolve/fuzzy.rs"]
@@ -24,6 +26,8 @@ mod rank;
 mod schema;
 #[path = "resolve/search.rs"]
 mod search;
+#[path = "resolve/tasks.rs"]
+mod tasks;
 
 #[cfg(test)]
 #[path = "resolve/tests.rs"]
@@ -39,6 +43,7 @@ pub(crate) fn exec(input: &str) -> String {
         "RANK" => rank::do_rank(rest),
         "DIFF" => diff::do_diff(rest),
         "MARKDOWN" => markdown::do_markdown(rest),
+        "TASKS" => tasks::do_tasks(rest),
         "RESOLVE" | "COMPLETE" => {
             let mut lines = rest.split('\n');
             let raw = lines.next().unwrap_or("");

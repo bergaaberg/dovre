@@ -5,6 +5,7 @@
  */
 import type { Block, ColumnGroup, FieldValue, TableRow, Tone } from "../blocks.ts";
 import type { CanaryPack, Entry, View } from "../pack.ts";
+import type { CommandEngine } from "../resolve.ts";
 import {
   STAGE_LABEL,
   TASK_STAGES,
@@ -32,6 +33,8 @@ export type TasksProjectionInput = {
   rexEnabled?: boolean;
   harnesses?: readonly string[];
   now?: number;
+  /** Optional Rust/Wasm engine for task privacy, filtering, sorting, and stage counts. */
+  engine?: CommandEngine;
 };
 
 const STAGE_TONE: Record<TaskStage, Tone> = {
@@ -91,6 +94,32 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
   const visibleIds = new Set(visible.map((t) => t.id));
   const runMap = new Map<number, TaskRunRecord>();
   for (const r of input.runs ?? []) if (visibleIds.has(r.taskId)) runMap.set(r.taskId, r);
+  const wasmTasks = input.engine && typeof input.engine.queryTasks === "function" ? input.engine : undefined;
+  const queryRows = wasmTasks
+    ? input.tasks.map((t) => ({
+        id: t.id,
+        kind: t.kind,
+        status: t.status,
+        priority: t.priority,
+        due: t.due,
+        private: t.private,
+        createdBy: t.createdBy,
+        updatedAt: t.updatedAt,
+        runStatus: runMap.get(t.id)?.status ?? "",
+        blocked: blockedIds.has(t.id),
+      }))
+    : undefined;
+  const runQuery = (filter: TaskFilter) =>
+    wasmTasks && queryRows
+      ? wasmTasks.queryTasks(queryRows, { viewer: input.viewer, ...filter })
+      : undefined;
+  const filterSort = (filter: TaskFilter): TaskRecord[] => {
+    const res = runQuery(filter);
+    return res
+      ? res.rows.map((r) => input.tasks[r.index])
+      : filterAndSortTasks(visible, runMap, blockedIds, filter, input.viewer);
+  };
+  const baseCounts = runQuery({ sort: "priority" })?.counts;
 
   const buildRows = (items: readonly TaskRecord[]): TableRow[] =>
     items.map((t) => {
@@ -152,7 +181,7 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
 
   const buildBoardView = (command: string, filter: TaskFilter): View => {
     const stages = filter.stage ? [filter.stage] : TASK_STAGES;
-    const filtered = filterAndSortTasks(visible, runMap, blockedIds, { ...filter, includeClosed: !filter.stage || filter.stage === "done" }, input.viewer);
+    const filtered = filterSort({ ...filter, includeClosed: !filter.stage || filter.stage === "done" });
     const columns: ColumnGroup[] = stages.map((stage) => {
       const inStage = filtered.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === stage);
       return {
@@ -182,9 +211,13 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
     };
   };
 
-  const openSorted = filterAndSortTasks(visible, runMap, blockedIds, { sort: "priority" }, input.viewer);
-  const blockedCount = visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "blocked").length;
-  const reviewCount = visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "review").length;
+  const openSorted = filterSort({ sort: "priority" });
+  const blockedCount = baseCounts
+    ? baseCounts.blocked
+    : visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "blocked").length;
+  const reviewCount = baseCounts
+    ? baseCounts.review
+    : visible.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === "review").length;
   const entries: Entry[] = visible.map((t) => {
     const lbl = taskLabel(t.id, t.kind);
     const run = runMap.get(t.id);
@@ -229,7 +262,7 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
     if (words[2] === "list") {
       const filter = parseTaskFlags(words.slice(3));
       if (!filter) return undefined;
-      const items = filterAndSortTasks(visible, runMap, blockedIds, filter, input.viewer);
+      const items = filterSort(filter);
       return {
         command,
         title: "Tasks",
