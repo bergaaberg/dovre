@@ -118,10 +118,21 @@ export {
   parquetPack,
   parquetPlugin,
   type ParquetFileRef,
+  type ParquetListing,
   type ParquetPackOptions,
   type ParquetPluginOptions,
   type ParquetSource,
 } from "./plugins/parquet.ts";
+export {
+  hasTrailingPar1,
+  isValidParquetFileName,
+  r2ParquetSource,
+  readParquetFooterLen,
+  type R2Bucket,
+  type R2Object,
+  type R2ObjectBody,
+  type R2ParquetSourceOptions,
+} from "./plugins/parquet-sources.ts";
 
 export {
   createJsonEngine,

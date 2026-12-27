@@ -9,7 +9,7 @@ mod wasm_abi;
 //   HIGHLIGHT\n<raw_json>
 //     -> NL | TOK\t<key|str|num|bool|null|punct|ws>\t<text>
 //   SCHEMA\n<raw_json_or_ndjson>
-//     -> SUMMARY\t<json|ndjson>\t<records>\t<fields>\t<max_depth>\t<mixed_fields>\t<parse_errors>
+//     -> SUMMARY\t<json|ndjson>\t<records>\t<fields>\t<max_depth>\t<mixed_fields>\t<parse_errors>\t<more_records:0|1>\t<more_fields:0|1>
 //        FIELD\t<path>\t<types>\t<mixed:0|1>\t<seen>\t<nulls>\t<sample>
 //   QUERY\n<path>\n<raw_json_or_ndjson>
 //     -> MATCHES\t<count>\t<truncated:0|1>
@@ -322,7 +322,15 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn parse_doc_or_ndjson(raw: &str) -> Result<(&'static str, Vec<JsonVal>, usize), (&'static str, &'static str)> {
+struct Parsed {
+    format: &'static str,
+    records: Vec<JsonVal>,
+    parse_errors: usize,
+    /// The document holds lines past MAX_RECORDS, which were not read.
+    more: bool,
+}
+
+fn parse_doc_or_ndjson(raw: &str) -> Result<Parsed, (&'static str, &'static str)> {
     if raw.trim().is_empty() {
         return Err(("empty", "JSON input is empty."));
     }
@@ -331,7 +339,7 @@ fn parse_doc_or_ndjson(raw: &str) -> Result<(&'static str, Vec<JsonVal>, usize),
         Ok(val) => {
             p.skip_ws();
             if p.pos == p.bytes.len() {
-                return Ok(("json", vec![val], 0));
+                return Ok(Parsed { format: "json", records: vec![val], parse_errors: 0, more: false });
             }
             ("invalid_json", "Unexpected trailing content in JSON.")
         }
@@ -345,12 +353,14 @@ fn parse_doc_or_ndjson(raw: &str) -> Result<(&'static str, Vec<JsonVal>, usize),
 
     let mut records = Vec::new();
     let mut parse_errors = 0usize;
+    let mut more = false;
     for line in raw.split('\n') {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         if records.len() >= MAX_RECORDS {
+            more = true;
             break;
         }
         let mut lp = Parser::new(trimmed);
@@ -367,10 +377,11 @@ fn parse_doc_or_ndjson(raw: &str) -> Result<(&'static str, Vec<JsonVal>, usize),
             Err(_) => parse_errors += 1,
         }
     }
-    if records.is_empty() {
+    // A broken pretty-printed document can still have a line or two that parse alone, such as `1`.
+    if records.is_empty() || parse_errors > records.len() {
         return Err(single_err);
     }
-    Ok(("ndjson", records, parse_errors))
+    Ok(Parsed { format: "ndjson", records, parse_errors, more })
 }
 
 fn emit_multiline_tok(out: &mut Vec<String>, cls: &str, text: &str) {
@@ -496,6 +507,7 @@ fn infer_walk(
     stats: &mut Vec<FieldStat>,
     seen_this_rec: &mut Vec<usize>,
     max_depth: &mut usize,
+    more_fields: &mut bool,
 ) {
     if depth > *max_depth {
         *max_depth = depth;
@@ -512,6 +524,7 @@ fn infer_walk(
         });
         stats.len() - 1
     } else {
+        *more_fields = true;
         return;
     };
     let stat = &mut stats[idx];
@@ -535,13 +548,13 @@ fn infer_walk(
                 } else {
                     format!("{path}[\"{}\"]", clean_single_line(k, 40))
                 };
-                infer_walk(v, &child, depth + 1, stats, seen_this_rec, max_depth);
+                infer_walk(v, &child, depth + 1, stats, seen_this_rec, max_depth, more_fields);
             }
         }
         JsonVal::Arr(items) => {
             let child = format!("{path}[]");
             for item in items {
-                infer_walk(item, &child, depth + 1, stats, seen_this_rec, max_depth);
+                infer_walk(item, &child, depth + 1, stats, seen_this_rec, max_depth, more_fields);
             }
         }
         _ => {}
@@ -549,21 +562,24 @@ fn infer_walk(
 }
 
 fn schema_json(raw: &str) -> String {
-    let (fmt, records, parse_errors) = match parse_doc_or_ndjson(raw) {
+    let Parsed { format: fmt, records, parse_errors, more } = match parse_doc_or_ndjson(raw) {
         Ok(r) => r,
         Err((code, msg)) => return format!("ERR\t{code}\t{msg}"),
     };
     let mut stats = Vec::new();
     let mut max_depth = 0usize;
+    let mut more_fields = false;
     for rec in &records {
         let mut seen_this_rec = Vec::new();
-        infer_walk(rec, "$", 0, &mut stats, &mut seen_this_rec, &mut max_depth);
+        infer_walk(rec, "$", 0, &mut stats, &mut seen_this_rec, &mut max_depth, &mut more_fields);
     }
     let mixed_count = stats.iter().filter(|f| (f.types & !T_NULL).count_ones() > 1).count();
     let mut out = vec![format!(
-        "SUMMARY\t{fmt}\t{}\t{}\t{max_depth}\t{mixed_count}\t{parse_errors}",
+        "SUMMARY\t{fmt}\t{}\t{}\t{max_depth}\t{mixed_count}\t{parse_errors}\t{}\t{}",
         records.len(),
         stats.len(),
+        u8::from(more),
+        u8::from(more_fields),
     )];
     for f in &stats {
         let mixed = if (f.types & !T_NULL).count_ones() > 1 { 1 } else { 0 };
@@ -746,7 +762,7 @@ fn eval_path(
     };
     match (head, val) {
         (PathSeg::Key(k), JsonVal::Obj(entries)) => {
-            if let Some((_, v)) = entries.iter().find(|(ek, _)| ek == k) {
+            if let Some((_, v)) = entries.iter().rev().find(|(ek, _)| ek == k) {
                 eval_path(v, tail, rec_idx, out, truncated);
             }
         }
@@ -777,7 +793,7 @@ fn query_json(rest: &str) -> String {
         Ok(s) => s,
         Err(msg) => return format!("ERR\tinvalid_path\t{msg}"),
     };
-    let (_, records, _) = match parse_doc_or_ndjson(raw) {
+    let Parsed { records, more, .. } = match parse_doc_or_ndjson(raw) {
         Ok(r) => r,
         Err((code, msg)) => return format!("ERR\t{code}\t{msg}"),
     };
@@ -789,6 +805,7 @@ fn query_json(rest: &str) -> String {
             break;
         }
     }
+    truncated |= more;
     let mut out = vec![format!("MATCHES\t{}\t{}", matches.len(), if truncated { 1 } else { 0 })];
     for (rec_idx, typ, val) in matches {
         out.push(format!("VAL\t{rec_idx}\t{typ}\t{val}"));
@@ -842,7 +859,7 @@ mod tests {
         let ndjson = "{\"user\":{\"email\":\"a@b.co\"},\"price\":10}\n{\"user\":{\"email\":null},\"price\":\"free\"}\nbad-line";
         let out = exec(&format!("SCHEMA\n{ndjson}"));
         assert!(out.starts_with("SUMMARY\tndjson\t2\t"));
-        assert!(out.contains("\t1\t1\n"));
+        assert!(out.contains("\t1\t1\t0\t0\n"));
         assert!(out.contains("FIELD\t$.price\tnumber|string\t1\t2\t0\t10"));
         assert!(out.contains("FIELD\t$.user.email\tnull|string\t0\t2\t1\ta@b.co"));
     }
@@ -871,5 +888,22 @@ mod tests {
         assert!(exec("SCHEMA\n{\"a\": [1, 2").starts_with("ERR\tinvalid_json\t"));
         let deep = format!("{}{}", "[".repeat(70), "]".repeat(70));
         assert!(exec(&format!("SCHEMA\n{deep}")).starts_with("ERR\tmax_depth\t"));
+        // One line of a broken pretty-printed document parses alone. That doesn't make it NDJSON.
+        assert!(exec("SCHEMA\n[\n  1,\n  2\n  oops\n]").starts_with("ERR\tinvalid_json\t"));
+    }
+
+    #[test]
+    fn says_when_records_or_fields_were_left_out() {
+        let lines = |n: usize| vec!["{\"a\":1}"; n].join("\n");
+        assert!(exec(&format!("SCHEMA\n{}", lines(500))).starts_with("SUMMARY\tndjson\t500\t2\t1\t0\t0\t0\t0\n"));
+        assert!(exec(&format!("SCHEMA\n{}", lines(501))).starts_with("SUMMARY\tndjson\t500\t2\t1\t0\t0\t1\t0\n"));
+        assert!(exec(&format!("QUERY\n$.b\n{}", lines(501))).starts_with("MATCHES\t0\t1"));
+        let wide = (0..250).map(|i| format!("\"k{i}\":1")).collect::<Vec<_>>().join(",");
+        assert!(exec(&format!("SCHEMA\n{{{wide}}}")).starts_with("SUMMARY\tjson\t1\t200\t1\t0\t0\t0\t1\n"));
+    }
+
+    #[test]
+    fn a_repeated_key_means_its_last_value() {
+        assert_eq!(exec("QUERY\n$.a\n{\"a\":1,\"a\":2}"), "MATCHES\t1\t0\nVAL\t0\tnumber\t2");
     }
 }

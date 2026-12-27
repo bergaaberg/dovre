@@ -206,3 +206,31 @@ test("jsonPlugin supports pagination, open-by-name, control sanitization, traver
   assert.equal(failed.problem, "The latest details couldn't be read.");
   assert.ok(failed.view?.blocks?.some((b) => b.kind === "properties" && b.title === "Not up to date"));
 });
+
+test("a document page says what it left out or couldn't read", async (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const logged = t.mock.method(console, "error", () => {});
+  const docs: Record<string, string> = {
+    "long.ndjson": Array.from({ length: 1600 }, (_, i) => `{"id":${i}}`).join("\n"),
+    "bad-line.ndjson": '{"a":1}\n{oops\n{"a":2}',
+    "broken.json": "[\n  1,\n  2\n  oops\n]",
+    "huge.json": `["${"x".repeat(2 * 1024 * 1024)}"]`,
+  };
+  const source: JsonSource = { listDocs: async () => [], readDoc: async (name) => docs[name] };
+  const ws = workspace("JSON Test", composePlugins([jsonPlugin({ wasm: mods.jsonWasm, source })]).packsFor({ now: Date.now() }), () => [
+    { command: "now", title: "Now", summary: "", layout: "overview", sections: [] },
+    { command: "today", title: "Today", summary: "", layout: "overview", sections: [] },
+  ]);
+  const open = async (name: string) => (await openView(ws, `packs json doc ${name}`)).view!;
+
+  const long = await open("long.ndjson");
+  assert.equal(long.summary, "NDJSON · 500+ records · 2 fields");
+  assert.ok(long.blocks?.some((b) => b.kind === "surface" && b.title === "Payload, first 16000 characters"));
+  const badLine = await open("bad-line.ndjson");
+  assert.ok(badLine.blocks?.some((b) => b.kind === "metrics" && b.items.some((m) => m.label === "Unreadable lines" && m.value === "1")));
+  assert.ok((await open("broken.json")).blocks?.some((b) => b.kind === "properties" && b.title === "Parse error"));
+  assert.equal(logged.mock.callCount(), 0);
+  assert.ok((await open("huge.json")).blocks?.some((b) => b.kind === "properties" && b.title === "Schema"));
+  assert.equal(logged.mock.callCount(), 1);
+});

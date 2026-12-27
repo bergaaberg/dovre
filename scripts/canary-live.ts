@@ -16,7 +16,8 @@ import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
 import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
-import { createDbPluginBundle } from "../src/canary/plugins.ts";
+import { createDbPluginBundle, parquetPlugin, type Plugin } from "../src/canary/plugins.ts";
+import { dirParquetSource } from "../src/canary/plugins/parquet-fs.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction, type TasksEngine } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
@@ -120,7 +121,12 @@ export async function localLive(
   serve: boolean,
   engine?: CommandEngine,
   tasksEngine?: TasksEngine,
-  opts?: { dbWasm?: WebAssembly.Module; tableWasm?: WebAssembly.Module },
+  opts?: {
+    dbWasm?: WebAssembly.Module;
+    tableWasm?: WebAssembly.Module;
+    parquetWasm?: WebAssembly.Module;
+    parquetDir?: string;
+  },
 ) {
   const { checkouts, owner } = discoverCheckouts();
   const primaryRepo = checkouts[0].repo;
@@ -131,6 +137,14 @@ export async function localLive(
   const dbBundle = opts?.dbWasm
     ? createDbPluginBundle({ wasm: opts.dbWasm, db: db.DB, tableWasm: opts.tableWasm })
     : undefined;
+  const parquetDir = opts?.parquetDir ?? process.env.DOVRE_PARQUET_DIR?.trim();
+  const extraPlugins: Plugin[] = [];
+  if (dbBundle) extraPlugins.push(dbBundle.plugin);
+  if (opts?.parquetWasm && parquetDir) {
+    extraPlugins.push(
+      parquetPlugin({ wasm: opts.parquetWasm, source: dirParquetSource(parquetDir), tableWasm: opts.tableWasm }),
+    );
+  }
   const store = createTasksStore(db.DB, { kv: createMemoryKv() });
   await store.migrate();
   await seedTasksIfEmpty(store, primaryRepo, nowMs);
@@ -168,7 +182,7 @@ export async function localLive(
     rexAgents: ["codex", "claude", "agy"],
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
-    plugins: dbBundle ? [dbBundle.plugin] : undefined,
+    plugins: extraPlugins.length > 0 ? extraPlugins : undefined,
     refreshMs: serve ? 30_000 : 0,
     engine,
     tasksEngine,

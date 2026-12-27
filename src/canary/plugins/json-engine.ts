@@ -26,6 +26,9 @@ export type JsonSchemaReport =
       maxDepth: number;
       mixedFields: number;
       parseErrors: number;
+      /** The document holds more records or fields than were read. */
+      moreRecords: boolean;
+      moreFields: boolean;
       fields: JsonSchemaField[];
     }
   | { ok: false; code: string; message: string };
@@ -87,6 +90,8 @@ export function parseJsonSchemaOutput(raw: string): JsonSchemaReport {
   let maxDepth = 0;
   let mixedFields = 0;
   let parseErrors = 0;
+  let moreRecords = false;
+  let moreFields = false;
   let sawSummary = false;
   const fields: JsonSchemaField[] = [];
   for (const line of raw.split("\n")) {
@@ -99,6 +104,8 @@ export function parseJsonSchemaOutput(raw: string): JsonSchemaReport {
       maxDepth = Number(p[4]) || 0;
       mixedFields = Number(p[5]) || 0;
       parseErrors = Number(p[6]) || 0;
+      moreRecords = p[7] === "1";
+      moreFields = p[8] === "1";
     } else if (line.startsWith("FIELD\t")) {
       const p = line.split("\t");
       if (p.length < 7) continue;
@@ -113,7 +120,7 @@ export function parseJsonSchemaOutput(raw: string): JsonSchemaReport {
     }
   }
   if (!sawSummary) return { ok: false, code: "invalid_response", message: "Missing schema summary." };
-  return { ok: true, format, records, fieldsCount, maxDepth, mixedFields, parseErrors, fields };
+  return { ok: true, format, records, fieldsCount, maxDepth, mixedFields, parseErrors, moreRecords, moreFields, fields };
 }
 
 export function encodeJsonQueryPayload(path: string, raw: string): string {

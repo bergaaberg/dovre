@@ -63,7 +63,7 @@ function dataPage(numValues: number, payload: number[]): number[] {
   return buf;
 }
 
-export function buildParquetFixture(opts: { kvValue?: string; compressedName?: boolean } = {}): Uint8Array {
+export function buildParquetFixture(opts: { kvValue?: string; compressedName?: boolean; names?: [string, string] } = {}): Uint8Array {
   const kvValue = opts.kvValue ?? "dovre-fixture";
   const file: number[] = [0x50, 0x41, 0x52, 0x31];
 
@@ -72,7 +72,7 @@ export function buildParquetFixture(opts: { kvValue?: string; compressedName?: b
   file.push(...idPage);
 
   const nmPayload: number[] = [...u32le(2), (1 << 1) | 1, 0b0000_0101];
-  for (const str of ["alpha", "gamma"]) {
+  for (const str of opts.names ?? ["alpha", "gamma"]) {
     const raw = new TextEncoder().encode(str);
     nmPayload.push(...u32le(raw.length), ...raw);
   }

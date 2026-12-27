@@ -120,19 +120,24 @@ export function jsonPack(opts: JsonPackOptions): Pack {
       console.error(`json schema(${name}) failed:`, err);
     }
 
+    const records = report?.ok ? `${report.records}${report.moreRecords ? "+" : ""}` : "";
+    const fieldCount = report?.ok ? `${report.fieldsCount}${report.moreFields ? "+" : ""}` : "";
     const blocks: Block[] = [];
     if (report?.ok) {
       blocks.push({
         kind: "metrics",
         items: [
           { label: "Format", value: report.format.toUpperCase(), tone: "accent" },
-          { label: "Records", value: String(report.records) },
-          { label: "Inferred fields", value: String(report.fieldsCount) },
+          { label: "Records", value: records },
+          { label: "Inferred fields", value: fieldCount },
           {
             label: "Type drift",
             value: String(report.mixedFields),
             tone: report.mixedFields > 0 ? "warn" : "ok",
           },
+          ...(report.parseErrors > 0
+            ? [{ label: "Unreadable lines", value: String(report.parseErrors), tone: "bad" as const }]
+            : []),
         ],
       });
     }
@@ -143,7 +148,7 @@ export function jsonPack(opts: JsonPackOptions): Pack {
         kind: "surface",
         id: "json-preview",
         mount: "json",
-        title: "Payload",
+        title: raw.length > preview.length ? `Payload, first ${preview.length} characters` : "Payload",
         fallback: preview,
         ...(report?.ok ? { props: { format: report.format, records: report.records } } : {}),
       });
@@ -184,8 +189,16 @@ export function jsonPack(opts: JsonPackOptions): Pack {
       });
     }
 
+    if (!report) {
+      blocks.push({
+        kind: "properties",
+        title: "Schema",
+        fields: [{ label: "Schema", value: "Couldn't be inferred. The document may be too large.", tone: "bad" }],
+      });
+    }
+
     const summary = report?.ok
-      ? `${report.format.toUpperCase()} · ${report.records} records · ${report.fieldsCount} fields`
+      ? `${report.format.toUpperCase()} · ${records} records · ${fieldCount} fields`
       : "JSON document";
     return { view: { ...base, title: name, summary, blocks } };
   }
