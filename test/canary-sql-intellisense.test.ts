@@ -336,3 +336,32 @@ test("GET /api/assist works on local + hosted apps, enforces auth/limits, and re
   assert.equal((await hosted.fetch(new Request("https://canary.example.com/api/assist?pack=db&action=sql&text=&cursor=0"), env)).status, 404);
   raw.close();
 });
+
+test("SQL playground completes executable joins in both directions and CHECK values without sampling rows", async t => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const { DB, raw } = openDb({ path: ":memory:", dir: new URL("../scripts/sql-playground/", import.meta.url) });
+  t.after(() => raw.close());
+  const { createDbAssistHandler } = await import("../src/canary/plugins/db-intel.ts");
+  const handler = createDbAssistHandler(DB, createDbEngine(mods.dbWasm));
+  async function items(text: string) {
+    const result = await handler({ action: "sql", text, cursor: text.length });
+    assert.ok(result);
+    return result.items;
+  }
+  const start = "SELECT o.id FROM orders AS o JOIN ";
+  const joins = (await items(start)).filter(i => i.kind === "join");
+  assert.deepEqual(joins.map(i => i.label).sort(), ["customers c", "payments p"]);
+  for (const item of joins) assert.ok(raw.prepare(start + item.insert).all().length);
+  const joined = start + joins.find(i => i.label === "customers c")!.insert;
+  const filter = joined + " WHERE o.status = ";
+  const choices = (await items(filter)).filter(i => i.kind === "value");
+  assert.deepEqual(choices.map(i => i.insert), ["'paid'", "'pending'", "'refunded'"]);
+  assert.equal(raw.prepare(filter + choices[0].insert).all().length, 1);
+  const reverse = "SELECT c.id FROM customers c LEFT JOIN ord";
+  assert.match((await items(reverse))[0].insert, /^orders o ON o\."customer_id" = c\."id"$/);
+  for (const sql of ["SELECT * FROM orders o CROSS JOIN ", "SELECT 'FROM orders o JOIN ", "SELECT * FROM orders o -- JOIN ",
+    "SELECT * FROM orders o WHERE o.total = ", "SELECT * FROM orders WHERE status = '"]) {
+    assert.ok(!(await items(sql)).some(i => ["join", "value"].includes(i.kind)), sql);
+  }
+});

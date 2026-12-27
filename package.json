@@ -38,6 +38,7 @@
     "canary:build": "node scripts/canary.ts build",
     "canary": "pnpm canary:build && node scripts/canary.ts serve",
     "canary:live": "pnpm canary:build && node scripts/canary.ts serve --live",
+    "canary:sql": "pnpm canary:build && node scripts/canary-sql.ts",
     "canary:test": "pnpm canary:build && node scripts/canary-test.ts",
     "canary:worker-test": "pnpm canary:build && node scripts/canary-worker.ts",
     "canary:cli": "node scripts/canary.ts cli",
