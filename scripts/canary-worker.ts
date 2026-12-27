@@ -7,7 +7,7 @@ await build({
   stdin: {
     contents: `
       import wasm from "./resolve.wasm";
-      import { canaryWorker } from "./src/canary/worker.ts";
+      import { canaryWorker, createHostedCanaryWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
       import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
@@ -55,6 +55,10 @@ await build({
             { command: "today", title: "Today", summary: "Today", layout: "overview", sections: [] },
           ]);
           if (!ws.has("packs skribb")) throw Error("skribb hosted");
+          const hostedWorker = createHostedCanaryWorker({ wasm });
+          if ((await hostedWorker.fetch(new Request("https://canary.example.com/"), {})).status !== 404) throw Error("hosted worker closed");
+          const tick = await hostedWorker.scheduled({}, {});
+          if (!tick.refreshed || tick.notified !== 0) throw Error("hosted worker scheduled");
         }
       };
     `,
