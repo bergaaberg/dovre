@@ -15,7 +15,13 @@ export const SHELL_CSS = String.raw`
 .cx aside { padding: 20px 12px; background: var(--cx-surface); border-right: 1px solid var(--cx-edge); font-size: 14px; }
 .cx aside small, .cx-hero small { font: 12px var(--cx-mono); text-transform: uppercase; letter-spacing: 1.4px; }
 .cx aside small { margin: 32px 12px 12px; }
-.cx aside [aria-current] { background: var(--cx-bg); font-weight: 600; }
+.cx aside [aria-current] { background: var(--cx-bg); font-weight: 600; box-shadow: inset 3px 0 var(--cx-accent), var(--cx-shadow-sm); }
+.cx aside nav a > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-nav-count, .cx-status-pill { margin-left: auto; flex: none; padding: 1px 7px; border-radius: 999px; font: 500 11px/1.45 var(--cx-mono); border: 1px solid var(--cx-edge); background: var(--cx-bg); color: var(--cx-muted); white-space: nowrap; }
+.cx-nav-count[data-tone="ok"], .cx-status-pill[data-tone="ok"] { color: var(--cx-ok); border-color: var(--cx-ok); }
+.cx-nav-count[data-tone="warn"], .cx-status-pill[data-tone="warn"] { color: var(--cx-warn); border-color: var(--cx-warn); }
+.cx-nav-count[data-tone="bad"], .cx-status-pill[data-tone="bad"] { color: var(--cx-bad); border-color: var(--cx-bad); }
+.cx-nav-count[data-tone="accent"], .cx-status-pill[data-tone="accent"] { color: var(--cx-accent); border-color: var(--cx-accent); }
 .cx main { width: 100%; max-width: 1680px; margin: 0 auto; padding: 0 var(--cx-pad) 40px; min-width: 0; }
 .cx h1, .cx h2 { font: 400 28px/1.15 var(--cx-display); letter-spacing: -.6px; }
 .cx[data-skin="workbench"] h1, .cx[data-skin="workbench"] h2 { font-weight: 600; letter-spacing: -.3px; }
@@ -98,7 +104,7 @@ export const SHELL_CSS = String.raw`
 .cx-inspect .cx-board { grid-template-columns: 1fr; }
 .cx-inspect .cx-board section { padding: 12px; }
 .cx-inspect .cx-board a { padding: 12px; }
-.cx-inspect article { position: sticky; top: 16px; padding: clamp(16px, 3vw, 44px); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); min-width: 0; }
+.cx-inspect article { position: sticky; top: 16px; padding: clamp(16px, 3vw, 44px); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); box-shadow: var(--cx-shadow-card); min-width: 0; }
 .cx-inspect article h1 { font-size: clamp(28px, 3vw, 40px); margin: 16px 0 8px; }
 .cx-inspect article p + p { border-top: 1px solid var(--cx-edge); margin: 24px 0 10px; padding-top: 24px; color: inherit; font-size: 17px; }
 .cx-inspect article a { margin-top: 24px; padding-left: 0; color: var(--cx-accent); }

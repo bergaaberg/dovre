@@ -1,12 +1,15 @@
-import type { BarSegment, TableRow, Tone } from "../blocks.ts";
-import type { CanaryPack, Entry } from "../pack.ts";
+import type { Tone } from "../blocks.ts";
+import type { CanaryPack, Entry, View } from "../pack.ts";
 import type { CheckRollup, GitHubSnapshot } from "./types.ts";
-
-function recordIdFor(repo: string, number: number, multiRepo: boolean): string {
-  if (!multiRepo) return String(number);
-  const slug = repo.split("/").pop()!.replace(/[^a-zA-Z0-9-]/g, "-");
-  return `${slug}-${number}`;
-}
+import {
+  GITHUB_ISSUES_OPS,
+  GITHUB_PRS_OPS,
+  buildIssuesBlocks,
+  buildPrsBlocks,
+  githubRecordId,
+  repoSlug,
+  type PrTab,
+} from "./views.ts";
 
 const CHECK_TONE: Record<CheckRollup, Tone> = {
   passing: "ok",
@@ -15,15 +18,16 @@ const CHECK_TONE: Record<CheckRollup, Tone> = {
   none: "neutral",
 };
 
-/** Project a GitHubSnapshot into composable `issues` and `prs` CanaryPacks (`#639`). */
+/** Project a GitHubSnapshot into composable `issues` and `prs` CanaryPacks (`#639`, `#706`). */
 export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
   const multiRepo = snapshot.repos.length > 1;
+  const repoNames = snapshot.repos.map((r) => r.repo);
   const issues = snapshot.repos.flatMap((r) => r.issues);
   const pulls = snapshot.repos.flatMap((r) => r.pulls);
   const failedRepos = snapshot.repos.filter((r) => r.state !== "ok" && r.state !== "empty");
 
   const issueEntries: Entry[] = issues.map((issue) => ({
-    id: recordIdFor(issue.repo, issue.number, multiRepo),
+    id: githubRecordId(issue.repo, issue.number, multiRepo),
     title: issue.title,
     note: `${issue.repo} #${issue.number}`,
     group: multiRepo ? issue.repo : "Open",
@@ -38,7 +42,7 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
   }));
 
   const pullEntries: Entry[] = pulls.map((pull) => ({
-    id: recordIdFor(pull.repo, pull.number, multiRepo),
+    id: githubRecordId(pull.repo, pull.number, multiRepo),
     title: pull.title,
     note: `${pull.repo} #${pull.number} · ${pull.checks}`,
     group: pull.reviewRequested ? "Review requested" : multiRepo ? pull.repo : "Open",
@@ -55,31 +59,8 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
     ],
   }));
 
-  const counts = {
-    passing: pulls.filter((p) => p.checks === "passing").length,
-    failing: pulls.filter((p) => p.checks === "failing").length,
-    pending: pulls.filter((p) => p.checks === "pending").length,
-    none: pulls.filter((p) => p.checks === "none").length,
-  };
-  const barSegments: BarSegment[] = (["passing", "failing", "pending", "none"] as const)
-    .filter((k) => counts[k] > 0)
-    .map((k) => ({ label: k[0].toUpperCase() + k.slice(1), value: counts[k], tone: CHECK_TONE[k] }));
-
-  const prRows: TableRow[] = pulls.map((pull) => {
-    const id = recordIdFor(pull.repo, pull.number, multiRepo);
-    return {
-      id,
-      command: `packs prs show ${id}`,
-      cells: {
-        title: pull.title,
-        repo: pull.repo,
-        author: pull.author,
-        checks: pull.checks,
-      },
-      tones: { checks: CHECK_TONE[pull.checks] },
-      summary: `${pull.title} · ${pull.repo} #${pull.number} · ${pull.checks}`,
-    };
-  });
+  const failingCount = pulls.filter((p) => p.checks === "failing").length;
+  const reviewCount = pulls.filter((p) => p.reviewRequested).length;
 
   const issuesSummary =
     failedRepos.length === snapshot.repos.length && issues.length === 0
@@ -88,7 +69,7 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
   const prsSummary =
     failedRepos.length === snapshot.repos.length && pulls.length === 0
       ? "GitHub unavailable"
-      : `${pulls.length} open${counts.failing ? ` · ${counts.failing} failing` : ""}`;
+      : `${pulls.length} open${failingCount ? ` · ${failingCount} failing` : ""}`;
 
   const issuesPack: CanaryPack = {
     id: "issues",
@@ -97,7 +78,23 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
     shortcut: "i",
     about: `Open issues across ${snapshot.repos.length} configured ${snapshot.repos.length === 1 ? "repository" : "repositories"}.`,
     summary: issuesSummary,
+    badge: { text: String(issues.length), tone: issues.length > 0 ? "neutral" : "ok" },
     entries: issueEntries,
+    operations: GITHUB_ISSUES_OPS,
+    page: { blocks: buildIssuesBlocks(issues, repoNames, "all") },
+    resolveView(command: string, base: View): View | undefined {
+      const m = /^packs issues tab ([a-z0-9-]+)$/.exec(command);
+      if (!m) return undefined;
+      const slug = m[1]!;
+      const valid = new Set(repoNames.map(repoSlug));
+      if (!valid.has(slug)) return undefined;
+      return {
+        ...base,
+        command,
+        title: `Issues · ${slug}`,
+        blocks: buildIssuesBlocks(issues, repoNames, slug),
+      };
+    },
   };
 
   const prsPack: CanaryPack = {
@@ -107,33 +104,23 @@ export function toCanaryPacks(snapshot: GitHubSnapshot): CanaryPack[] {
     shortcut: "p",
     about: `Open pull requests, requested reviews, and CI check status across ${snapshot.repos.length} configured ${snapshot.repos.length === 1 ? "repository" : "repositories"}.`,
     summary: prsSummary,
+    badge: {
+      text: String(pulls.length),
+      tone: failingCount > 0 ? "bad" : reviewCount > 0 ? "accent" : "neutral",
+    },
     entries: pullEntries,
-    page: {
-      blocks: [
-        {
-          kind: "metrics",
-          title: "Pull requests",
-          items: [
-            { label: "Open", value: String(pulls.length) },
-            { label: "Review requested", value: String(pulls.filter((p) => p.reviewRequested).length), tone: "accent" },
-            { label: "Failing checks", value: String(counts.failing), tone: counts.failing ? "bad" : "neutral" },
-            { label: "Passing", value: String(counts.passing), tone: counts.passing ? "ok" : "neutral" },
-          ],
-        },
-        ...(barSegments.length > 0 ? [{ kind: "bar" as const, title: "Check status", segments: barSegments }] : []),
-        {
-          kind: "table",
-          title: "Open pull requests",
-          columns: [
-            { key: "title", label: "Title", priority: "primary" },
-            { key: "repo", label: "Repo", priority: "secondary" },
-            { key: "author", label: "Author", priority: "secondary" },
-            { key: "checks", label: "Checks", priority: "primary" },
-          ],
-          rows: prRows,
-          empty: "No open pull requests.",
-        },
-      ],
+    operations: GITHUB_PRS_OPS,
+    page: { blocks: buildPrsBlocks(pulls, multiRepo, "all") },
+    resolveView(command: string, base: View): View | undefined {
+      const m = /^packs prs tab (all|review|failing|drafts)$/.exec(command);
+      if (!m) return undefined;
+      const tab = m[1] as PrTab;
+      return {
+        ...base,
+        command,
+        title: `Pull requests · ${tab[0].toUpperCase()}${tab.slice(1)}`,
+        blocks: buildPrsBlocks(pulls, multiRepo, tab),
+      };
     },
   };
 

@@ -27,10 +27,11 @@ function toneClass(tone?: Tone): string {
 
 function renderMetrics(block: MetricsBlock, href: BlockHref, source: string): Child {
   return html`<div class="cx-metrics" data-group="${block.title ?? ""}">${block.items.map((item) => {
+    const tone = item.tone ?? "neutral";
     const inner = html`<small>${item.label}</small><strong class="${toneClass(item.tone)}">${item.value}</strong>${item.note ? html`<small>${item.note}</small>` : ""}`;
     return item.command
-      ? html`<a class="cx-metric" href="${href(item.command, false, source)}">${inner}</a>`
-      : html`<div class="cx-metric">${inner}</div>`;
+      ? html`<a class="cx-metric" data-tone="${tone}" href="${href(item.command, false, source)}">${inner}</a>`
+      : html`<div class="cx-metric" data-tone="${tone}">${inner}</div>`;
   })}</div>`;
 }
 
