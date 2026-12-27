@@ -42,6 +42,7 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-table thead th { font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .7px; color: var(--cx-muted); background: var(--cx-surface); white-space: nowrap; }
 .cx-table tbody tr:last-child td { border-bottom: 0; }
 .cx-table .cx-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cx-nowrap { white-space: nowrap; }
 .cx-props { display: grid; grid-template-columns: minmax(110px,max-content) minmax(0,1fr); gap: 8px 18px; margin: 16px 0; padding: 14px 16px; background: var(--cx-surface); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); }
 .cx-props dt { color: var(--cx-muted); font: 500 12px var(--cx-mono); text-transform: uppercase; letter-spacing: .6px; }
 .cx-props dd { margin: 0; min-width: 0; color: var(--cx-ink); }

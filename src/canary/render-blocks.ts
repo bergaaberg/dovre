@@ -66,7 +66,8 @@ function renderTable(block: TableBlock, href: BlockHref, source: string): Child 
     <tbody>${block.rows.map((row) => html`<tr>${block.columns.map((col) => {
       const val = row.cells[col.key] ?? "";
       const tone = row.tones?.[col.key];
-      const cls = [col.align === "right" ? "cx-num" : "", col.priority === "secondary" ? "cx-col-secondary" : ""].filter(Boolean).join(" ");
+      const nowrap = /^(?:[A-Z]{1,6}-\d{1,9}|\d{4}-\d{2}-\d{2})$/.test(val);
+      const cls = [col.align === "right" ? "cx-num" : "", col.priority === "secondary" ? "cx-col-secondary" : "", nowrap ? "cx-nowrap" : ""].filter(Boolean).join(" ");
       const cellContent: Child = tone && tone !== "neutral"
         ? html`<span class="cx-badge ${toneClass(tone)}">${val}</span>`
         : val;
