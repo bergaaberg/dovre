@@ -176,6 +176,12 @@ export function deploysCanaryPack(input: DeployProjectionInput): CanaryPack {
     shortcut: input.shortcut ?? "d",
     about: "Runs waiting for your approval, approved or rejected from Dovre, and recent decisions.",
     summary,
+    badge: { text: String(waitingCount), tone: waitingCount > 0 ? "bad" : "ok" },
+    defaultClicks: {
+      "deploy.approve": "twice",
+      "deploy.reject": "twice",
+      "deploy.reject-superseded": "twice",
+    },
     entries,
     page: {
       blocks: [

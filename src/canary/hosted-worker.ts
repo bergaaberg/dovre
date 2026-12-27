@@ -6,7 +6,7 @@
 import { recentActions } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
 import { sendPush, vapidOf } from "../push.ts";
-import { createGhe, loadDeploys, type Ghe } from "../sources/ghe.ts";
+import { createGhe, loadDeploys, type Deploy, type Ghe } from "../sources/ghe.ts";
 import { createCanary } from "./app.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
 import { createCanaryHost, type CanaryHost } from "./host.ts";
@@ -153,6 +153,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
       loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
       loadDeployLog: env.DB ? () => recentActions(env.DB!, 20).catch(() => []) : undefined,
+      approveDeploys: Boolean(ghe && env.DB),
       loadTasks: tasksStore ? () => tasksStore.list("") : undefined,
       refreshActionEnabled: true,
       rexControlEnabled: false,
@@ -187,6 +188,13 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       owners,
       tasks: tasksStore,
       skribb: skribbClient,
+      deploys: ghe && env.DB
+        ? {
+            ghe,
+            db: env.DB,
+            list: () => ((host.statuses().deploys?.data as { deploys?: Deploy[] } | null)?.deploys ?? []),
+          }
+        : undefined,
       now,
       onMutate: refreshAll,
     });
