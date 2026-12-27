@@ -7,6 +7,8 @@ import type { DbEngine, SqlSchemaCatalog, SqlSchemaColumn, SqlSchemaTable } from
 const USER_OBJECT = "name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'";
 const MAX_SCHEMA_TABLES = 40;
 const DEFAULT_CACHE_TTL_MS = 30_000;
+/** A schema with something unread is only kept this long, then read again. */
+const FAILED_READ_TTL_MS = 2_000;
 
 export const SQL_QUICK_KEYS: readonly string[] = ["*", "=", "!=", "''", "()", ",", "LIMIT 25"];
 
@@ -15,6 +17,11 @@ type PragmaColRow = { name: string; type: string | null };
 
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** The engine reads names line by line, so one with a tab or line break would come back changed. */
+function insertable(name: unknown): boolean {
+  return typeof name === "string" && name.length > 0 && !/[\t\r\n]/.test(name);
 }
 
 export type DbSchemaCache = {
@@ -28,19 +35,22 @@ export function createDbSchemaCache(
 ): DbSchemaCache {
   const ttlMs = opts.ttlMs ?? DEFAULT_CACHE_TTL_MS;
   const now = opts.now ?? Date.now;
-  let cached: { schema: SqlSchemaCatalog; at: number } | undefined;
+  let cached: { schema: SqlSchemaCatalog; at: number; complete: boolean } | undefined;
   let inflight: Promise<SqlSchemaCatalog> | undefined;
+  let unread = 0;
 
   async function safeRead<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
     try {
       return await fn();
     } catch (err) {
+      unread += 1;
       console.error(`db schema cache ${what} failed:`, err);
       return undefined;
     }
   }
 
   async function load(): Promise<SqlSchemaCatalog> {
+    unread = 0;
     const master = await safeRead("sqlite_master", () =>
       db
         .prepare(
@@ -48,8 +58,10 @@ export function createDbSchemaCache(
         )
         .all<MasterObjRow>(),
     );
+    // The last schema that was read beats an empty one.
+    if (!master && cached) return cached.schema;
     const tables: SqlSchemaTable[] = (master?.results ?? [])
-      .filter((r) => typeof r.name === "string" && r.name.length > 0)
+      .filter((r) => insertable(r.name))
       .map((r) => ({ name: r.name, kind: r.type === "view" ? "view" : "table" }));
 
     const colLists = await Promise.all(
@@ -58,7 +70,7 @@ export function createDbSchemaCache(
           db.prepare(`PRAGMA table_info(${quoteIdent(tbl.name)})`).all<PragmaColRow>(),
         );
         return (res?.results ?? [])
-          .filter((c) => typeof c.name === "string" && c.name.length > 0)
+          .filter((c) => insertable(c.name))
           .map((c) => ({
             table: tbl.name,
             name: c.name,
@@ -73,11 +85,11 @@ export function createDbSchemaCache(
   return {
     async get() {
       const ts = now();
-      if (cached && ts - cached.at < ttlMs) return cached.schema;
+      if (cached && ts - cached.at < (cached.complete ? ttlMs : Math.min(ttlMs, FAILED_READ_TTL_MS))) return cached.schema;
       if (inflight) return inflight;
       inflight = load()
         .then((schema) => {
-          cached = { schema, at: now() };
+          cached = { schema, at: now(), complete: unread === 0 };
           return schema;
         })
         .finally(() => {

@@ -33,6 +33,7 @@ function mountAssistInputs(root) {
 
     const tools = document.createElement("div");
     tools.className = "cx-assist-tools";
+    tools.setAttribute("role", "group");
     tools.setAttribute("aria-label", "Quick SQL symbols");
 
     wrap.appendChild(ribbon);
@@ -43,6 +44,10 @@ function mountAssistInputs(root) {
     let items = [];
     let replaceStart = 0;
     let replaceEnd = 0;
+    // What the shown suggestions were made for; anything else on screen makes them stale.
+    let madeFor = null;
+    let pending = false;
+    let tabWaits = false;
     let activeIdx = -1;
     let navigated = false;
     let renderedQuick = "";
@@ -53,6 +58,27 @@ function mountAssistInputs(root) {
       navigated = false;
       el.setAttribute("aria-expanded", "false");
       el.removeAttribute("aria-activedescendant");
+    }
+
+    /** Close, and let nothing under way open it again. */
+    function dismiss() {
+      clearTimeout(timer);
+      ctl?.abort();
+      pending = false;
+      tabWaits = false;
+      hideRibbon();
+    }
+
+    function isFresh() {
+      return Boolean(madeFor) && el.value === madeFor.text && el.selectionStart === madeFor.cursor && el.selectionEnd === madeFor.cursor;
+    }
+
+    /** Tab with nothing picked finishes the word being typed, and otherwise leaves the field. */
+    function tabCompletes() {
+      const item = items[0];
+      if (ribbon.hidden || !item || !isFresh()) return false;
+      const typed = el.value.slice(replaceStart, replaceEnd).toLowerCase();
+      return typed !== "" && String(item.label || "").toLowerCase().startsWith(typed) && String(item.insert || "").trim().toLowerCase() !== typed;
     }
 
     function setActive(idx, fromArrow) {
@@ -72,26 +98,26 @@ function mountAssistInputs(root) {
       const text = el.value || "";
       const s = Math.max(0, Math.min(text.length, start));
       const e = Math.max(s, Math.min(text.length, end));
-      if (typeof el.setRangeText === "function") {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(s, e);
+      // The browser's own edit, so it can be undone; it sends the input event itself.
+      const edited = s === e && !insert ? true : document.execCommand(insert ? "insertText" : "delete", false, insert);
+      if (!edited) {
         el.setRangeText(insert, s, e, "end");
-      } else {
-        el.value = text.slice(0, s) + insert + text.slice(e);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
       }
       const nextPos = caretOffset !== undefined ? s + caretOffset : s + insert.length;
-      if (typeof el.setSelectionRange === "function") {
-        el.setSelectionRange(nextPos, nextPos);
-      }
-      el.focus({ preventScroll: true });
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.setSelectionRange(nextPos, nextPos);
     }
 
     function acceptItem(idx) {
       const item = items[idx];
       if (!item) return;
-      const cur = typeof el.selectionStart === "number" ? el.selectionStart : (el.value || "").length;
-      const s = Math.min(replaceStart, cur);
-      const e = Math.max(replaceEnd, cur);
-      applyText(item.insert || item.label || "", s, e);
+      if (!isFresh()) {
+        scheduleFetch(0);
+        return;
+      }
+      applyText(item.insert || item.label || "", replaceStart, replaceEnd);
       navigated = false;
       scheduleFetch(0);
     }
@@ -130,10 +156,7 @@ function mountAssistInputs(root) {
       clearBtn.textContent = "Clear";
       clearBtn.addEventListener("pointerdown", e => e.preventDefault());
       clearBtn.addEventListener("click", () => {
-        el.value = "";
-        if (typeof el.setSelectionRange === "function") el.setSelectionRange(0, 0);
-        el.focus({ preventScroll: true });
-        el.dispatchEvent(new Event("input", { bubbles: true }));
+        applyText("", 0, el.value.length);
         scheduleFetch(0);
       });
       frag.appendChild(clearBtn);
@@ -201,18 +224,30 @@ function mountAssistInputs(root) {
       });
       try {
         const res = await fetch("/api/assist?" + qs.toString(), { signal: myCtl.signal, redirect: "error" });
-        if (!res.ok || myCtl.signal.aborted) return;
-        const data = await res.json();
-        if (myCtl.signal.aborted || !data || !Array.isArray(data.items)) return;
+        const data = res.ok ? await res.json() : null;
+        if (myCtl.signal.aborted) return;
+        pending = false;
+        const tabbed = tabWaits;
+        tabWaits = false;
+        // Nothing for this text: the last suggestions belong to another one.
+        if (!data || !Array.isArray(data.items) || document.activeElement !== el) {
+          renderItems([]);
+          return;
+        }
+        madeFor = { text, cursor };
         replaceStart = typeof data.replaceStart === "number" ? data.replaceStart : cursor;
         replaceEnd = typeof data.replaceEnd === "number" ? data.replaceEnd : cursor;
         if (data.quick) renderQuick(data.quick);
         renderItems(data.items);
-      } catch {}
+        if (tabbed && tabCompletes()) acceptItem(0);
+      } catch {
+        if (!myCtl.signal.aborted) dismiss();
+      }
     }
 
     function scheduleFetch(delayMs) {
       clearTimeout(timer);
+      pending = true;
       timer = setTimeout(runFetch, delayMs);
     }
 
@@ -222,7 +257,10 @@ function mountAssistInputs(root) {
       clearTimeout(blurTimer);
       scheduleFetch(0);
     });
-    el.addEventListener("input", () => scheduleFetch(80));
+    el.addEventListener("input", () => {
+      tabWaits = false;
+      scheduleFetch(80);
+    });
     el.addEventListener("click", () => scheduleFetch(40));
     el.addEventListener("keyup", e => {
       if (["ArrowDown", "ArrowUp", "Escape", "Tab", "Enter", "Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
@@ -232,12 +270,20 @@ function mountAssistInputs(root) {
       if (e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
-        hideRibbon();
+        dismiss();
         el.form?.requestSubmit();
         return;
       }
       if (e.ctrlKey && e.code === "Space") {
         e.preventDefault();
+        scheduleFetch(0);
+        return;
+      }
+      const plainTab = e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+      if (plainTab && pending && !navigated && !tabWaits && !isFresh() && el.selectionStart === el.selectionEnd && /[A-Za-z_]\w*$/.test(el.value.slice(0, el.selectionStart))) {
+        // Typed faster than the suggestions came: finish the word when they do.
+        e.preventDefault();
+        tabWaits = true;
         scheduleFetch(0);
         return;
       }
@@ -248,21 +294,26 @@ function mountAssistInputs(root) {
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setActive(activeIdx <= 0 ? items.length - 1 : activeIdx - 1, true);
-      } else if (e.key === "Tab") {
-        e.preventDefault();
-        acceptItem(activeIdx >= 0 ? activeIdx : 0);
+      } else if (plainTab) {
+        if (navigated && activeIdx >= 0) {
+          e.preventDefault();
+          acceptItem(activeIdx);
+        } else if (tabCompletes()) {
+          e.preventDefault();
+          acceptItem(0);
+        }
       } else if (e.key === "Enter" && navigated && activeIdx >= 0) {
         e.preventDefault();
         acceptItem(activeIdx);
       } else if (e.key === "Escape") {
         e.preventDefault();
-        hideRibbon();
+        dismiss();
       }
     });
     el.addEventListener("blur", () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (document.activeElement !== el) hideRibbon();
+        if (document.activeElement !== el) dismiss();
       }, 160);
     });
   });

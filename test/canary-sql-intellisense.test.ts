@@ -205,6 +205,57 @@ test("createDbSchemaCache excludes _cf_* tables and caches results for ttlMs", a
   assert.equal(masterQueries, 2);
 });
 
+test("a schema read that fails is tried again soon, and keeps the last tables it read", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let nowMs = 1_000;
+  let down = true;
+  const { DB, raw } = seedDb();
+  const flaky: D1 = {
+    prepare(sql: string) {
+      if (down) throw new Error("D1 down");
+      return DB.prepare(sql);
+    },
+    batch: DB.batch.bind(DB),
+  };
+  const cache = createDbSchemaCache(flaky, { ttlMs: 30_000, now: () => nowMs });
+  assert.deepEqual((await cache.get()).tables, []);
+  down = false;
+  nowMs += 2_001;
+  const read = await cache.get();
+  assert.ok(read.tables.some((x) => x.name === "items"));
+  down = true;
+  nowMs += 30_001;
+  assert.deepEqual(await cache.get(), read, "the last schema stays while the database is down");
+  raw.close();
+});
+
+test("a table or column whose name has a tab or line break is not offered", async () => {
+  const { DB, raw } = seedDb();
+  raw.exec('CREATE TABLE "odd\tname" (id INTEGER); CREATE TABLE plain ("a\nb" TEXT, ok TEXT);');
+  const schema = await createDbSchemaCache(DB).get();
+  assert.ok(!schema.tables.some((x) => x.name.includes("\t")));
+  assert.deepEqual(schema.columns.filter((c) => c.table === "plain").map((c) => c.name), ["ok"]);
+  raw.close();
+});
+
+test("every SQLite keyword used as a table or column name is inserted so that it runs", (t) => {
+  const mods = loadMods(t);
+  if (!mods) return;
+  const dbEngine = createDbEngine(mods.dbWasm);
+  const words = "add all alter and as autoincrement between by case check collate column commit constraint create cross current_date current_time current_timestamp default deferrable delete desc distinct drop else end escape except exists filter foreign full generated glob group having in index indexed inner insert intersect into is isnull left like limit materialized natural not nothing notnull null offset on or order outer over partition plan pragma primary raise range references regexp rename replace returning right rollback row rows set table then to transaction trigger union unique update using vacuum values view virtual when where window with without".split(" ");
+  const { raw } = seedDb();
+  for (const word of words) {
+    raw.exec(`CREATE TABLE "${word}" ("${word}" TEXT); INSERT INTO "${word}" VALUES ('mine')`);
+    const schema: SqlSchemaCatalog = { tables: [{ name: word, kind: "table" }], columns: [{ table: word, name: word, type: "TEXT" }] };
+    const table = dbEngine.completeSql("SELECT * FROM ", 14, schema).items[0]!.insert;
+    const text = `SELECT  FROM "${word}"`;
+    const column = dbEngine.completeSql(text, 7, schema).items.find((i) => i.kind === "col")!.insert;
+    assert.deepEqual({ ...raw.prepare(`SELECT ${column} AS v FROM ${table}`).get() }, { v: "mine" }, word);
+    raw.exec(`DROP TABLE "${word}"`);
+  }
+  raw.close();
+});
+
 test("GET /api/assist works on local + hosted apps, enforces auth/limits, and renders assist attributes", async (t) => {
   const mods = loadMods(t);
   if (!mods) return;

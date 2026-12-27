@@ -98,6 +98,14 @@ const NON_ALIAS_KEYWORDS: &[&str] = &[
     "SELECT", "FROM", "WINDOW", "AS", "AND", "OR", "WHEN", "THEN", "ELSE", "END", "WITH",
 ];
 
+/// Words SQLite won't take as a bare name, or reads as something else (`current_date`),
+/// that aren't highlighted as keywords.
+const RESERVED_NAMES: &[&str] = &[
+    "ADD", "COLLATE", "COMMIT", "CONSTRAINT", "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
+    "DEFERRABLE", "ESCAPE", "ISNULL", "NOTHING", "NOTNULL", "RAISE", "RETURNING", "TO",
+    "TRANSACTION", "USING",
+];
+
 const SCHEMA_PRAGMAS: &[&str] = &[
     "TABLE_INFO", "TABLE_XINFO", "INDEX_LIST", "FOREIGN_KEY_LIST",
 ];
@@ -189,32 +197,13 @@ fn format_ident_insert(name: &str) -> String {
     let simple = !bytes.is_empty()
         && is_ident_start(bytes[0])
         && bytes.iter().all(|&b| is_ident_cont(b))
-        && !is_keyword_in(name, HIGHLIGHT_KEYWORDS);
+        && !is_keyword_in(name, HIGHLIGHT_KEYWORDS)
+        && !is_keyword_in(name, RESERVED_NAMES);
     if simple {
         name.to_string()
     } else {
         format!("\"{}\"", name.replace('"', "\"\""))
     }
-}
-
-fn is_unclosed_str(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.is_empty() || bytes[0] != b'\'' {
-        return false;
-    }
-    let mut i = 1usize;
-    while i < bytes.len() {
-        if bytes[i] == b'\'' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
-                i += 2;
-            } else {
-                return false;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    true
 }
 
 fn is_unclosed_block_comment(text: &str) -> bool {
@@ -232,9 +221,12 @@ fn extract_table_refs(tokens: &[Tok<'_>]) -> Vec<(String, String)> {
         .collect();
     let mut refs: Vec<(String, String)> = Vec::new();
     let mut i = 0usize;
+    // Where a table reference ended: a comma there starts the next one (`FROM a, b`).
+    let mut ref_end = usize::MAX;
     while i < sig.len() {
-        let is_src = sig[i].kind == TokKind::Word
-            && (eq_upper(sig[i].text, "FROM") || eq_upper(sig[i].text, "JOIN"));
+        let is_src = (sig[i].kind == TokKind::Word
+            && (eq_upper(sig[i].text, "FROM") || eq_upper(sig[i].text, "JOIN")))
+            || (i == ref_end && sig[i].kind == TokKind::Comma);
         if !is_src {
             i += 1;
             continue;
@@ -263,6 +255,7 @@ fn extract_table_refs(tokens: &[Tok<'_>]) -> Vec<(String, String)> {
                         refs.push((alias, real.clone()));
                     }
                     i = next + 1;
+                    ref_end = i;
                     continue;
                 }
             } else if next < sig.len() && is_ident_tok(sig[next]) {
@@ -272,11 +265,13 @@ fn extract_table_refs(tokens: &[Tok<'_>]) -> Vec<(String, String)> {
                 {
                     refs.push((candidate, real.clone()));
                     i = next + 1;
+                    ref_end = i;
                     continue;
                 }
             }
         }
         i = idx + 1;
+        ref_end = i;
     }
     refs
 }
@@ -381,14 +376,23 @@ fn complete_sql(rest: &str) -> String {
     let before = &raw_sql[..cursor_byte];
     let before_tokens = lex_sql(before, false).unwrap_or_default();
 
-    // Suppress completions inside string literals or comments.
+    let rest_of_word = raw_sql[cursor_byte..]
+        .bytes()
+        .take_while(|&b| is_ident_cont(b) || !b.is_ascii())
+        .count();
+
+    // Suppress completions inside string literals or comments, and where an insert would run
+    // into what is already written: right after a value, a quoted name, `)` or `;`, or right
+    // before a word.
     if let Some(last) = before_tokens.last() {
         if last.end == cursor_byte {
             let inside = match last.kind {
                 TokKind::LineComment => true,
-                TokKind::Str => is_unclosed_str(last.text),
+                TokKind::Str => true,
                 TokKind::Comment => is_unclosed_block_comment(last.text),
-                _ => false,
+                TokKind::Word => false,
+                TokKind::Num | TokKind::QuotedIdent | TokKind::RParen | TokKind::Semi => true,
+                _ => rest_of_word > 0,
             };
             if inside {
                 return format!("SPAN\t{cursor_u16}\t{cursor_u16}\tliteral");
@@ -403,6 +407,12 @@ fn complete_sql(rest: &str) -> String {
         _ => ("", cursor_byte, &before_tokens[..]),
     };
     let replace_start_u16 = byte_to_utf16(raw_sql, replace_start_byte);
+    // In the middle of a word, the whole word is replaced.
+    let replace_end_u16 = if partial.is_empty() {
+        cursor_u16
+    } else {
+        byte_to_utf16(raw_sql, cursor_byte + rest_of_word)
+    };
 
     let sig_before: Vec<&Tok<'_>> = trimmed_tokens
         .iter()
@@ -464,6 +474,10 @@ fn complete_sql(rest: &str) -> String {
         ""
     };
 
+    let after_limit = sig_before
+        .last()
+        .is_some_and(|t| t.kind == TokKind::Word && eq_upper(t.text, "LIMIT"));
+
     let mut cands: Vec<Suggestion> = Vec::new();
     let context: &'static str;
 
@@ -501,6 +515,7 @@ fn complete_sql(rest: &str) -> String {
         }
     } else if is_schema_pragma
         || last_sig.is_some_and(|t| t.kind == TokKind::Word && (eq_upper(t.text, "FROM") || eq_upper(t.text, "JOIN")))
+        || (last_sig.is_some_and(|t| t.kind == TokKind::Comma) && active_clause() == "FROM")
     {
         context = "table";
         push_schema_tables(&mut cands, &tables, 10);
@@ -611,12 +626,8 @@ fn complete_sql(rest: &str) -> String {
                 ("LIMIT 25", "cap rows"),
                 (", ", "next column"),
             ],
-            "LIMIT" => &[
-                ("OFFSET ", "skip rows"),
-                ("25", "rows"),
-                ("50", "rows"),
-                ("100", "rows"),
-            ],
+            "LIMIT" if after_limit => &[("25", "rows"), ("50", "rows"), ("100", "rows")],
+            "LIMIT" => &[("OFFSET ", "skip rows")],
             "SELECT" => &[
                 ("FROM ", "source table"),
                 ("AS ", "column alias"),
@@ -646,7 +657,7 @@ fn complete_sql(rest: &str) -> String {
     scored.sort_by_key(|&(score, pri, order, _)| (score, pri, order));
 
     let mut seen: Vec<(&'static str, String)> = Vec::new();
-    let mut out = format!("SPAN\t{replace_start_u16}\t{cursor_u16}\t{context}");
+    let mut out = format!("SPAN\t{replace_start_u16}\t{replace_end_u16}\t{context}");
     let mut emitted = 0usize;
     for (_, _, _, s) in scored {
         if emitted >= MAX_SUGGESTIONS {
@@ -1308,5 +1319,31 @@ mod tests {
         let lit_sql = "SELECT * FROM tasks WHERE title = '";
         let lit = exec(&format!("COMPLETE\n{}\n{schema}{lit_sql}", lit_sql.len()));
         assert_eq!(lit, format!("SPAN\t{}\t{}\tliteral", lit_sql.len(), lit_sql.len()));
+    }
+
+    #[test]
+    fn complete_never_runs_into_what_is_written() {
+        let schema = "TBL\ttasks\ttable\nTBL\tevents\ttable\nCOL\ttasks\tstatus\tTEXT\nCOL\tevents\tto\tTEXT\n---\n";
+        let at = |sql: &str| {
+            let cursor = sql.find('|').unwrap();
+            exec(&format!("COMPLETE\n{cursor}\n{schema}{}", sql.replace('|', "")))
+        };
+        for sql in [
+            "SELECT * FROM tasks WHERE id = 1|",
+            "SELECT * FROM tasks LIMIT 25|",
+            "SELECT * FROM tasks LIMIT 25;|",
+            "SELECT * FROM tasks WHERE status = 'a'|",
+            "SELECT * FROM \"tasks\"|",
+            "SELECT |status FROM tasks",
+        ] {
+            assert!(!at(sql).contains("SUG"), "{sql}");
+        }
+        // The whole word is replaced from the middle of it.
+        assert!(at("SELECT st|atus FROM tasks").starts_with("SPAN\t7\t13\tcolumn\nSUG\tcol\tstatus\t"));
+        // Comma joins, and a name SQLite reserves.
+        assert!(at("SELECT * FROM tasks a, events b WHERE b.|").contains("SUG\tcol\tto\t\"to\"\t"));
+        assert!(at("SELECT * FROM tasks a, |").contains("SUG\ttable\tevents\t"));
+        assert!(!at("SELECT * FROM tasks LIMIT |").contains("OFFSET"));
+        assert!(at("SELECT * FROM tasks LIMIT 25 |").contains("OFFSET"));
     }
 }
