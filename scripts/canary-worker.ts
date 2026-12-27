@@ -1,4 +1,4 @@
-/** Generate a local workerd test module with core + all 5 standalone Wasm plugins. */
+/** Generate a local workerd test module with core + all 6 standalone Wasm plugins. */
 import { build } from "esbuild";
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,7 @@ await build({
       import diffWasm from "./diff.wasm";
       import logsWasm from "./logs.wasm";
       import tableWasm from "./table.wasm";
+      import dbWasm from "./db.wasm";
       import tasksWasm from "./tasks.wasm";
       import { createWorker, createHostedWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
@@ -19,13 +20,14 @@ await build({
       import { resolver } from "./src/canary/resolve.ts";
       import { renderSurface } from "./src/canary/render-surface.ts";
       import { createSurfaceRegistry } from "./src/canary/surface-registry.ts";
-      import { composePlugins, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
+      import { composePlugins, createDbEngine, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
       import { createTasksEngine } from "./src/canary/tasks.ts";
       const app = createWorker(wasm, "fixture");
       const engine = resolver(wasm);
       const tasksEngine = createTasksEngine(tasksWasm);
       const tableEngine = createTableEngine(tableWasm);
-      const plugins = defaultSurfacePlugins({ markdown: markdownWasm, diff: diffWasm, logs: logsWasm });
+      const dbEngine = createDbEngine(dbWasm);
+      const plugins = defaultSurfacePlugins({ markdown: markdownWasm, diff: diffWasm, logs: logsWasm, db: dbWasm });
       const surfaces = composePlugins(plugins).surfaces;
       const closed = createWorker(wasm, hostedAccessAuth(undefined));
       const hosted = createWorker(wasm, hostedAccessAuth(async (req) => {
@@ -66,6 +68,14 @@ await build({
           if (tq.counts.open !== 2 || tq.rows[0]?.index !== 1) throw Error("tasks query");
           const tbl = tableEngine.queryTable(["name", "amt"], [["a", "$90"], ["b", "$1,200"]], { sortCol: "amt", dir: "desc", emitCsv: true });
           if (tbl.indices[0] !== 1 || !tbl.csv?.includes('"$1,200"')) throw Error("table");
+          const guardedOk = dbEngine.guardSql("SELECT * FROM tasks");
+          if (!guardedOk.ok || guardedOk.sql !== "SELECT * FROM tasks LIMIT 100") throw Error("db guard ok");
+          const guardedBad = dbEngine.guardSql("SELECT 1; DROP TABLE tasks");
+          if (guardedBad.ok) throw Error("db guard bad");
+          const ssrSql = String(renderSurface({ kind: "surface", id: "sql-1", mount: "sql", fallback: "SELECT id, title FROM tasks WHERE status = 'open'" }, engine, surfaces));
+          if (!ssrSql.includes('data-surface-ssr="true"') || !ssrSql.includes('data-tok="kw"')) throw Error("ssr sql");
+          const plan = dbEngine.analyzePlan([{ id: 1, parent: 0, detail: "SCAN tasks" }, { id: 2, parent: 1, detail: "SEARCH events USING INDEX idx_task" }]);
+          if (plan.scans !== 1 || plan.indexes !== 1) throw Error("db plan");
           const reg = createSurfaceRegistry({ parquet: (b) => "<div data-surface-ssr=\\"true\\">" + b.id + "</div>" });
           if (!String(reg.render({ kind: "surface", id: "pq-1", mount: "parquet", fallback: "PAR1" })).includes("pq-1")) throw Error("surface registry");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
@@ -83,7 +93,7 @@ await build({
     `,
     resolveDir: process.cwd(),
   },
-  external: ["./resolve.wasm", "./markdown.wasm", "./diff.wasm", "./logs.wasm", "./table.wasm", "./tasks.wasm", "node:*"],
+  external: ["./resolve.wasm", "./markdown.wasm", "./diff.wasm", "./logs.wasm", "./table.wasm", "./db.wasm", "./tasks.wasm", "node:*"],
   bundle: true, format: "esm", platform: "neutral", conditions: ["worker", "import"],
   outfile: "dist/canary/test.mjs",
 });
@@ -96,6 +106,7 @@ const config :Workerd.Config = (services = [(name = "canary", worker = (
     (name = "diff.wasm", wasm = embed "diff.wasm"),
     (name = "logs.wasm", wasm = embed "logs.wasm"),
     (name = "table.wasm", wasm = embed "table.wasm"),
+    (name = "db.wasm", wasm = embed "db.wasm"),
     (name = "tasks.wasm", wasm = embed "tasks.wasm")
   ],
   compatibilityDate = "2026-01-01", compatibilityFlags = ["nodejs_compat"]

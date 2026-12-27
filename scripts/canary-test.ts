@@ -13,6 +13,7 @@ import {
   parseSearchOutput,
 } from "../src/canary/resolve-codec.ts";
 import {
+  createDbEngine,
   createDiffEngine,
   createLogsEngine,
   createMarkdownEngine,
@@ -20,10 +21,16 @@ import {
   encodeDiffPayload,
   encodeLogsPayload,
   encodeMarkdownPayload,
+  encodeSqlGuardPayload,
+  encodeSqlHighlightPayload,
+  encodeSqlPlanPayload,
   encodeTablePayload,
   parseDiffOutput,
   parseLogsOutput,
   parseMarkdownOutput,
+  parseSqlGuardOutput,
+  parseSqlHighlightOutput,
+  parseSqlPlanOutput,
   parseTableOutput,
 } from "../src/canary/plugins.ts";
 import { createTasksEngine, encodeTasksPayload, parseTasksOutput } from "../src/canary/tasks/engine.ts";
@@ -46,6 +53,7 @@ const markdownNative = compileAndTest("src/canary/plugins/markdown.rs", "markdow
 const diffNative = compileAndTest("src/canary/plugins/diff.rs", "diff-plugin");
 const logsNative = compileAndTest("src/canary/plugins/logs.rs", "logs-plugin");
 const tableNative = compileAndTest("src/canary/plugins/table.rs", "table-plugin");
+const dbNative = compileAndTest("src/canary/plugins/db.rs", "db-plugin");
 const tasksNative = compileAndTest("src/canary/tasks/engine.rs", "tasks-engine");
 
 const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
@@ -54,6 +62,7 @@ const markdownEngine = createMarkdownEngine(loadMod("dist/canary/markdown.wasm")
 const diffEngine = createDiffEngine(loadMod("dist/canary/diff.wasm"));
 const logsEngine = createLogsEngine(loadMod("dist/canary/logs.wasm"));
 const tableEngine = createTableEngine(loadMod("dist/canary/table.wasm"));
+const dbEngine = createDbEngine(loadMod("dist/canary/db.wasm"));
 const tasksEngine = createTasksEngine(loadMod("dist/canary/tasks.wasm"));
 const demo = catalog();
 const local = checkout(["a".repeat(40), "12345", "Commit", ""].join("\0"));
@@ -258,7 +267,7 @@ for (const opts of [
 }
 
 // Core resolve.wasm intentionally excludes extracted plugin modes.
-for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n"]) {
+for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n"]) {
   assert.equal(execFileSync(native, { input: mode, encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.", mode);
 }
 
@@ -368,4 +377,24 @@ assert.deepEqual(tblWasm, parseTableOutput(tblNativeOut), "TABLE parity mismatch
 assert.deepEqual(tblWasm.indices, [1, 2, 0]);
 assert.ok(tblWasm.csv?.includes("'=SUM(A1)"));
 
-console.log(`${commands.length} catalog commands + microkernel + 5 standalone Rust/Wasm plugins matched on native Rust and Wasm`);
+// DB plugin parity (native vs Wasm).
+for (const [sql, max] of [
+  ["SELECT id, title FROM tasks WHERE status = 'open';", 25],
+  ["SELECT 1; DROP TABLE tasks", 10],
+  ["PRAGMA table_info(tasks)", 10],
+] as const) {
+  const gNative = execFileSync(dbNative, { input: encodeSqlGuardPayload(sql, max), encoding: "utf8" });
+  assert.deepEqual(dbEngine.guardSql(sql, max), parseSqlGuardOutput(gNative), `GUARD parity mismatch for "${sql}"`);
+}
+const hlSql = "SELECT id, 'ok' FROM tasks -- note\nWHERE n = 42";
+const hlNative = execFileSync(dbNative, { input: encodeSqlHighlightPayload(hlSql), encoding: "utf8" });
+assert.deepEqual(dbEngine.highlightSql(hlSql), parseSqlHighlightOutput(hlNative), "HIGHLIGHT parity mismatch");
+const planSteps = [
+  { id: 2, parent: 0, detail: "SCAN items" },
+  { id: 5, parent: 2, detail: "SEARCH events USING INDEX idx_item (item_id=?)" },
+  { id: 9, parent: 0, detail: "USE TEMP B-TREE FOR ORDER BY" },
+];
+const planNative = execFileSync(dbNative, { input: encodeSqlPlanPayload(planSteps), encoding: "utf8" });
+assert.deepEqual(dbEngine.analyzePlan(planSteps), parseSqlPlanOutput(planNative), "PLAN parity mismatch");
+
+console.log(`${commands.length} catalog commands + microkernel + 6 standalone Rust/Wasm plugins matched on native Rust and Wasm`);

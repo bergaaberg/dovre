@@ -120,4 +120,13 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-md-list li { margin: 3px 0; }
 .cx-md-code { font: 400 12.5px var(--cx-mono); padding: 2px 6px; border-radius: 6px; background: var(--cx-tint); }
 .cx-md-pre { margin: 10px 0; padding: 12px 14px; overflow-x: auto; border-radius: var(--cx-radius-sm); background: var(--cx-fill); font: 400 12.5px/1.5 var(--cx-mono); }
+.cx-sql-stat { font: 500 12px var(--cx-mono); color: var(--cx-muted); white-space: nowrap; }
+.cx-sql { padding: 8px 0; background: var(--cx-raised); font: 400 13px/1.5 var(--cx-mono); }
+.cx-sql-line { display: flex; gap: 8px; padding: 1px 14px; white-space: pre; color: var(--cx-ink); }
+.cx-sql-num { display: inline-block; width: 3.4ch; flex: none; text-align: right; color: var(--cx-muted); user-select: none; }
+.cx-sql-tok[data-tok="kw"] { color: var(--cx-accent); font-weight: 600; }
+.cx-sql-tok[data-tok="str"] { color: var(--cx-ok); }
+.cx-sql-tok[data-tok="num"] { color: var(--cx-warn); }
+.cx-sql-tok[data-tok="comment"] { color: var(--cx-muted); font-style: italic; }
+.cx-sql-tok[data-tok="op"] { color: var(--cx-muted); }
 `;

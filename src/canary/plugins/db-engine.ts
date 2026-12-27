@@ -1,0 +1,150 @@
+/** Standalone SQL/DB Wasm Engine (#729): read-only guard, syntax highlighter, plan visualizer, and SSR "sql" surface. */
+import { html } from "../../html.ts";
+import type { Child } from "../../ui/kit.ts";
+import type { SurfaceBlock } from "../blocks.ts";
+import { createWasmBridge } from "../wasm-bridge.ts";
+
+export type SqlQueryKind = "select" | "explain" | "pragma";
+export type GuardedSql =
+  | { ok: true; kind: SqlQueryKind; sql: string }
+  | { ok: false; code: string; message: string };
+
+export type SqlTokenKind = "kw" | "ident" | "str" | "num" | "op" | "comment" | "ws";
+export type SqlToken = { kind: SqlTokenKind; text: string };
+export type SqlLine = SqlToken[];
+
+export type QueryPlanInputStep = { id: number; parent: number; detail: string };
+export type QueryPlanNode = {
+  depth: number;
+  tone: "neutral" | "ok" | "warn" | "bad";
+  kind: "scan" | "index" | "temp" | "other";
+  detail: string;
+};
+export type QueryPlanSummary = {
+  steps: number;
+  scans: number;
+  indexes: number;
+  temps: number;
+  nodes: QueryPlanNode[];
+};
+
+export type DbEngine = {
+  guardSql(rawSql: string, maxRows?: number): GuardedSql;
+  highlightSql(rawSql: string): SqlLine[];
+  analyzePlan(steps: readonly QueryPlanInputStep[]): QueryPlanSummary;
+};
+
+const TOKEN_KINDS = new Set<string>(["kw", "ident", "str", "num", "op", "comment", "ws"]);
+const PLAN_TONES = new Set<string>(["neutral", "ok", "warn", "bad"]);
+const PLAN_KINDS = new Set<string>(["scan", "index", "temp", "other"]);
+
+function cleanSingleLine(value: string): string {
+  return value.replace(/[\r\n\t]+/g, " ");
+}
+
+export function encodeSqlGuardPayload(rawSql: string, maxRows = 100): string {
+  const cap = Number.isFinite(maxRows) ? Math.min(500, Math.max(1, Math.floor(maxRows))) : 100;
+  return `GUARD\n${cap}\n${rawSql}`;
+}
+
+export function parseSqlGuardOutput(raw: string): GuardedSql {
+  if (!raw) return { ok: false, code: "empty", message: "Empty response from db engine." };
+  if (raw.startsWith("OK\t")) {
+    const nl = raw.indexOf("\n");
+    const kindRaw = (nl === -1 ? raw.slice(3) : raw.slice(3, nl)).trim();
+    const kind: SqlQueryKind =
+      kindRaw === "explain" || kindRaw === "pragma" ? kindRaw : "select";
+    const sql = nl === -1 ? "" : raw.slice(nl + 1);
+    return { ok: true, kind, sql };
+  }
+  if (raw.startsWith("ERR\t")) {
+    const first = raw.indexOf("\t", 4);
+    if (first === -1) return { ok: false, code: raw.slice(4), message: "Query rejected." };
+    return { ok: false, code: raw.slice(4, first), message: raw.slice(first + 1) };
+  }
+  return { ok: false, code: "invalid_response", message: "Malformed response from db engine." };
+}
+
+export function encodeSqlHighlightPayload(rawSql: string): string {
+  return `HIGHLIGHT\n${rawSql}`;
+}
+
+export function parseSqlHighlightOutput(raw: string): SqlLine[] {
+  if (!raw) return [];
+  const lines: SqlLine[] = [[]];
+  for (const entry of raw.split("\n")) {
+    if (entry === "NL") {
+      lines.push([]);
+      continue;
+    }
+    if (!entry.startsWith("TOK\t")) continue;
+    const second = entry.indexOf("\t", 4);
+    if (second === -1) continue;
+    const rawKind = entry.slice(4, second);
+    const kind: SqlTokenKind = TOKEN_KINDS.has(rawKind) ? (rawKind as SqlTokenKind) : "ident";
+    lines[lines.length - 1].push({ kind, text: entry.slice(second + 1) });
+  }
+  return lines;
+}
+
+export function encodeSqlPlanPayload(steps: readonly QueryPlanInputStep[]): string {
+  const lines = ["PLAN"];
+  for (const step of steps) {
+    lines.push(`STEP\t${Math.trunc(step.id)}\t${Math.trunc(step.parent)}\t${cleanSingleLine(step.detail)}`);
+  }
+  return lines.join("\n");
+}
+
+export function parseSqlPlanOutput(raw: string): QueryPlanSummary {
+  const out: QueryPlanSummary = { steps: 0, scans: 0, indexes: 0, temps: 0, nodes: [] };
+  if (!raw) return out;
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("SUMMARY\t")) {
+      const p = line.split("\t");
+      out.steps = Number(p[1]) || 0;
+      out.scans = Number(p[2]) || 0;
+      out.indexes = Number(p[3]) || 0;
+      out.temps = Number(p[4]) || 0;
+    } else if (line.startsWith("NODE\t")) {
+      const p = line.split("\t");
+      if (p.length < 5) continue;
+      const tone = PLAN_TONES.has(p[2]) ? (p[2] as QueryPlanNode["tone"]) : "neutral";
+      const kind = PLAN_KINDS.has(p[3]) ? (p[3] as QueryPlanNode["kind"]) : "other";
+      out.nodes.push({ depth: Number(p[1]) || 0, tone, kind, detail: p.slice(4).join("\t") });
+    }
+  }
+  return out;
+}
+
+export function createDbEngine(module: WebAssembly.Module): DbEngine {
+  const bridge = createWasmBridge(module);
+  return {
+    guardSql: (rawSql, maxRows = 100) =>
+      parseSqlGuardOutput(bridge.call(encodeSqlGuardPayload(rawSql, maxRows))),
+    highlightSql: (rawSql) =>
+      parseSqlHighlightOutput(bridge.call(encodeSqlHighlightPayload(rawSql))),
+    analyzePlan: (steps) =>
+      parseSqlPlanOutput(bridge.call(encodeSqlPlanPayload(steps))),
+  };
+}
+
+export function renderSqlSurface(block: SurfaceBlock, engine: DbEngine): Child | undefined {
+  if (block.mount !== "sql" || !block.fallback.trim()) return undefined;
+  const lines = engine.highlightSql(block.fallback);
+  if (lines.length === 0) return undefined;
+  const propsJson = block.props ? JSON.stringify(block.props) : "{}";
+  const readonlyBadge = block.props?.readonly === true ? " · read-only" : "";
+  return html`<div class="cx-surface" data-surface-mount="${block.mount}" data-surface-id="${block.id}" data-surface-props="${propsJson}" data-surface-ssr="true">
+    <div class="cx-surface-head">
+      <span class="cx-surface-badge">${block.mount}</span>
+      <span class="cx-sql-stat">${block.title ? `${block.title} · ` : ""}${lines.length} ${lines.length === 1 ? "line" : "lines"}${readonlyBadge}</span>
+    </div>
+    <div class="cx-surface-body">
+      <div class="cx-sql">${lines.map((tokens, i) =>
+        html`<div class="cx-sql-line"><span class="cx-sql-num">${i + 1}</span><span>${tokens.map((t) =>
+          t.kind === "ws" ? t.text : html`<span class="cx-sql-tok" data-tok="${t.kind}">${t.text}</span>`,
+        )}</span></div>`,
+      )}</div>
+    </div>
+  </div>`;
+}
