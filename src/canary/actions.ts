@@ -1,0 +1,121 @@
+/**
+ * Generic 1C write-action dispatcher for the canary (`POST /act`, #663).
+ *
+ * Validates command, descriptor ID/op, optimistic version, and typed form fields
+ * before invoking the host-supplied handler, and logs every attempt to `actions`.
+ */
+import { logAction } from "../actions/deploys.ts";
+import type { D1 } from "../db.ts";
+import type { ActionDescriptor, ActionField } from "./blocks.ts";
+import { viewFor, type View, type Workspace } from "./pack.ts";
+
+export type CanaryActionInput = {
+  command: string;
+  actionId: string;
+  op: string;
+  version: string;
+  fields: Record<string, string>;
+};
+
+export type CanaryActionResult = {
+  ok: boolean;
+  message: string;
+  redirect?: string;
+};
+
+export type CanaryActionHandler = (
+  input: CanaryActionInput,
+  descriptor: ActionDescriptor,
+  view: View,
+) => Promise<CanaryActionResult>;
+
+export type CanaryActionConfig = {
+  handle: CanaryActionHandler;
+  db?: D1;
+  clicks?: Map<string, string>;
+};
+
+const CONTROL_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
+
+function validateField(
+  field: ActionField,
+  params: URLSearchParams,
+): { ok: true; value: string } | { ok: false; message: string } {
+  const raw = params.get(`field_${field.name}`) ?? params.get(field.name);
+  if (field.kind === "checkbox") {
+    const checked = raw === "on" || raw === "true" || raw === "1";
+    return { ok: true, value: checked ? "true" : "false" };
+  }
+  const value = (raw ?? field.defaultValue ?? "").trim();
+  if (value.length > 500 || CONTROL_BIDI_RE.test(value)) {
+    return { ok: false, message: `Invalid value for ${field.label}.` };
+  }
+  if (field.kind === "select") {
+    const allowed = new Set((field.options ?? []).map((o) => o.value));
+    if (!allowed.has(value)) {
+      return { ok: false, message: `Invalid choice for ${field.label}.` };
+    }
+    return { ok: true, value };
+  }
+  if (field.required && !value) {
+    return { ok: false, message: `${field.label} is required.` };
+  }
+  return { ok: true, value };
+}
+
+export async function dispatchCanaryAction(
+  views: Workspace,
+  params: URLSearchParams,
+  handler: CanaryActionHandler,
+  opts?: { db?: D1 },
+): Promise<CanaryActionResult & { command?: string }> {
+  const command = (params.get("command") ?? "").trim();
+  const actionId = (params.get("actionId") ?? "").trim();
+  const op = (params.get("op") ?? "").trim();
+  const version = params.get("version") ?? "";
+
+  const view = command ? viewFor(views, command) : undefined;
+  if (!view) {
+    return { ok: false, message: "Unknown target view." };
+  }
+  const descriptor = view.actions?.find((a) => a.id === actionId && a.op === op);
+  if (!descriptor) {
+    return { ok: false, command, message: "Action is no longer available." };
+  }
+
+  const audit = async (ok: boolean, message: string) => {
+    if (!opts?.db) return;
+    await logAction(opts.db, {
+      kind: descriptor.writeKind,
+      target: `${command} ${descriptor.op}`,
+      ok,
+      ...(ok ? {} : { error: message }),
+    });
+  };
+
+  if (version !== descriptor.version) {
+    const msg = "Target changed since this page loaded. Reload and try again.";
+    await audit(false, msg);
+    return { ok: false, command, message: msg };
+  }
+
+  const fields: Record<string, string> = {};
+  for (const field of descriptor.fields ?? []) {
+    const check = validateField(field, params);
+    if (!check.ok) {
+      await audit(false, check.message);
+      return { ok: false, command, message: check.message };
+    }
+    fields[field.name] = check.value;
+  }
+
+  try {
+    const result = await handler({ command, actionId, op, version, fields }, descriptor, view);
+    await audit(result.ok, result.message);
+    return { ...result, command };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Action failed.";
+    await audit(false, msg);
+    return { ok: false, command, message: msg };
+  }
+}
