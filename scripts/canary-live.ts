@@ -192,7 +192,7 @@ export async function localLive(
   const act: ActionConfig = {
     db: db.DB,
     handle: async (input, descriptor, view) => {
-      if (input.op === "db.query" && dbBundle) {
+      if ((input.op === "db.query" || input.op === "db.filter") && dbBundle) {
         return dbBundle.handleAction(input, descriptor, view);
       }
       if (input.op.startsWith("tasks.")) {

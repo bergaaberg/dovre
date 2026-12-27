@@ -18,6 +18,7 @@ import {
   createDbActionHandler,
   createDbRunStore,
   dbTabsBlock,
+  sqlFilterAction,
   sqlQueryAction,
   type DbRunStore,
 } from "./db-runner.ts";
@@ -66,7 +67,7 @@ export function sanitizeCell(value: unknown, maxLen = 120): string {
   return cleaned.length > maxLen ? cleaned.slice(0, maxLen - 1) + "\u2026" : cleaned;
 }
 
-function sanitizeSqlFallback(sql: string): string {
+export function sanitizeSqlFallback(sql: string): string {
   return sql.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
 }
 
@@ -74,7 +75,13 @@ function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-function planTableBlock(plan: QueryPlanSummary): Block {
+/** A plan's scan count and its colour, or a dash when the plan couldn't be read. */
+export function scansOf(plan: QueryPlanSummary): { value: string; tone: Tone } {
+  if (plan.unread) return { value: "\u2014", tone: "neutral" };
+  return { value: String(plan.scans), tone: plan.scans > 0 ? "bad" : "ok" };
+}
+
+export function planTableBlock(plan: QueryPlanSummary): Block {
   const rows: TableRow[] = plan.nodes.slice(0, BLOCK_LIMITS.maxTableRows).map((n, i) => ({
     id: `plan-${i}`,
     cells: {
@@ -97,7 +104,7 @@ function planTableBlock(plan: QueryPlanSummary): Block {
   };
 }
 
-function rowsTableBlock(columns: readonly string[], rows: readonly Record<string, unknown>[], title: string): Block {
+export function rowsTableBlock(columns: readonly string[], rows: readonly Record<string, unknown>[], title: string): Block {
   const shownCols = columns.slice(0, BLOCK_LIMITS.maxTableColumns);
   if (shownCols.length === 0) {
     return {
@@ -136,15 +143,21 @@ export async function runSafeDbQuery(
 
   let plan: QueryPlanSummary = { steps: 0, scans: 0, indexes: 0, temps: 0, nodes: [] };
   if (guarded.kind === "select") {
-    const explain = await db
-      .prepare("EXPLAIN QUERY PLAN " + guarded.sql)
-      .all<{ id?: number; parent?: number; detail?: string }>();
-    const steps = (explain.results ?? []).map((r, i) => ({
-      id: typeof r.id === "number" ? r.id : i + 1,
-      parent: typeof r.parent === "number" ? r.parent : 0,
-      detail: typeof r.detail === "string" ? r.detail : "",
-    }));
-    plan = dbEngine.analyzePlan(steps);
+    try {
+      const explain = await db
+        .prepare("EXPLAIN QUERY PLAN " + guarded.sql)
+        .all<{ id?: number; parent?: number; detail?: string }>();
+      const steps = (explain.results ?? []).map((r, i) => ({
+        id: typeof r.id === "number" ? r.id : i + 1,
+        parent: typeof r.parent === "number" ? r.parent : 0,
+        detail: typeof r.detail === "string" ? r.detail : "",
+      }));
+      plan = dbEngine.analyzePlan(steps);
+    } catch (err) {
+      // Some SQLite/D1 views or restricted statements refuse EXPLAIN QUERY PLAN; still return rows.
+      console.error("db query plan failed:", err);
+      plan.unread = true;
+    }
   }
 
   const colSet = new Set<string>();
@@ -165,8 +178,8 @@ export async function runSafeDbQuery(
       items: [
         { label: "Rows returned", value: String(results.length), tone: results.length > 0 ? "ok" : "neutral" },
         { label: "Columns", value: String(columns.length) },
-        { label: "Table scans", value: String(plan.scans), tone: plan.scans > 0 ? "bad" : "ok" },
-        { label: "Index lookups", value: String(plan.indexes), tone: plan.indexes > 0 ? "ok" : "neutral" },
+        { label: "Table scans", ...scansOf(plan) },
+        { label: "Index lookups", value: plan.unread ? "\u2014" : String(plan.indexes), tone: plan.indexes > 0 ? "ok" : "neutral" },
       ],
     },
     {
@@ -308,11 +321,14 @@ export function dbPack(opts: DbPackOptions): Pack {
         },
       };
     }
+    const filterAction = opts.tableEngine && run.result.columns.length > 0 && run.result.rows.length > 0
+      ? sqlFilterAction(id, run)
+      : undefined;
     return {
       view: {
         ...base,
         title: `Run ${run.id}`,
-        summary: `${run.result.rows.length} rows · ${run.result.plan.scans} scans`,
+        summary: `${run.result.rows.length} rows · ${scansOf(run.result.plan).value} scans`,
         blocks: buildRunViewBlocks(baseCmd, run),
         actions: [
           sqlQueryAction(id, {
@@ -320,6 +336,7 @@ export function dbPack(opts: DbPackOptions): Pack {
             defaultLimit: String(run.maxRows),
             includeCsv: run.includeCsv,
           }),
+          ...(filterAction ? [filterAction] : []),
         ],
       },
     };
@@ -349,22 +366,49 @@ export function dbPack(opts: DbPackOptions): Pack {
     }
 
     const qName = quoteIdent(obj.name);
-    const colsRes = await opts.db.prepare(`PRAGMA table_info(${qName})`).all<ColumnInfoRow>();
-    const idxRes = await opts.db.prepare(`PRAGMA index_list(${qName})`).all<IndexListRow>();
-    const countRow = await opts.db.prepare(`SELECT COUNT(*) AS n FROM ${qName}`).first<{ n: number }>();
-    const sample = await runSafeDbQuery(opts.db, opts.dbEngine, `SELECT * FROM ${qName}`, {
-      maxRows: 50,
-      tableEngine: opts.tableEngine,
-      title: "Sample rows",
-    });
+    const unread: string[] = [];
+    const safeRead = async <T>(what: string, fn: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        console.error(`db table(${obj.name}) ${what} failed:`, err);
+        unread.push(what);
+        return undefined;
+      }
+    };
+    const [colsRes, idxRes, countRow, sample] = await Promise.all([
+      safeRead("columns", () => opts.db.prepare(`PRAGMA table_info(${qName})`).all<ColumnInfoRow>()),
+      safeRead("indexes", () => opts.db.prepare(`PRAGMA index_list(${qName})`).all<IndexListRow>()),
+      safeRead("row count", () => opts.db.prepare(`SELECT COUNT(*) AS n FROM ${qName}`).first<{ n: number }>()),
+      safeRead(
+        "sample rows",
+        () =>
+          runSafeDbQuery(opts.db, opts.dbEngine, `SELECT * FROM ${qName}`, {
+            maxRows: 50,
+            tableEngine: opts.tableEngine,
+            title: "Sample rows",
+          }),
+      ),
+    ]);
+    if (sample?.ok && sample.plan.unread) unread.push("query plan");
+    const cols = colsRes?.results ?? [];
+    const idxs = idxRes?.results ?? [];
+    const colCount = colsRes ? String(cols.length) : "\u2014";
 
     const blocks: Block[] = [
+      ...(unread.length > 0
+        ? [{
+            kind: "properties" as const,
+            title: "Not up to date",
+            fields: [{ label: "Couldn't be read", value: unread.join(", "), tone: "bad" as Tone }],
+          }]
+        : []),
       {
         kind: "metrics",
         items: [
-          { label: "Total rows", value: String(countRow?.n ?? 0), tone: "accent" },
-          { label: "Columns", value: String((colsRes.results ?? []).length) },
-          { label: "Indexes", value: String((idxRes.results ?? []).length), tone: (idxRes.results ?? []).length > 0 ? "ok" : "neutral" },
+          { label: "Total rows", value: countRow ? String(countRow.n ?? 0) : "\u2014", tone: "accent" },
+          { label: "Columns", value: colCount },
+          { label: "Indexes", value: idxRes ? String(idxs.length) : "\u2014", tone: idxs.length > 0 ? "ok" : "neutral" },
         ],
       },
     ];
@@ -390,7 +434,7 @@ export function dbPack(opts: DbPackOptions): Pack {
         { key: "pk", label: "PK", priority: "secondary" },
         { key: "dflt", label: "Default", priority: "secondary" },
       ],
-      rows: (colsRes.results ?? []).slice(0, BLOCK_LIMITS.maxTableRows).map((c, i) => ({
+      rows: cols.slice(0, BLOCK_LIMITS.maxTableRows).map((c, i) => ({
         id: `col-${i}`,
         cells: {
           name: sanitizeCell(c.name, BLOCK_LIMITS.maxLabel),
@@ -401,10 +445,10 @@ export function dbPack(opts: DbPackOptions): Pack {
         },
         ...(c.pk ? { tones: { pk: "accent" as Tone } } : {}),
       })),
-      empty: "No columns reported.",
+      empty: colsRes ? "No columns reported." : "The columns couldn't be read.",
     });
 
-    if ((idxRes.results ?? []).length > 0) {
+    if (idxs.length > 0) {
       blocks.push({
         kind: "table",
         title: "Indexes",
@@ -413,7 +457,7 @@ export function dbPack(opts: DbPackOptions): Pack {
           { key: "unique", label: "Unique" },
           { key: "origin", label: "Origin", priority: "secondary" },
         ],
-        rows: (idxRes.results ?? []).slice(0, BLOCK_LIMITS.maxTableRows).map((idx, i) => ({
+        rows: idxs.slice(0, BLOCK_LIMITS.maxTableRows).map((idx, i) => ({
           id: `idx-${i}`,
           cells: {
             name: sanitizeCell(idx.name, BLOCK_LIMITS.maxLabel),
@@ -424,7 +468,7 @@ export function dbPack(opts: DbPackOptions): Pack {
       });
     }
 
-    if (sample.ok) {
+    if (sample?.ok) {
       const planBlock = sample.blocks.find((b) => b.kind === "table" && b.title === "EXPLAIN QUERY PLAN");
       const rowsBlock = sample.blocks.find((b) => b.kind === "table" && b.title === "Sample rows");
       if (planBlock) blocks.push(planBlock);
@@ -435,7 +479,7 @@ export function dbPack(opts: DbPackOptions): Pack {
       view: {
         ...base,
         title: obj.name,
-        summary: `${obj.type} · ${countRow?.n ?? 0} rows · ${(colsRes.results ?? []).length} columns`,
+        summary: `${obj.type} · ${countRow ? countRow.n ?? 0 : "\u2014"} rows · ${colCount} columns`,
         blocks,
         actions: [sqlQueryAction(id, { defaultSql: `SELECT * FROM ${qName} LIMIT 50`, defaultLimit: "50" })],
       },

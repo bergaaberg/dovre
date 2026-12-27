@@ -4,7 +4,15 @@ import { currentViewer } from "../../viewer.ts";
 import type { ActionHandler } from "../actions.ts";
 import { BLOCK_LIMITS, type ActionDescriptor, type Block, type TableRow } from "../blocks.ts";
 import type { DbEngine } from "./db-engine.ts";
-import { runSafeDbQuery, sanitizeCell, type SafeDbQueryResult } from "./db.ts";
+import {
+  planTableBlock,
+  rowsTableBlock,
+  runSafeDbQuery,
+  sanitizeCell,
+  sanitizeSqlFallback,
+  scansOf,
+  type SafeDbQueryResult,
+} from "./db.ts";
 import type { TableEngine } from "./table.ts";
 
 export type DbRunEntry = {
@@ -31,16 +39,18 @@ function normViewer(viewer?: string): string | undefined {
   return !v || v === "local" ? undefined : v;
 }
 
+/**
+ * Runs live in one Worker copy's memory. Their ids are random, so a link that reaches another copy
+ * finds nothing there instead of that copy's own first query.
+ */
 export function createDbRunStore(maxPerViewer = 20): DbRunStore {
   const cap = Math.max(1, Math.min(100, Math.floor(maxPerViewer)));
   const items: DbRunEntry[] = [];
-  let seq = 0;
 
   return {
     save(entry) {
-      seq += 1;
       const owner = normViewer(entry.owner);
-      const saved: DbRunEntry = { ...entry, id: `q-${seq}`, ...(owner ? { owner } : {}) };
+      const saved: DbRunEntry = { ...entry, id: `q-${crypto.randomUUID().slice(0, 13)}`, ...(owner ? { owner } : {}) };
       items.push(saved);
       let owned = 0;
       for (let i = items.length - 1; i >= 0; i--) {
@@ -121,6 +131,57 @@ export function sqlQueryAction(
   };
 }
 
+export function sqlFilterAction(packId: string, run: DbRunEntry): ActionDescriptor {
+  const seen = new Set<string>(["__none__"]);
+  const sortOptions = [{ value: "__none__", label: "(original order)" }];
+  for (const col of run.result.columns.slice(0, BLOCK_LIMITS.maxTableColumns)) {
+    const clean = sanitizeCell(col, BLOCK_LIMITS.maxLabel);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    sortOptions.push({ value: clean, label: clean });
+  }
+  return {
+    id: "filter-sql",
+    op: `${packId}.filter`,
+    label: "Filter & sort",
+    question: "Filter and sort these saved query rows?",
+    writeKind: `${packId}.query`,
+    version: run.id,
+    tone: "neutral",
+    fields: [
+      {
+        name: "query",
+        label: "Filter",
+        kind: "text",
+        placeholder: "Fuzzy filter rows\u2026",
+      },
+      {
+        name: "sort_col",
+        label: "Sort by",
+        kind: "select",
+        defaultValue: "__none__",
+        options: sortOptions,
+      },
+      {
+        name: "dir",
+        label: "Direction",
+        kind: "select",
+        defaultValue: "asc",
+        options: [
+          { value: "asc", label: "Ascending" },
+          { value: "desc", label: "Descending" },
+        ],
+      },
+      {
+        name: "csv",
+        label: "Include safe CSV",
+        kind: "checkbox",
+        defaultValue: run.includeCsv ? "true" : "false",
+      },
+    ],
+  };
+}
+
 function sanitizeErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   const firstLine = raw.split(/\r?\n/)[0] ?? "Execution failed.";
@@ -135,10 +196,85 @@ export function createDbActionHandler(opts: {
   store: DbRunStore;
 }): ActionHandler {
   const packId = opts.packId ?? "db";
-  const op = `${packId}.query`;
+  const queryOp = `${packId}.query`;
+  const filterOp = `${packId}.filter`;
 
   return async (input, descriptor) => {
-    if (descriptor.op !== op) {
+    const owner = normViewer(currentViewer() ?? input.viewer);
+
+    if (descriptor.op === filterOp) {
+      if (!opts.tableEngine) {
+        return { ok: false, message: "Filtering requires table.wasm." };
+      }
+      const source = opts.store.get(descriptor.version, owner);
+      if (!source) {
+        return { ok: false, message: "Source query run was not found for this viewer." };
+      }
+      const { columns, rows, plan, sql, kind } = source.result;
+      const query = (input.fields.query ?? "").trim();
+      const rawSort = input.fields.sort_col ?? "__none__";
+      const sortCol = rawSort !== "__none__"
+        ? columns.find((c) => sanitizeCell(c, BLOCK_LIMITS.maxLabel) === rawSort)
+        : undefined;
+      const dir = input.fields.dir === "desc" ? "desc" : "asc";
+      const includeCsv = input.fields.csv === "true";
+
+      const strRows = rows.map((r) => columns.map((c) => sanitizeCell(r[c], 500)));
+      const filtered = opts.tableEngine.queryTable(columns, strRows, {
+        ...(query ? { query } : {}),
+        ...(sortCol ? { sortCol, dir } : {}),
+        emitCsv: includeCsv,
+        safeCsv: true,
+      });
+      const matchedRows = filtered.indices.map((i) => rows[i]).filter((r): r is Record<string, unknown> => Boolean(r));
+      const blocks: Block[] = [
+        {
+          kind: "metrics",
+          items: [
+            { label: "Matched rows", value: `${matchedRows.length} / ${rows.length}`, tone: matchedRows.length > 0 ? "ok" : "warn" },
+            { label: "Columns", value: String(columns.length) },
+            { label: "Table scans", ...scansOf(plan) },
+            { label: "Sort", value: sortCol ? `${sanitizeCell(sortCol, 24)} ${dir}` : "original" },
+          ],
+        },
+        {
+          kind: "surface",
+          id: "sql-query",
+          mount: "sql",
+          title: "Guarded SQL",
+          fallback: sanitizeSqlFallback(sql),
+          props: { readonly: true, kind },
+        },
+      ];
+      if (plan.nodes.length > 0) blocks.push(planTableBlock(plan));
+      blocks.push(rowsTableBlock(columns, matchedRows, "Filtered rows"));
+
+      const saved = opts.store.save({
+        sql,
+        maxRows: source.maxRows,
+        includeCsv,
+        result: {
+          ok: true,
+          kind,
+          sql,
+          columns,
+          rows: matchedRows,
+          plan,
+          ...(filtered.csv ? { csv: filtered.csv } : {}),
+          blocks,
+        },
+        ranAt: Date.now(),
+        ...(owner ? { owner } : {}),
+      });
+      const target = encodeURIComponent(`packs ${packId} run ${saved.id}`);
+      return {
+        ok: true,
+        message: `Matched ${matchedRows.length} of ${rows.length} rows.`,
+        redirect: `/?q=${target}`,
+      };
+    }
+
+    if (descriptor.op !== queryOp) {
       return { ok: false, message: "Unsupported database action." };
     }
     const rawSql = input.fields.sql ?? "";
@@ -160,7 +296,6 @@ export function createDbActionHandler(opts: {
       return { ok: false, message: result.message };
     }
 
-    const owner = normViewer(currentViewer() ?? input.viewer);
     const saved = opts.store.save({
       sql: result.sql,
       maxRows,
@@ -198,9 +333,9 @@ export function buildQueryViewBlocks(baseCmd: string, recentRuns: readonly DbRun
       id: run.id,
       sql: sanitizeCell(run.sql, 100),
       rows: String(run.result.rows.length),
-      scans: String(run.result.plan.scans),
+      scans: scansOf(run.result.plan).value,
     },
-    tones: { scans: run.result.plan.scans > 0 ? "bad" : "ok" },
+    tones: { scans: scansOf(run.result.plan).tone },
   }));
   return [
     dbTabsBlock(baseCmd, "query"),

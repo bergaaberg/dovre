@@ -218,7 +218,7 @@ test("hosted SQL runner reads this instance's DB only when db.wasm is given, and
   const ok = await run(on, "SELECT 'from-' || 'runner' AS marker");
   assert.equal(ok.status, 303);
   const loc = ok.headers.get("location") ?? "";
-  assert.match(decodeURIComponent(loc), /packs db run q-1/);
+  assert.match(decodeURIComponent(loc), /packs db run q-[0-9a-f-]{13}/);
   const page = await (await on.fetch(new Request(base + loc, { headers }), env)).text();
   assert.match(page, /from-runner/);
   assert.match(page, /Safe CSV/);

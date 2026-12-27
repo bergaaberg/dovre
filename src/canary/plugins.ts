@@ -92,6 +92,7 @@ export {
   createDbActionHandler,
   createDbRunStore,
   dbTabsBlock,
+  sqlFilterAction,
   sqlQueryAction,
   type DbRunEntry,
   type DbRunStore,
