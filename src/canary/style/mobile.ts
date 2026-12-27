@@ -48,7 +48,6 @@ export const MOBILE_CSS = String.raw`
   .cx-props { grid-template-columns: 1fr; gap: 4px; }
   .cx-inspect { display: block; }
   .cx-inspect > :first-child { display: none; }
-  .cx-inspect article { position: static; }
   .cx .cx-step { flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 14px; }
   .cx-step [data-return] { flex-basis: 100%; }
   .cx-step small { margin: 0 auto; }
@@ -122,7 +121,7 @@ export const MOBILE_CSS = String.raw`
 @media(max-height: 500px) {
   .cx header { padding-block: 4px; }
   .cx-hero { padding-block: 10px; }
-  .cx-inspect article { position: static; padding: 14px; }
+  .cx-inspect article { padding: 14px; }
   .cx-prompt { padding-block: 6px; }
   .cx dialog { max-height: 92dvh; }
   #cx-complete { max-height: 28dvh; }

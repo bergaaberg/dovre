@@ -59,6 +59,8 @@ export const SHELL_CSS = String.raw`
 .cx-rex select { margin-left: 5px; }
 .cx .cx-rex summary, .cx .cx-rex button { background: var(--cx-accent); color: var(--cx-accent-ink); border-color: var(--cx-accent); }
 .cx-rex details { max-width: 52ch; min-width: 0; }
+.cx-rex summary { list-style: none; cursor: pointer; }
+.cx-rex summary::-webkit-details-marker { display: none; }
 .cx-rex details[open] summary { background: transparent; color: var(--cx-accent); border-color: var(--cx-edge); }
 .cx .cx-rex p { display: block; font: 15px/1.5 var(--cx-sans); color: inherit; margin: 0 0 12px; }
 .cx-rex .confirm-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--cx-edge); }
@@ -105,7 +107,7 @@ export const SHELL_CSS = String.raw`
 .cx-inspect .cx-board { grid-template-columns: 1fr; }
 .cx-inspect .cx-board section { padding: 12px; }
 .cx-inspect .cx-board a { padding: 12px; }
-.cx-inspect article { position: sticky; top: 16px; padding: clamp(16px, 3vw, 44px); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); box-shadow: var(--cx-shadow-card); min-width: 0; }
+.cx-inspect article { padding: clamp(16px, 3vw, 44px); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-raised); box-shadow: var(--cx-shadow-card); min-width: 0; }
 .cx-inspect article h1 { font-size: clamp(28px, 3vw, 40px); margin: 16px 0 8px; }
 .cx-inspect article p + p { border-top: 1px solid var(--cx-edge); margin: 24px 0 10px; padding-top: 24px; color: inherit; font-size: 17px; }
 .cx-inspect article a { margin-top: 24px; padding-left: 0; color: var(--cx-accent); }

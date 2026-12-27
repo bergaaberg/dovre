@@ -65,6 +65,10 @@ function numbers(all: readonly Account[], now: number): Block {
   ]);
 }
 
+/** The accounts a filter shows, by command and in the table's order: the list beside an opened one. */
+export const pickedCommands = (ctx: Ctx, pick: AccountPick = {}): string[] =>
+  pickAccounts(ctx.accounts ?? [], ctx.now, pick.type, pick.view).flatMap((a) => accountCommand(ctx, { id: a.id }) ?? []);
+
 export function accountsBlocks(ctx: Ctx, pick: AccountPick = {}): Block[] {
   const { snap, now } = ctx;
   return report("skribenter", snap.reports.skribenter, (s) => [

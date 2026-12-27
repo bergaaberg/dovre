@@ -4,6 +4,7 @@
  */
 import type { SettingField } from "../hosted.ts";
 import type { OperationSpec } from "../operations.ts";
+import { BOXES } from "./reports/postboks.ts";
 
 export const SKRIBB_TABS = [
   { id: "overview", label: "Overview" },
@@ -12,6 +13,7 @@ export const SKRIBB_TABS = [
   { id: "revenue", label: "Revenue" },
   { id: "growth", label: "Growth" },
   { id: "domains", label: "Domains" },
+  { id: "mailbox", label: "Mailbox" },
 ] as const;
 export type SkribbTab = (typeof SKRIBB_TABS)[number]["id"];
 
@@ -55,6 +57,12 @@ export const SKRIBB_WRITE_KINDS = {
   restoreAccount: "skribb.account.restore",
   setPlan: "skribb.plan.set",
   unblockEmail: "skribb.email.unblock",
+  replyMail: "skribb.mail.reply",
+  markRead: "skribb.mail.read",
+  archiveMail: "skribb.mail.archive",
+  moveReport: "skribb.report.move",
+  grantAddress: "skribb.address.grant",
+  declineAddress: "skribb.address.decline",
 } as const;
 
 export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> = {
@@ -62,6 +70,10 @@ export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> =
   [SKRIBB_WRITE_KINDS.restoreAccount]: "twice",
   [SKRIBB_WRITE_KINDS.setPlan]: "twice",
   [SKRIBB_WRITE_KINDS.unblockEmail]: "twice",
+  // These send mail to somebody. Reading, archiving and moving a report can be undone, so they take one click.
+  [SKRIBB_WRITE_KINDS.replyMail]: "twice",
+  [SKRIBB_WRITE_KINDS.grantAddress]: "twice",
+  [SKRIBB_WRITE_KINDS.declineAddress]: "twice",
 };
 
 export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
@@ -94,6 +106,22 @@ export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
     pack: "skribb",
     params: [{ name: "who", kind: "address", help: "Email address, handle or publication" }],
   },
+  {
+    id: "skribb.mailbox",
+    command: "packs skribb mailbox",
+    title: "Skribb mailbox",
+    summary: "Mail to Skribb, reports from readers, and applications for a reserved address",
+    pack: "skribb",
+    params: [{ name: "box", kind: "enum", values: BOXES.map((b) => b.id), help: BOXES.map((b) => b.id).join(", ") }],
+  },
+  ...(["message", "report", "application"] as const).map((what): OperationSpec => ({
+    id: `skribb.${what}`,
+    command: `packs skribb ${what}`,
+    title: `Skribb ${what}`,
+    summary: `Open one ${what} from Skribb's mailbox`,
+    pack: "skribb",
+    params: [{ name: "id", kind: "token", help: "Its ID, from the mailbox" }],
+  })),
   {
     id: "skribb.toggle-account",
     command: "packs skribb toggle-account",

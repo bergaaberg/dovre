@@ -5,7 +5,7 @@ import { count, day, kroner, plural, since, timeOf, when } from "../format.ts";
 import type { Card, Customer, CustomerDomain, Plan } from "../reports/kunde.ts";
 import type { Publication } from "../reports/skribenter.ts";
 import { SKRIBB_WRITE_KINDS, sanitizeOpsText } from "../types.ts";
-import { type Cell, failed, metrics, safely, table } from "./kit.ts";
+import { type Cell, failed, metrics, recordCommand, safely, table } from "./kit.ts";
 
 const JOURNEY: Record<string, string> = {
   signup: "Signed up", publication: "Made a publication", "welcome-done": "Finished the welcome steps", mail: "Got mail",
@@ -85,7 +85,7 @@ export function recordBlocks({ card, plans }: Customer, now: number, known: read
         cells: [t.displayDomain, `${t.status}${t.credentialAttempts > 0 ? `, ${plural(t.credentialAttempts, "rejected code")}` : ""}`, t.lastError ?? "None", when(t.updatedAt, now)],
       })))),
     ...part("Since signup", card.journey ?? [], () => table("Since signup", ["Step", "When", "After signup", { label: "Where", minor: true }],
-      card.journey!.map((j, i) => ({
+      [...card.journey!].sort((a, b) => (timeOf(a.at) ?? Infinity) - (timeOf(b.at) ?? Infinity) || 0).map((j, i) => ({
         id: `step-${i}`,
         cells: [[say(JOURNEY, j.kind), j.detail].filter(Boolean).join(": "), when(j.at, now), j.kind === "signup" ? "" : since(signup, j.at), j.subdomain ?? ""],
       })))),
@@ -97,7 +97,7 @@ export function recordBlocks({ card, plans }: Customer, now: number, known: read
     ...part("Orders", card.orders, () => table("Orders", ["From", { label: "Total", num: true }, "Status", { label: "When", minor: true }, { label: "Order", minor: true }],
       card.orders.map((o) => ({ id: o.id, cells: [o.subdomain ?? "Unknown publication", kroner(o.totalOre), o.status, when(o.createdAt, now), o.id.slice(0, 8)] })))),
     ...part("Wrote to Skribb", card.messages, () => table("Wrote to Skribb", ["Subject", "When", "Standing", { label: "To", minor: true }],
-      card.messages.map((m) => ({ id: m.id, cells: [m.subject, when(m.createdAt, now), m.archivedAt ? "Archived" : m.readAt ? "Read" : "Unread", `${m.toLocalPart}@skribb.no`] })))),
+      card.messages.map((m) => ({ id: m.id, command: recordCommand("message", m.id), cells: [m.subject, when(m.createdAt, now), m.archivedAt ? "Archived" : m.readAt ? "Read" : "Unread", `${m.toLocalPart}@skribb.no`] })))),
     ...(safely("Done by operators", () => [table("Done by operators", ["What", "When", "Outcome", { label: "By", minor: true }],
       card.actions.map((l, i) => ({
         id: `log-${i}`,

@@ -23,6 +23,9 @@ function renderField(field: ActionField): Child {
   if (field.kind === "checkbox") {
     return html`<label class="cx-action-field"><input type="checkbox" name="${inputName}"${field.defaultValue === "true" ? html` checked` : ""}> ${field.label}</label>`;
   }
+  if (field.kind === "textarea") {
+    return html`<label class="cx-action-field cx-action-long">${field.label} <textarea name="${inputName}" rows="6"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="${field.maxLength ?? 500}">${field.defaultValue ?? ""}</textarea></label>`;
+  }
   return html`<label class="cx-action-field">${field.label} <input type="text" name="${inputName}" value="${field.defaultValue ?? ""}"${field.placeholder ? html` placeholder="${field.placeholder}"` : ""}${field.required ? html` required` : ""} maxlength="500"></label>`;
 }
 
@@ -61,6 +64,7 @@ export function renderActions(
         kind: a.writeKind,
         primary: a.tone === "accent" || a.tone === "ok",
         danger: a.tone === "bad",
+        more: "",
       })}
     </form>`)}</div>
   </div>`;

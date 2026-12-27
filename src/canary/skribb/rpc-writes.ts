@@ -2,9 +2,11 @@
  * What an operator may do through Skribb's `Ops` entrypoint, keyed by the path it's posted to:
  * the method, what it's sent, and what its outcomes mean. Skribb checks the operator itself.
  */
-export type WriteMethod = "suspender" | "gjenopprett" | "gjenopprettKonto" | "pakke" | "opphevSperre";
+export type WriteMethod =
+  | "suspender" | "gjenopprett" | "gjenopprettKonto" | "pakke" | "opphevSperre"
+  | "postboksLes" | "arkiver" | "svar" | "rapport" | "innvilgAdresse" | "avslaAdresse";
 export type Written = { outcome?: string; detail?: string | null; reached?: unknown; of?: unknown; failed?: unknown };
-export type Write = { method: WriteMethod; query: Record<string, string>; ok: (done: Written) => string; refused: string };
+export type Write = { method: WriteMethod; query: Record<string, string | boolean>; ok: (done: Written) => string; refused: string };
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
 const NO_ACCOUNT = "Skribb found no such account. Nothing changed.";
@@ -17,6 +19,44 @@ const reach = ({ reached, of }: Written) =>
 function missed({ failed }: Written): string {
   const names = Array.isArray(failed) ? failed.filter((s): s is string => typeof s === "string" && /^[a-z0-9-]{1,63}$/.test(s)) : [];
   return names.length > 0 ? ` It didn't reach ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}, so check there.` : "";
+}
+
+/** Skribb's own lines on why it didn't, said in English. Only for lines it's known to send. */
+const WHY: Record<string, string> = {
+  "Svaret var tomt eller for langt.": "The reply was empty or too long for Skribb. Nothing was sent.",
+  "Ingen melding med den iden.": "The message isn't there any more. Nothing changed.",
+  "Avsenderen er en maskinadresse.": "The sender is a machine address that nobody reads. Nothing was sent.",
+  "Utsendingen feilet.": "The reply didn't go out, because sending failed. Try again in a while.",
+  "Fant ikke søknaden.": "Skribb couldn't find the application. Nothing changed.",
+  "Søknaden var allerede avgjort.": "The application was already decided. Nothing changed.",
+  "Adressen var allerede tatt.": "The address is already promised to someone else, so decline this one instead. Nothing changed.",
+  "Skriv en begrunnelse for avslaget.": "A decline needs a reason, within Skribb's limit. Nothing changed.",
+};
+export const whyNot = (done: Written | null): string | undefined => (done?.detail && Object.hasOwn(WHY, done.detail) ? WHY[done.detail] : undefined);
+
+const MOVED: Record<string, string> = { handled: "Marked as handled.", dismissed: "Dismissed.", new: "Reopened." };
+
+function mailboxWrite(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
+  const [, what, id, verb] = /^\/ops\/(messages|reports|applications)\/([a-zA-Z0-9_-]{1,64})\/(read|archive|reply|move|grant|decline)$/.exec(path) ?? [];
+  if (!id) return undefined;
+  const { archived, text, status, reason } = body;
+  const refused = "Skribb refused. Nothing changed.";
+  switch (`${what}/${verb}`) {
+    case "messages/read":
+      return { method: "postboksLes", query: { id }, ok: () => "Marked as read.", refused };
+    case "messages/archive":
+      return typeof archived === "boolean" ? { method: "arkiver", query: { id, arkivert: archived }, ok: () => (archived ? "Archived." : "Back in the inbox."), refused } : undefined;
+    case "messages/reply":
+      return typeof text === "string" && text.trim() ? { method: "svar", query: { id, body: text }, ok: () => "The reply is sent, and kept with the message.", refused } : undefined;
+    case "reports/move":
+      return typeof status === "string" && Object.hasOwn(MOVED, status) ? { method: "rapport", query: { id, status }, ok: () => MOVED[status]!, refused } : undefined;
+    case "applications/grant":
+      return { method: "innvilgAdresse", query: { id }, ok: () => "Granted. The writer has been told, and can now pay and switch.", refused };
+    case "applications/decline":
+      return typeof reason === "string" && reason.trim() ? { method: "avslaAdresse", query: { id, begrunnelse: reason }, ok: () => "Declined. The writer has been sent the reason.", refused } : undefined;
+    default:
+      return undefined;
+  }
 }
 
 export function writeFor(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
@@ -32,7 +72,7 @@ export function writeFor(path: string, body: Readonly<Record<string, unknown>>):
       : undefined;
   }
   const [, id, what] = /^\/ops\/accounts\/([a-zA-Z0-9-]{1,64})\/(status|restore|plan)$/.exec(path) ?? [];
-  if (!id) return undefined;
+  if (!id) return mailboxWrite(path, body);
   if (what === "status") {
     if (body.status === "paused") return { method: "suspender", query: { writerId: id }, ok: (d) => `Account paused.${reach(d)}`, refused: NO_ACCOUNT };
     if (body.status === "active") return { method: "gjenopprett", query: { writerId: id }, ok: (d) => `Account resumed.${reach(d)}`, refused: NO_ACCOUNT };

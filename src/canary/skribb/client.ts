@@ -10,9 +10,12 @@ import {
 } from "../hosted.ts";
 import { parseSnapshot, type SkribbSnapshot, stillFresh, withKept } from "./reports.ts";
 import { type Customer, parseCustomer } from "./reports/kunde.ts";
+import { type Box, type Mailbox, parseMailbox } from "./reports/postboks.ts";
 import { SKRIBB_SETTINGS } from "./types.ts";
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$/;
+
+const MAIL_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
 type Ack = { ok: true; message?: string };
 
@@ -43,6 +46,11 @@ export function createSkribbClient(opts: SkribbClientOptions) {
   const write = async (path: string, id: string, body: unknown): Promise<ServiceEnvelope<Ack>> =>
     ID_RE.test(id) ? service.postJson(`/ops/accounts/${id}/${path}`, body, validateAck) : { state: "error", error: "Invalid Skribb record ID." };
 
+  const fetchMailbox = (box: Box): Promise<ServiceEnvelope<Mailbox>> => service.getJson(`/ops/mailbox?box=${box}`, parseMailbox);
+  const mail = async (what: "messages" | "reports" | "applications", id: string, verb: string, body: unknown = {}): Promise<ServiceEnvelope<Ack>> =>
+    MAIL_ID.test(id) ? service.postJson(`/ops/${what}/${id}/${verb}`, body, validateAck) : { state: "error", error: "Invalid Skribb record ID." };
+  const markRead = (id: string) => mail("messages", id, "read");
+
   return {
     available: service.available,
     settings: (): ResolvedSettings => resolved,
@@ -59,6 +67,27 @@ export function createSkribbClient(opts: SkribbClientOptions) {
     restoreAccount: (id: string, type: "writer" | "reader") => write("restore", id, { type }),
     /** Puts every publication the writer has on a package; an empty one takes it away. */
     setPlan: (id: string, plan: string) => write("plan", id, { plan }),
+    fetchMailbox,
+    markRead,
+    archive: (id: string, archived: boolean) => mail("messages", id, "archive", { archived }),
+    reply: (id: string, text: string) => mail("messages", id, "reply", { text }),
+    moveReport: (id: string, status: string) => mail("reports", id, "move", { status }),
+    grantAddress: (id: string) => mail("applications", id, "grant"),
+    declineAddress: (id: string, reason: string) => mail("applications", id, "decline", { reason }),
+    /** Every message that's unread when it's pressed, each as its own write, a few at a time. */
+    async markAllRead(): Promise<ServiceEnvelope<Ack>> {
+      const box = await fetchMailbox("inbox");
+      if (box.state !== "ok") return { state: "error", error: `Nothing changed, because the inbox couldn't be read: ${box.state === "offline" ? box.reason : box.error}` };
+      const { mail: read } = box.data;
+      if (!read || "error" in read) return { state: "error", error: "Nothing changed, because the inbox couldn't be read." };
+      const ids = read.data.filter((m) => m.readAt === null && m.archivedAt === null).map((m) => m.id);
+      const done: ServiceEnvelope<Ack>[] = [];
+      for (let i = 0; i < ids.length; i += 5) done.push(...(await Promise.all(ids.slice(i, i + 5).map(markRead))));
+      const ok = done.filter((d) => d.state === "ok").length;
+      const first = done.find((d) => d.state !== "ok");
+      if (first) return { state: "error", error: `Marked ${ok} of ${ids.length} as read. ${first.state === "error" ? first.error : ""}`.trim() };
+      return { state: "ok", data: { ok: true, message: ids.length === 0 ? "Nothing was unread." : `Marked ${ids.length} as read.` }, fetchedAt: now() };
+    },
     unblockEmail: (address: string): Promise<ServiceEnvelope<Ack>> => service.postJson("/ops/email/unblock", { address }, validateAck),
   };
 }

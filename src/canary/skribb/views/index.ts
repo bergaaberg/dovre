@@ -1,6 +1,7 @@
 /** The Skribb tabs: one builder each, under the same row of tabs and the same word on what failed. */
 import { type Block, BLOCK_LIMITS, type TabsBlock } from "../../blocks.ts";
 import { clock } from "../format.ts";
+import { dataOf } from "../reports/area.ts";
 import { REPORTS } from "../reports.ts";
 import { SKRIBB_TABS, type SkribbTab } from "../types.ts";
 import { type AccountPick, accountsBlocks } from "./accounts.ts";
@@ -8,21 +9,27 @@ import { domainNeeds, domainsBlocks } from "./domains.ts";
 import { growthBlocks } from "./growth.ts";
 import { checksNeeding, healthBlocks } from "./health.ts";
 import { type Ctx, failures, safely, tabCommand, table } from "./kit.ts";
+import { unreadBox } from "./mailbox.ts";
 import { overviewBlocks } from "./overview.ts";
 import { revenueBlocks } from "./revenue.ts";
 
-export { accountEntry, type AccountPick } from "./accounts.ts";
+export { accountEntry, type AccountPick, pickedCommands } from "./accounts.ts";
 export { field, recordActions, recordBlocks, recordFields, standing, unread } from "./customer.ts";
+export { applicationView, boxActions, boxBlocks, boxTabs, messageView, reportView, type RecordView, unreadBox } from "./mailbox.ts";
 export type { Ctx } from "./kit.ts";
 
 /** What each tab's count is, when it could be read. */
 function counts({ snap, accounts }: Ctx): Partial<Record<SkribbTab, { count: number; tone?: "warn" }>> {
   const h = snap.reports.helse.data;
   const d = snap.reports.domener.data;
+  // Skribb lists unread mail among what needs someone, and leaves it out when there is none.
+  const needs = dataOf(snap.reports.oversikt.data?.attention);
+  const unread = needs?.find((n) => n.kind === "unread-inbox");
   const needing = (count: number) => ({ count, ...(count > 0 ? { tone: "warn" as const } : {}) });
   return {
     ...(h ? { health: needing(h.standing + h.jobsNeeding + checksNeeding(h.integrity)) } : {}),
     ...(accounts ? { accounts: { count: accounts.filter((a) => a.type !== "house" && a.status !== "deleted").length } } : {}),
+    ...(needs ? { mailbox: needing(unread && "count" in unread ? unread.count : 0) } : {}),
     ...(d ? { domains: needing(domainNeeds(d).length) } : {}),
   };
 }
@@ -57,6 +64,8 @@ export function tabBlocks(ctx: Ctx, tab: SkribbTab, pick?: AccountPick): Block[]
     revenue: () => revenueBlocks(ctx),
     growth: () => growthBlocks(ctx),
     domains: () => domainsBlocks(ctx),
+    // Read when it's opened, in this block's place.
+    mailbox: () => [unreadBox("Open this in the hosted workspace to read it.")],
   };
   return [tabs(ctx, tab), ...body[tab]()].slice(0, BLOCK_LIMITS.maxBlocks);
 }

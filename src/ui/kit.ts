@@ -120,12 +120,12 @@ export function Confirm(opts: { action: string; fields?: Record<string, string>;
  * The submit of a form with fields to fill (a reply): asks twice like Confirm unless its `kind` is set to one click.
  * `name`/`value`: what this button posts, when a form has more than one (Send, Send and archive).
  */
-export function ConfirmSubmit(opts: { label: string; question: Child; kind?: string; danger?: boolean; primary?: boolean; name?: string; value?: string; /** Ctrl K offers it under "On this page" by this name (API 2.15); asking twice, it opens the question. */ cmd?: string }): Html {
+export function ConfirmSubmit(opts: { label: string; question: Child; kind?: string; danger?: boolean; primary?: boolean; /** What follows the label when it asks twice; "…" otherwise. */ more?: string; name?: string; value?: string; /** Ctrl K offers it under "On this page" by this name (API 2.15); asking twice, it opens the question. */ cmd?: string }): Html {
   const cls = opts.danger ? "danger" : opts.primary ? "primary" : "";
   const one = oneClickNow(opts.kind);
   const cmd = opts.cmd ? html` data-cmd="${opts.cmd}"` : "";
   const press = html`<button type="submit"${opts.name ? html` name="${opts.name}" value="${opts.value ?? ""}"` : ""}${cls ? html` class="${cls}"` : ""}${one ? cmd : ""}${one && opts.kind ? html` data-undo` : ""}>${opts.label}</button>`;
-  return one ? press : html`<details class="confirm"><summary${cmd}>${opts.label}…</summary><div class="confirm-body"><p>${opts.question}</p>${press}</div></details>`;
+  return one ? press : html`<details class="confirm"><summary${cmd}>${opts.label}${opts.more ?? "…"}</summary><div class="confirm-body"><p>${opts.question}</p>${press}</div></details>`;
 }
 
 /**

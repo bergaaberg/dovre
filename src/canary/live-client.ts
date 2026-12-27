@@ -73,13 +73,21 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       }
     } catch {}
   }
+  // Something typed and not sent: a refresh would throw it away, so it waits.
+  function writing() {
+    const typed = [...document.querySelectorAll(".cx-actions textarea, .cx-actions input[type=text]")].some(el => el.value !== el.defaultValue);
+    if (typed) setLiveStatus("Updates are waiting until you've sent what you're writing.");
+    return typed;
+  }
   async function refreshWorkspace() {
+    if (writing()) return;
     if (refreshing) { queued = true; return; }
     refreshing = true;
     const seq = ++refreshSeq;
     const startedAt = location.href;
     const scrollY = window.scrollY;
     const streams = captureStreamScroll();
+    const panes = capturePanes();
     const focusKey = focusTargetKey(document.activeElement);
     const keepSheet = Boolean(sheet?.open);
     try {
@@ -102,7 +110,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
         return;
       }
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
-      if (seq !== refreshSeq || location.href !== startedAt) return;
+      if (seq !== refreshSeq || location.href !== startedAt || writing()) return;
       const before = ridge.snapshot();
       const nextAside = page.querySelector(".cx-frame aside");
       const curAside = document.querySelector(".cx-frame aside");
@@ -126,6 +134,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       updateModes(page);
       setLiveStatus("");
       restoreStreamScroll(streams);
+      restorePanes(panes);
       ridge.update(before);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (!palette.open && !help.open && !keepSheet) restoreFocus(focusKey);

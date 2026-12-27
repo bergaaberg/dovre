@@ -3,62 +3,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import { createCanary } from "../src/canary/app.ts";
-import { hostedAccessAuth } from "../src/canary/auth.ts";
-import { createCanaryHost } from "../src/canary/host.ts";
 import { openView, type View, viewFor } from "../src/canary/pack.ts";
 import { resolver } from "../src/canary/resolve.ts";
-import { adaptSkribbRpc, createSkribbActionHandler, createSkribbClient, parseSnapshot, skribbCanaryPack } from "../src/canary/skribb.ts";
 import type { Card, Kunde } from "../src/canary/skribb/reports/kunde.ts";
-import { openDb } from "../src/db.ts";
-import { at, kunde, NOW, reports } from "./skribb-ops.ts";
+import { actions, canary, facts, poison, rows } from "./skribb-canary.ts";
+import { at, kunde } from "./skribb-ops.ts";
 
-const ORIGIN = "https://dovre.example.com";
-
-/** A hosted canary whose Skribb answers lookups with `answer` and records every write. */
-async function canary(answer: (q: string) => unknown = kunde) {
-  const db = openDb({ path: ":memory:" });
-  const writes: unknown[][] = [];
-  const asked: string[] = [];
-  const outcome: { value: Record<string, unknown> } = { value: { outcome: "ok" } };
-  const write = (method: string) => async (...args: unknown[]) => { writes.push([method, ...args]); return outcome.value; };
-  const ops = {
-    helse: async () => reports().helse,
-    kunde: async ({ q }: { q: string }) => { asked.push(q); return answer(q); },
-    ...Object.fromEntries(["suspender", "gjenopprett", "gjenopprettKonto", "pakke", "opphevSperre"].map((m) => [m, write(m)])),
-  };
-  const client = createSkribbClient({ binding: adaptSkribbRpc(ops, { now: () => NOW, readMs: 50 }), now: () => NOW });
-  const data = parseSnapshot({ generatedAt: at(0), reports: Object.fromEntries(Object.entries(reports()).map(([k, v]) => [k, { data: v }])) }, NOW);
-  const host = await createCanaryHost({
-    repos: ["owner/skribb"], owners: "owner", now: () => NOW,
-    extraPacks: () => [skribbCanaryPack({ runtime: "hosted", envelope: { state: "ok", data, fetchedAt: NOW }, now: NOW, readCustomer: client.fetchCustomer })],
-  });
-  const app = createCanary((_, q) => q, hostedAccessAuth(async () => ({ email: "alice@example.com" })), host.current(), undefined, { db: db.DB, handle: createSkribbActionHandler(client) }, host);
-  const view = async (command: string) => (await (await app.request(`${ORIGIN}/api/view?q=${encodeURIComponent(command)}`)).json()) as View;
-  return {
-    host, writes, asked, outcome, db, view,
-    page: async (command: string) => (await app.request(`${ORIGIN}/?q=${encodeURIComponent(command)}`)).text(),
-    /** Presses an action as its page shows it, with `over` changing what's posted. */
-    press: async (command: string, id: string, over: Record<string, string> = {}) => {
-      const a = (await view(command)).actions?.find((x) => x.id === id);
-      const res = await app.request(`${ORIGIN}/act`, {
-        method: "POST",
-        headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ command, actionId: id, op: a?.op ?? "", version: a?.version ?? "", ...over }),
-      });
-      const to = new URL(res.headers.get("location") ?? "/", ORIGIN).searchParams;
-      return { ok: to.get("act") === "ok", message: to.get("msg") ?? "" };
-    },
-  };
-}
-
-const rows = (view: View, title: string) => {
-  const t = view.blocks?.find((b) => b.kind === "table" && b.title === title);
-  assert.ok(t?.kind === "table", `No table ${title}`);
-  return t.rows.map((r) => t.columns.map((c) => r.cells[c.key]));
-};
-const facts = (view: View) => Object.fromEntries((view.blocks ?? []).flatMap((b) => (b.kind === "properties" ? b.fields.map((f) => [f.label, f.value]) : [])));
-const actions = (view: View) => view.actions?.map((a) => a.label) ?? [];
 /** The fixture with its card changed. */
 const changed = (more: Partial<Card>) => (q: string): Kunde => {
   const k = kunde(q);
@@ -79,7 +29,7 @@ test("an account's page has the whole record, read by address when it's opened",
   ]);
   assert.equal(facts(v).fjordrist, "HTTP 500: SEED_ERROR (3 attempts)");
   assert.deepEqual(rows(v, "Domains").map((r) => [r[0], r[2]]), [["fjordkaffe.no", "Card failing"], ["fjordrist.no", "Doesn't renew"]]);
-  assert.deepEqual(rows(v, "Since signup").map((r) => [r[0], r[2]]), [["Signed up", ""], ["Made a publication", "+2 h"], ["Went live", "+24 h"], ["First post: Vi brenner på nytt", "+9 d"], ["something-new", "+28 d"]]);
+  assert.deepEqual(rows(v, "Since signup").map((r) => [r[0], r[2]]), [["Signed up", ""], ["Made a publication", "+2 h"], ["Went live", "+24 h"], ["First post: Vi brenner på nytt", "+9 d"], ["Last seen", "+20 d"], ["something-new", "+28 d"]]);
   assert.equal(rows(v, "Orders")[0]![1], "249 NOK");
   assert.deepEqual(rows(v, "Domains moving in")[0]!.slice(1, 3), ["awaiting_code, 2 rejected codes", "invalid_auth_code"]);
   assert.equal(rows(v, "Subscribes to").length, 1);
@@ -182,11 +132,6 @@ test("a customer who changed since the page was drawn isn't written to", async (
 });
 
 test("hostile text in a record stays text", async () => {
-  const evil = `<script>alert(1)</script>"><img src=x onerror=alert(1)> javascript:alert(1)`;
-  const poison = (v: unknown, key = ""): unknown =>
-    Array.isArray(v) ? v.map((x) => poison(x, key))
-      : typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, poison(x, k)]))
-        : typeof v === "string" && !/At$|^(id|at|purgeAfter)$/.test(key) ? `${v} ${evil}` : v;
   const c = await canary((q) => poison(kunde(q)));
   for (const command of ["packs skribb show acct-fjord", "packs skribb show acct-borte", "packs skribb customer leser@example.com", "packs skribb customer hvem"]) {
     const html = await c.page(command);
@@ -205,4 +150,17 @@ test("a pack's reader that throws or answers nonsense leaves the view as it was,
     assert.match(JSON.stringify(opened.view?.blocks?.[0]), /couldn't be read/);
     assert.ok(opened.problem);
   }
+});
+
+test("an account opened from a filtered list sits beside that list and goes back to it", async () => {
+  const { page } = await canary();
+  const from = "packs skribb accounts --view paying";
+  const list = await page(from);
+  const beside = (html: string) => [...(/class="cx-list">([\s\S]*?)<article/.exec(html)?.[1] ?? "").matchAll(/q=packs\+skribb\+show\+(acct-[\w-]+)/g)].map((m) => m[1]);
+  const first = /q=packs\+skribb\+show\+(acct-[\w-]+)/.exec(list.slice(list.indexOf("<main>")))![1]!;
+  const html = await page(`packs skribb show ${first}`, from);
+  assert.match(html, /data-return href="\/\?q=packs\+skribb\+accounts\+--view\+paying/);
+  assert.ok(beside(html).includes(first));
+  const all = beside(await page(`packs skribb show ${first}`, "packs skribb tab accounts"));
+  assert.ok(beside(html).length < all.length);
 });

@@ -1,19 +1,21 @@
 /**
  * Skribb's Workers RPC `Ops` entrypoint as the HTTP `ServiceBinding` the client speaks:
- * `GET /ops/snapshot[?skip=a,b]` reads the reports, `GET /ops/customer?q=` one customer, and the
+ * `GET /ops/snapshot[?skip=a,b]` reads the reports, `GET /ops/customer?q=` one customer,
+ * `GET /ops/mailbox?box=` one box, and the
  * POSTs in `rpc-writes.ts` write as the operator Access verified (never one from a form).
  */
 import { currentActor } from "../../actor.ts";
 import type { ServiceBinding } from "../hosted.ts";
-import { type WriteMethod, writeFor, type Written } from "./rpc-writes.ts";
+import { type WriteMethod, whyNot, writeFor, type Written } from "./rpc-writes.ts";
+import { BOXES } from "./reports/postboks.ts";
 import { REPORTS, REPORT_NAMES, type ReportName } from "./reports.ts";
 
 type Method = (...args: unknown[]) => Promise<unknown>;
-export type SkribbRpc = Partial<Record<ReportName | "kunde" | WriteMethod, Method>>;
+export type SkribbRpc = Partial<Record<ReportName | "kunde" | "postboks" | WriteMethod, Method>>;
 
 const READ_MS = 7_000;
-/** Somebody is waiting for their page, which still has the snapshot to show. */
-const CUSTOMER_MS = 5_000;
+/** Somebody is waiting for the page these are read for. */
+const PAGE_MS = 5_000;
 const WRITE_MS = 20_000;
 /** A missing method, as a plain call and as Workers RPC say it. */
 const MISSING = /is not a function|does not implement the method/i;
@@ -77,14 +79,14 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
       return json({ ok: false, error: `Skribb didn't confirm, so it may or may not have changed: ${why(err)}` });
     }
     if (done?.outcome === "ok") return json({ ok: true, message: what.ok(done) });
-    return json({ ok: false, error: done?.outcome === "refused" ? what.refused : REFUSED[done?.outcome ?? ""] ?? "Skribb didn't confirm, so it may or may not have changed." });
+    return json({ ok: false, error: whyNot(done) ?? (done?.outcome === "refused" ? what.refused : REFUSED[done?.outcome ?? ""] ?? "Skribb didn't confirm, so it may or may not have changed.") });
   };
 
-  const customer = async (q: string): Promise<Response> => {
+  const onDemand = async (method: "kunde" | "postboks", ask: Record<string, string>, missing: string): Promise<Response> => {
     try {
-      return json(await within(opts.readMs ?? CUSTOMER_MS, async () => ops.kunde!({ q })));
+      return json(await within(opts.readMs ?? PAGE_MS, async () => ops[method]!(ask)));
     } catch (err) {
-      return json({ ok: false, error: MISSING.test(why(err)) ? "Skribb can't look up customers yet." : why(err) });
+      return json({ ok: false, error: MISSING.test(why(err)) ? missing : why(err) });
     }
   };
 
@@ -98,7 +100,9 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
         const reads = await Promise.all(names.map(async (n) => [n, await read(n)] as const));
         return json({ generatedAt: new Date(now()).toISOString(), reports: Object.fromEntries(reads) });
       }
-      if (method === "GET" && url.pathname === "/ops/customer") return customer((url.searchParams.get("q") ?? "").trim().slice(0, 320));
+      if (method === "GET" && url.pathname === "/ops/customer") return onDemand("kunde", { q: (url.searchParams.get("q") ?? "").trim().slice(0, 320) }, "Skribb can't look up customers yet.");
+      const box = method === "GET" && url.pathname === "/ops/mailbox" && BOXES.find((b) => b.id === url.searchParams.get("box"));
+      if (box) return onDemand("postboks", { vis: box.vis }, "Skribb can't show its mailbox yet.");
       if (method === "POST") return write(url.pathname, init);
       return json({ ok: false, error: "Not found." }, 404);
     },

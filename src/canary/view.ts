@@ -157,15 +157,17 @@ export function canaryPage(
         ${resume ? "" : html`<label>Agent <select name="agent">
           ${agents.map(a => html`<option value="${a}">${a === "codex" ? "Codex" : a === "claude" ? "Claude" : "agy"}</option>`)}
         </select></label>`}
-        ${ConfirmSubmit({ label, question, kind: "agents.rex", primary: true })}
+        ${ConfirmSubmit({ label, question, kind: "agents.rex", primary: true, more: "" })}
       </form></div>`;
   };
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
+  /** A short record without a list beside it is read first and acted on after, like one with. */
+  const after = !inspect && v.layout === "detail" && !long;
   const layout = () => {
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
-      <article aria-labelledby="cx-title">
+      <article id="cx-record" tabindex="0" aria-labelledby="cx-title">
         <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${long ? actions() : ""}
@@ -276,7 +278,7 @@ export function canaryPage(
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>`}${inspect ? "" : actions()}${layout()}</main></div>`}
+      </div>`}${inspect || after ? "" : actions()}${layout()}${after ? actions() : ""}</main></div>`}
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,

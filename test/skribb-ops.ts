@@ -2,6 +2,7 @@
 import type { SkribbReports } from "../src/canary/skribb.ts";
 import type { MovementTotals } from "../src/canary/skribb/reports/inntekt.ts";
 import type { Card, Kunde } from "../src/canary/skribb/reports/kunde.ts";
+import type { Application, Mailbox, Message } from "../src/canary/skribb/reports/postboks.ts";
 import type { Writer } from "../src/canary/skribb/reports/skribenter.ts";
 import type { FirstAudienceCount, FirstWeekCount, FunnelCounts, SignupGroup } from "../src/canary/skribb/reports/vekst.ts";
 
@@ -227,9 +228,46 @@ export function kunde(q: string): Kunde {
         { at: at(39), kind: "published", subdomain: "fjord", detail: "" },
         { at: at(31), kind: "first-post", subdomain: "fjord", detail: "Vi brenner på nytt" },
         { at: at(12), kind: "something-new", subdomain: null, detail: "" },
+        // Skribb sends it last, whatever came after it.
+        { at: at(20), kind: "last-seen", subdomain: null, detail: "" },
       ],
     };
   }
   if (q === "leser@example.com") card = { ...card, empty: false, email: q, reader: reader("leser", "Lise Leser", 4) };
   return { at: at(0), query: q, card: { data: card }, plans: [{ plan: "litt", label: "Skribb Litt" }, { plan: "mer", label: "Skribb Mer" }] };
+}
+
+/** `Ops.postboks`: something in every box, and only the box asked for. */
+export function postboks(vis: string): Mailbox {
+  const message = (id: string, from: string, subject: string, body: string, days: number, more: Partial<Message> = {}): Message => ({
+    id, toLocalPart: "studio", fromAddress: from, subject, body, forwardOutcome: "sent", readAt: at(days - 0.1), archivedAt: null, createdAt: sql(days), machineSender: false, hub: null, replies: [], ...more,
+  });
+  const application = (id: string, handle: string, more: Partial<Application> = {}): Application => ({
+    id, handle, writerId: "ola", reason: "Jeg driver en butikk med samme navn, og kundene leter etter den.", status: "pending", feeOre: 49_900, paidAt: null, decidedAt: null, decidedBy: null,
+    decisionNote: null, claimExpiresAt: null, createdAt: at(2), writerEmail: "ola@example.com", writerName: "Ola Nordmann", publicationTitle: "Olas notater", publicationSubdomain: "ola", lapsed: false, ...more,
+  });
+  return {
+    at: at(0), vis, counts: { data: { unread: 2, openReports: 1, pendingHandles: 1 } },
+    mail: vis === "innboks"
+      ? { data: [
+          message("m1", "fjord@example.com", "Hjelp med domenet", "Hei,\r\n\r\nDomenet mitt virker ikke etter flyttingen.\n\nHilsen Fjord", 0.2, {
+            toLocalPart: "post", readAt: null, forwardOutcome: "hub",
+            hub: { writerId: "fjord", publicationId: "pub-fjord", subdomain: "fjord", fromPath: "/oversikt/domene", plans: "mer", paying: true },
+          }),
+          message("m2", "leser@example.com", "Finner ikke igjen nyhetsbrevet", "Hvor blir det av?", 1, { readAt: null, forwardOutcome: "failed" }),
+          message("m3", "kari@example.com", "Takk", "Det virket.", 3, { replies: [{ id: "r1", body: "Så bra!", fromLocalPart: "studio", createdAt: at(2.5) }] }),
+          message("m4", "mailer-daemon@example.net", "Undeliverable", "", 4, { toLocalPart: "norid", machineSender: true }),
+        ] }
+      : vis === "arkiv" ? { data: [message("old_1", "tom@example.com", "Spørsmål om pris", "Hva koster det?", 40, { archivedAt: at(39) })] } : null,
+    reports: vis === "rapporter"
+      ? { data: {
+          open: [{ id: "rep1", url: "https://liv.skribb.no/innlegg", category: "spam", note: "Ligner svindel", reporterEmail: "leser@example.com", status: "new", createdAt: at(1) }],
+          closed: [{ id: "rep2", url: "https://per.skribb.no/", category: "annet", note: null, reporterEmail: null, status: "dismissed", createdAt: at(9) }],
+        } }
+      : null,
+    handles: vis === "adresser"
+      ? { data: { pending: [application("q1", "butikk")], decided: [application("q2", "nyheter", { status: "declined", decidedAt: at(5), decidedBy: "operator@example.com", decisionNote: "For vidt." })] } }
+      : null,
+    categories: [{ key: "spam", label: "Spam or fraud" }], feeOre: 49_900, grantWindowDays: 30, maxReplyChars: 10_000, maxNoteChars: 600,
+  };
 }

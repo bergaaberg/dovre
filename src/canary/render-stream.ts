@@ -22,7 +22,16 @@ const STATUS_TONE: Record<StreamStatus, Tone> = {
   ended: "neutral",
 };
 
+/** Letters between people, in reading order. */
+function renderThread(block: StreamBlock): Child {
+  return html`<div class="cx-thread">${block.entries.map((entry) => html`<article class="cx-letter" data-role="${entry.role}">
+    <header><strong>${entry.label ?? entry.role}</strong>${entry.timestamp ? html`<small>${entry.timestamp}</small>` : ""}</header>
+    <div class="cx-letter-text">${entry.text}</div>
+  </article>`)}</div>`;
+}
+
 export function renderStream(block: StreamBlock): Child {
+  if (block.variant === "thread") return renderThread(block);
   const status = block.status ?? "idle";
   return html`<div class="cx-stream">
     <div class="cx-stream-head">

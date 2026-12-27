@@ -13,8 +13,10 @@ export type ActionOption = { value: string; label: string };
 export type ActionField = {
   name: string;
   label: string;
-  kind: "select" | "text" | "checkbox";
+  kind: "select" | "text" | "textarea" | "checkbox";
   options?: ActionOption[];
+  /** Longest a textarea takes; 500 characters otherwise. */
+  maxLength?: number;
   required?: boolean;
   placeholder?: string;
   defaultValue?: string;
@@ -156,6 +158,8 @@ export type StreamBlock = {
   id: string;
   title?: string;
   status?: StreamStatus;
+  /** `thread` is letters between people: no status, and longer texts. */
+  variant?: "thread";
   entries: StreamEntry[];
   empty?: string;
 };
@@ -221,6 +225,8 @@ export const BLOCK_LIMITS = {
   maxChartSeries: 6,
   maxStreamEntries: 100,
   maxStreamText: 2000,
+  maxThreadText: 20_000,
+  maxTextarea: 20_000,
   maxTabs: 12,
   maxSurfaceFallback: 16_000,
   maxSurfaceProps: 16,
