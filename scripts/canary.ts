@@ -74,12 +74,13 @@ if (mode !== "build") {
   const tasksEngine = tasksMod ? createTasksEngine(tasksMod) : undefined;
   const dbMod = loadMod("dist/canary/db.wasm");
   const tableMod = loadMod("dist/canary/table.wasm");
+  const parquetMod = loadMod("dist/canary/parquet.wasm");
   const plugins = defaultSurfacePlugins({
     markdown: loadMod("dist/canary/markdown.wasm"),
     diff: loadMod("dist/canary/diff.wasm"),
     logs: loadMod("dist/canary/logs.wasm"),
     db: dbMod,
-    parquet: loadMod("dist/canary/parquet.wasm"),
+    parquet: parquetMod,
   });
   const isLive = args[0] === "--live";
   if (isLive) args.shift();
@@ -92,7 +93,7 @@ if (mode !== "build") {
   const useRex = local && args[0] === "--rex";
   if (useRex) args.shift();
   const live = isLive
-    ? await (await import("./canary-live.ts")).localLive(mode === "serve", resolve, tasksEngine, { dbWasm: dbMod, tableWasm: tableMod })
+    ? await (await import("./canary-live.ts")).localLive(mode === "serve", resolve, tasksEngine, { dbWasm: dbMod, tableWasm: tableMod, parquetWasm: parquetMod })
     : undefined;
   const desk = useRex ? await (await import("./canary-rex.ts")).localRex(log, mode === "serve") : undefined;
   const views = live?.host.current() ?? desk?.current() ?? (local ? checkout(log) : catalog());
