@@ -143,4 +143,13 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-pq-type { color: var(--cx-accent); font-size: 12px; }
 .cx-pq-type[data-kind="group"] { color: var(--cx-muted); }
 .cx-pq-meta { color: var(--cx-muted); font-size: 12px; margin-inline-start: auto; }
+.cx-json-stat { font: 500 12px var(--cx-mono); color: var(--cx-muted); white-space: nowrap; }
+.cx-json { padding: 8px 0; background: var(--cx-raised); font: 400 13px/1.5 var(--cx-mono); }
+.cx-json-line { display: flex; gap: 8px; padding: 1px 14px; white-space: pre; color: var(--cx-ink); }
+.cx-json-num { display: inline-block; width: 3.4ch; flex: none; text-align: right; color: var(--cx-muted); user-select: none; }
+.cx-json-tok[data-tok="key"] { color: var(--cx-accent); font-weight: 600; }
+.cx-json-tok[data-tok="str"] { color: var(--cx-ok); }
+.cx-json-tok[data-tok="num"] { color: var(--cx-warn); }
+.cx-json-tok[data-tok="bool"] { color: var(--cx-accent); }
+.cx-json-tok[data-tok="null"], .cx-json-tok[data-tok="punct"] { color: var(--cx-muted); }
 `;

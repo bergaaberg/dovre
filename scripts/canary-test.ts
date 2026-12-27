@@ -16,11 +16,15 @@ import {
   bytesToBase64,
   createDbEngine,
   createDiffEngine,
+  createJsonEngine,
   createLogsEngine,
   createMarkdownEngine,
   createParquetEngine,
   createTableEngine,
   encodeDiffPayload,
+  encodeJsonHighlightPayload,
+  encodeJsonQueryPayload,
+  encodeJsonSchemaPayload,
   encodeLogsPayload,
   encodeMarkdownPayload,
   encodeParquetInspectPayload,
@@ -30,6 +34,9 @@ import {
   encodeSqlPlanPayload,
   encodeTablePayload,
   parseDiffOutput,
+  parseJsonHighlightOutput,
+  parseJsonQueryOutput,
+  parseJsonSchemaOutput,
   parseLogsOutput,
   parseMarkdownOutput,
   parseParquetInspectOutput,
@@ -62,6 +69,7 @@ const logsNative = compileAndTest("src/canary/plugins/logs.rs", "logs-plugin");
 const tableNative = compileAndTest("src/canary/plugins/table.rs", "table-plugin");
 const dbNative = compileAndTest("src/canary/plugins/db.rs", "db-plugin");
 const parquetNative = compileAndTest("src/canary/plugins/parquet.rs", "parquet-plugin");
+const jsonNative = compileAndTest("src/canary/plugins/json.rs", "json-plugin");
 const tasksNative = compileAndTest("src/canary/tasks/engine.rs", "tasks-engine");
 
 const loadMod = (p: string) => new WebAssembly.Module(readFileSync(p));
@@ -72,6 +80,7 @@ const logsEngine = createLogsEngine(loadMod("dist/canary/logs.wasm"));
 const tableEngine = createTableEngine(loadMod("dist/canary/table.wasm"));
 const dbEngine = createDbEngine(loadMod("dist/canary/db.wasm"));
 const parquetEngine = createParquetEngine(loadMod("dist/canary/parquet.wasm"));
+const jsonEngine = createJsonEngine(loadMod("dist/canary/json.wasm"));
 const tasksEngine = createTasksEngine(loadMod("dist/canary/tasks.wasm"));
 const demo = catalog();
 const local = checkout(["a".repeat(40), "12345", "Commit", ""].join("\0"));
@@ -276,7 +285,7 @@ for (const opts of [
 }
 
 // Core resolve.wasm intentionally excludes extracted plugin modes.
-for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n", "INSPECT\n", "SAMPLE\n"]) {
+for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n", "INSPECT\n", "SAMPLE\n", "SCHEMA\n", "QUERY\n"]) {
   assert.equal(execFileSync(native, { input: mode, encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.", mode);
 }
 
@@ -413,4 +422,13 @@ assert.deepEqual(parquetEngine.inspectBase64(pqB64), parseParquetInspectOutput(p
 const pqSampNative = execFileSync(parquetNative, { input: encodeParquetSamplePayload(pqB64, 10), encoding: "utf8" });
 assert.deepEqual(parquetEngine.sampleBase64(pqB64, 10), parseParquetSampleOutput(pqSampNative), "PARQUET SAMPLE parity mismatch");
 
-console.log(`${commands.length} catalog commands + microkernel + 7 standalone Rust/Wasm plugins matched on native Rust and Wasm`);
+// JSON plugin parity (native vs Wasm).
+const sampleNdjson = '{"user":{"email":"a@b.co"},"price":10,"items":[{"name":"one"}]}\n{"user":{"email":null},"price":"free","items":[{"name":"two"}]}';
+const jHlNative = execFileSync(jsonNative, { input: encodeJsonHighlightPayload(sampleNdjson), encoding: "utf8" });
+assert.deepEqual(jsonEngine.highlightJson(sampleNdjson), parseJsonHighlightOutput(jHlNative), "JSON HIGHLIGHT parity mismatch");
+const jSchNative = execFileSync(jsonNative, { input: encodeJsonSchemaPayload(sampleNdjson), encoding: "utf8" });
+assert.deepEqual(jsonEngine.inferSchema(sampleNdjson), parseJsonSchemaOutput(jSchNative), "JSON SCHEMA parity mismatch");
+const jQryNative = execFileSync(jsonNative, { input: encodeJsonQueryPayload("$.items[].name", sampleNdjson), encoding: "utf8" });
+assert.deepEqual(jsonEngine.queryJson("$.items[].name", sampleNdjson), parseJsonQueryOutput(jQryNative), "JSON QUERY parity mismatch");
+
+console.log(`${commands.length} catalog commands + microkernel + 8 standalone Rust/Wasm plugins matched on native Rust and Wasm`);
