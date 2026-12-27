@@ -16,6 +16,7 @@ import { createNotifier } from "./notifications.ts";
 import type { Pack } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
+import { createDbPluginBundle } from "./plugins/db.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import {
@@ -59,6 +60,12 @@ export type HostedWorkerOptions = {
   wasm: WebAssembly.Module;
   /** Optional standalone `tasks.wasm` attachment module. */
   tasksWasm?: WebAssembly.Module;
+  /**
+   * Optional `db.wasm`: adds the read-only Database pack and SQL runner over this instance's own `DB`,
+   * and nothing else's. `tableWasm` adds the runner's safe CSV.
+   */
+  dbWasm?: WebAssembly.Module;
+  tableWasm?: WebAssembly.Module;
   /** Optional Plugins contributing SSR surfaces (markdown, diff, terminal, sql, parquet) and/or packs. */
   plugins?: readonly Plugin[];
   repos?: readonly string[];
@@ -150,6 +157,10 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
   async function init(env: HostedBindings): Promise<Runtime> {
     const engine = resolver(opts.wasm);
     const tasksEngine = opts.tasksWasm ? createTasksEngine(opts.tasksWasm) : undefined;
+    const dbBundle = opts.dbWasm && env.DB
+      ? createDbPluginBundle({ wasm: opts.dbWasm, db: env.DB, tableWasm: opts.tableWasm })
+      : undefined;
+    const plugins = dbBundle ? [...(opts.plugins ?? []), dbBundle.plugin] : opts.plugins;
     const envStrings = stringsOf(env);
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
@@ -186,7 +197,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       now,
       engine,
       tasksEngine,
-      plugins: opts.plugins,
+      plugins,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,
@@ -228,6 +239,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       owners,
       tasks: tasksStore,
       skribb: skribbClient,
+      database: dbBundle?.handleAction,
       deploys: ghe && env.DB
         ? {
             ghe,
@@ -247,8 +259,8 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       { db: env.DB, handle: actionHandler },
       host,
       prefs,
-      opts.plugins?.length ? composePlugins(opts.plugins).surfaces : undefined,
-      opts.plugins,
+      plugins?.length ? composePlugins(plugins).surfaces : undefined,
+      plugins,
     );
 
     return {

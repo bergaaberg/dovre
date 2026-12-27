@@ -176,3 +176,58 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   const tick3 = await worker.scheduled({}, env);
   assert.equal(tick3.notified, 0);
 });
+
+test("hosted SQL runner reads this instance's DB only when db.wasm is given, and never writes", async (t) => {
+  if (!existsSync("dist/canary/db.wasm")) {
+    t.skip("dist/canary/db.wasm not built (run pnpm canary:build first)");
+    return;
+  }
+  const mod = (name: string) => new WebAssembly.Module(readFileSync(`dist/canary/${name}.wasm`));
+  const db = openDb({ path: ":memory:" });
+  const aud = "canary-aud";
+  const { jwksFetch, sign } = await makeJwtSigner("wk2", "https://team.cloudflareaccess.com", aud);
+  const headers = { "cf-access-jwt-assertion": await sign({ email: "alice@example.com" }) };
+  const env: HostedBindings = {
+    DB: db.DB,
+    CF_ACCESS_TEAM: "team",
+    CF_ACCESS_AUD: aud,
+    ALLOWED_EMAILS: "alice@example.com",
+    CANARY_REPOS: "owner/app",
+    REPO_OWNERS: "owner",
+  };
+  const base = "https://dovre.example.com";
+  const run = (worker: ReturnType<typeof createHostedWorker>, sql: string) =>
+    worker.fetch(
+      new Request(base + "/act", {
+        method: "POST",
+        headers: { ...headers, origin: base, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          command: "packs db query",
+          actionId: "run-sql",
+          op: "db.query",
+          version: "readonly-v1",
+          field_sql: sql,
+          field_limit: "25",
+          field_csv: "on",
+        }),
+      }),
+      env,
+    );
+
+  const on = createHostedWorker({ wasm: mod("resolve"), dbWasm: mod("db"), tableWasm: mod("table"), authOverrides: { fetchFn: jwksFetch } });
+  const ok = await run(on, "SELECT 'from-' || 'runner' AS marker");
+  assert.equal(ok.status, 303);
+  const loc = ok.headers.get("location") ?? "";
+  assert.match(decodeURIComponent(loc), /packs db run q-1/);
+  const page = await (await on.fetch(new Request(base + loc, { headers }), env)).text();
+  assert.match(page, /from-runner/);
+  assert.match(page, /Safe CSV/);
+
+  await db.DB.prepare("INSERT INTO settings (key, value, at) VALUES ('keep', '1', 'now')").run();
+  const bad = await run(on, "DELETE FROM settings");
+  assert.match(bad.headers.get("location") ?? "", /act=err/);
+  assert.equal((await db.DB.prepare("SELECT count(*) AS n FROM settings WHERE key = 'keep'").first<{ n: number }>())?.n, 1);
+
+  const off = createHostedWorker({ wasm: mod("resolve"), authOverrides: { fetchFn: jwksFetch } });
+  assert.doesNotMatch((await run(off, "SELECT 1")).headers.get("location") ?? "", /run/);
+});
