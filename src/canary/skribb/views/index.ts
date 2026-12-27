@@ -9,7 +9,7 @@ import { domainNeeds, domainsBlocks } from "./domains.ts";
 import { unreadEmail } from "./email.ts";
 import { growthBlocks } from "./growth.ts";
 import { checksNeeding, healthBlocks } from "./health.ts";
-import { type Ctx, failures, safely, tabCommand, table } from "./kit.ts";
+import { type Ctx, failures, safely, tabCommand, table, unreadPage } from "./kit.ts";
 import { unreadBox } from "./mailbox.ts";
 import { overviewBlocks } from "./overview.ts";
 import { revenueBlocks } from "./revenue.ts";
@@ -20,6 +20,10 @@ export { field, recordActions, recordBlocks, recordFields, standing, unread } fr
 export { emailBlocks, SAMPLES, samplesView, sampleView, unreadEmail } from "./email.ts";
 export { applicationView, boxActions, boxBlocks, boxTabs, messageView, reportView, type RecordView, unreadBox } from "./mailbox.ts";
 export { ANNOUNCE, announceView, incidentView, STATUS_TAB, statusBlocks, unreadStatus } from "./status.ts";
+export { aiBlocks, briefsBlocks, briefView } from "./ai.ts";
+export { liveBlocks, liveCommand, type LivePick } from "./live.ts";
+export { pathOfToken, visibilityBlocks, visibilityCommand } from "./visibility.ts";
+export { unreadPage } from "./kit.ts";
 export type { Ctx } from "./kit.ts";
 
 /** What each tab's count is, when it could be read. */
@@ -61,8 +65,12 @@ const failed = (ctx: Ctx): Block[] =>
   });
 
 export function tabBlocks(ctx: Ctx, tab: SkribbTab, pick?: AccountPick): Block[] {
+  const later = (title: string) => () => [unreadPage(title, "Open this in the hosted workspace to read it.")];
   const body: Record<SkribbTab, () => Block[]> = {
     overview: () => [...failed(ctx), ...overviewBlocks(ctx)],
+    live: later("Live"),
+    visibility: later("Visibility"),
+    ai: later("AI"),
     health: () => healthBlocks(ctx),
     // Read when it's opened, in this block's place, like the mailbox.
     status: () => [unreadStatus("Open this in the hosted workspace to read it.")],

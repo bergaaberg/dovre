@@ -209,7 +209,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       refreshActionEnabled: true,
       rexControlEnabled: false,
       extraPacks: () => [
-        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now(), readCustomer: skribbClient.fetchCustomer, readMailbox: skribbClient.fetchMailbox, readStatus: skribbClient.fetchStatus, readEmail: { email: skribbClient.fetchEmail, samples: skribbClient.fetchSamples, sample: skribbClient.fetchSample } }),
+        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now(), readCustomer: skribbClient.fetchCustomer, readMailbox: skribbClient.fetchMailbox, readStatus: skribbClient.fetchStatus, readEmail: { email: skribbClient.fetchEmail, samples: skribbClient.fetchSamples, sample: skribbClient.fetchSample }, readPages: { live: skribbClient.fetchLive, visibility: skribbClient.fetchVisibility, ai: skribbClient.fetchAi, briefs: skribbClient.fetchBriefs } }),
         ...customPacks,
       ],
     });

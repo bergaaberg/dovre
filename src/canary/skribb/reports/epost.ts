@@ -79,17 +79,18 @@ export const EMAIL_WINDOWS = [
 ] as const;
 export type EmailWindow = (typeof EMAIL_WINDOWS)[number]["id"];
 
-function record(raw: unknown, ...has: string[]): Record<string, unknown> {
+/** An answer with these keys in it, or why it is not one. */
+export function answered(raw: unknown, ...has: string[]): Record<string, unknown> {
   const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   if (r.ok === false) throw new Error(typeof r.error === "string" ? r.error : "Skribb rejected the request.");
   if (!has.every((key) => key in r)) throw new Error("Skribb answered with something else.");
   return r;
 }
 
-export const parseEmail = (raw: unknown): Email => record(raw, "at", "windowHours", "delivery", "suppressions", "inbound") as unknown as Email;
+export const parseEmail = (raw: unknown): Email => answered(raw, "at", "windowHours", "delivery", "suppressions", "inbound") as unknown as Email;
 
 export function parseSamples(raw: unknown): Samples {
-  const r = record(raw, "mails");
+  const r = answered(raw, "mails");
   if (!Array.isArray(r.mails)) throw new Error("Skribb answered with something else.");
   return r as unknown as Samples;
 }
@@ -97,5 +98,5 @@ export function parseSamples(raw: unknown): Samples {
 /** Skribb answers null for a mail it doesn't have. */
 export function parseSample(raw: unknown): SampleMail {
   if (raw === null) throw new Error("Skribb has no such mail.");
-  return record(raw, "id", "subject", "text") as unknown as SampleMail;
+  return answered(raw, "id", "subject", "text") as unknown as SampleMail;
 }

@@ -62,6 +62,9 @@ const message = (title: string, label: string, text: string, tone: Tone): LeafBl
 
 export const failed = (title: string, why: string): LeafBlock => message(title, "Couldn't be read", why, "bad");
 
+/** What stands in for a page that's read when it's opened. */
+export const unreadPage = failed;
+
 /** Blocks as built, or a note in their place: one odd answer from Skribb never takes the page down. */
 export function safely(title: string, build: () => Block[]): Block[] {
   try {
@@ -116,8 +119,8 @@ export const tabCommand = (tab: SkribbTab) => (tab === "overview" ? "packs skrib
 export const customerCommand = (email: string): string | undefined =>
   /^[a-zA-Z0-9][a-zA-Z0-9._@+-]{0,127}$/.test(email) ? `packs skribb customer ${email}` : undefined;
 
-/** Something in Skribb's mailbox or on its status page, when its ID is one a command can carry. */
-export const recordCommand = (what: "message" | "report" | "application" | "incident", id: string) =>
+/** Something with a page of its own, such as a message, an incident or an image brief, when its ID is one a command can carry. */
+export const recordCommand = (what: "message" | "report" | "application" | "incident" | "brief", id: string) =>
   /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id) ? `packs skribb ${what} ${id}` : undefined;
 
 /** An account's own page, when it's one this snapshot lists under an id that can be addressed. */

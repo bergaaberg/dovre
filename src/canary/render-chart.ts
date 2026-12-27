@@ -14,8 +14,9 @@ const PAD_Y = 6;
 const BASE = H - PAD_Y;
 const PLOT = H - PAD_Y * 2;
 
+/** A neutral series is a quiet grey, so it can stand beside the accent one. */
 function toneClass(tone?: Tone): string {
-  return tone && tone !== "neutral" ? `cx-tone-${tone}` : "";
+  return tone ? `cx-tone-${tone}` : "";
 }
 
 const number = (n: number) => new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(n);

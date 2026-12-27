@@ -36,6 +36,8 @@ export type View = {
   badge?: ViewBadge;
   blocks?: Block[];
   actions?: ActionDescriptor[];
+  /** Seconds between looks while the page is open and in sight, for what changes by the minute. */
+  refreshEvery?: number;
   rex?: { kind: "session" | "issue" | "review" | "resume"; repo: string; version: string; agents: string[] };
 };
 type PackLayout = "list" | "board" | "timeline";

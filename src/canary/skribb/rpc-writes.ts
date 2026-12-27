@@ -5,7 +5,8 @@
 export type WriteMethod =
   | "suspender" | "gjenopprett" | "gjenopprettKonto" | "pakke" | "opphevSperre"
   | "postboksLes" | "arkiver" | "svar" | "rapport" | "innvilgAdresse" | "avslaAdresse"
-  | "nyHendelse" | "oppdaterHendelse" | "losHendelse" | "gjenapneHendelse" | "slettHendelse";
+  | "nyHendelse" | "oppdaterHendelse" | "losHendelse" | "gjenapneHendelse" | "slettHendelse"
+  | "mediaStatus";
 export type Written = { outcome?: string; detail?: string | null; reached?: unknown; of?: unknown; failed?: unknown };
 export type Write = { method: WriteMethod; query: Record<string, string | boolean | string[]>; ok: (done: Written) => string; refused: string };
 
@@ -41,6 +42,7 @@ const WHY: Record<string, string> = {
 };
 export const whyNot = (done: Written | null): string | undefined => (done?.detail && Object.hasOwn(WHY, done.detail) ? WHY[done.detail] : undefined);
 
+const BRIEF: Record<string, string> = { pending: "The brief is waiting again.", attached: "Marked as attached.", skipped: "Skipped." };
 const MOVED: Record<string, string> = { handled: "Marked as handled.", dismissed: "Dismissed.", new: "Reopened." };
 
 function mailboxWrite(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
@@ -91,6 +93,12 @@ function incidentWrite(path: string, body: Readonly<Record<string, unknown>>): W
 
 export function writeFor(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
   if (path.startsWith("/ops/incidents")) return incidentWrite(path, body);
+  if (path === "/ops/briefs") {
+    const { handle, slug, status } = body;
+    if (typeof handle !== "string" || !/^[a-z0-9-]{1,63}$/.test(handle) || typeof slug !== "string" || !/^[a-z0-9-]{1,200}$/.test(slug)) return undefined;
+    if (typeof status !== "string" || !Object.hasOwn(BRIEF, status)) return undefined;
+    return { method: "mediaStatus", query: { handle, slug, status }, ok: () => BRIEF[status]!, refused: "Skribb has no such brief. Nothing changed." };
+  }
   if (path === "/ops/email/unblock") {
     const { address } = body;
     return typeof address === "string" && address.length > 0 && address.length <= 320
