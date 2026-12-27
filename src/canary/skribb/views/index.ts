@@ -1,0 +1,61 @@
+/** The Skribb tabs: one builder each, under the same row of tabs and the same word on what failed. */
+import { type Block, BLOCK_LIMITS, type TabsBlock } from "../../blocks.ts";
+import { clock } from "../format.ts";
+import { REPORTS } from "../reports.ts";
+import { SKRIBB_TABS, type SkribbTab } from "../types.ts";
+import { type AccountPick, accountsBlocks } from "./accounts.ts";
+import { domainNeeds, domainsBlocks } from "./domains.ts";
+import { growthBlocks } from "./growth.ts";
+import { checksNeeding, healthBlocks } from "./health.ts";
+import { type Ctx, failures, safely, tabCommand, table } from "./kit.ts";
+import { overviewBlocks } from "./overview.ts";
+import { revenueBlocks } from "./revenue.ts";
+
+export { accountEntry, type AccountPick } from "./accounts.ts";
+export type { Ctx } from "./kit.ts";
+
+/** What each tab's count is, when it could be read. */
+function counts({ snap, accounts }: Ctx): Partial<Record<SkribbTab, { count: number; tone?: "warn" }>> {
+  const h = snap.reports.helse.data;
+  const d = snap.reports.domener.data;
+  const needing = (count: number) => ({ count, ...(count > 0 ? { tone: "warn" as const } : {}) });
+  return {
+    ...(h ? { health: needing(h.standing + h.jobsNeeding + checksNeeding(h.integrity)) } : {}),
+    ...(accounts ? { accounts: { count: accounts.filter((a) => a.type !== "house" && a.status !== "deleted").length } } : {}),
+    ...(d ? { domains: needing(domainNeeds(d).length) } : {}),
+  };
+}
+
+function tabs(ctx: Ctx, active: SkribbTab): TabsBlock {
+  let by: ReturnType<typeof counts> = {};
+  try {
+    by = counts(ctx);
+  } catch {
+    // An odd-shaped report says so on its own tab.
+  }
+  return { kind: "tabs", title: "Skribb", items: SKRIBB_TABS.map((t) => ({ label: t.label, command: tabCommand(t.id), active: active === t.id, ...by[t.id] })) };
+}
+
+/** On Overview, which reports failed and what stands in for them. The other tabs say it in place. */
+const failed = (ctx: Ctx): Block[] =>
+  safely("Couldn't be read", () => {
+    const list = failures(ctx.snap);
+    return list.length === 0 ? [] : [
+      table("Couldn't be read", ["Report", "Why", "Showing"], list.map((f) => ({
+        id: f.name,
+        cells: [{ text: REPORTS[f.name].label, tone: f.at ? "warn" : "bad" }, f.error, f.at ? `The answer from ${clock(f.at)}` : "Nothing"],
+      }))),
+    ];
+  });
+
+export function tabBlocks(ctx: Ctx, tab: SkribbTab, pick?: AccountPick): Block[] {
+  const body: Record<SkribbTab, () => Block[]> = {
+    overview: () => [...failed(ctx), ...overviewBlocks(ctx)],
+    health: () => healthBlocks(ctx),
+    accounts: () => accountsBlocks(ctx, pick),
+    revenue: () => revenueBlocks(ctx),
+    growth: () => growthBlocks(ctx),
+    domains: () => domainsBlocks(ctx),
+  };
+  return [tabs(ctx, tab), ...body[tab]()].slice(0, BLOCK_LIMITS.maxBlocks);
+}

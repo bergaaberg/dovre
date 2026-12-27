@@ -25,7 +25,7 @@ This Worker runs the Dovre 2.0 canary on Cloudflare Workers using `createHostedC
    wrangler secret put VAPID_PRIVATE_KEY
    wrangler secret put VAPID_SUBJECT
    ```
-5. Optionally enable the `SKRIBB` service binding in `wrangler.jsonc` (see `../dovre/docs/CANARY-HOSTED.md` for adapting RPC entrypoints).
+5. Optionally enable the `SKRIBB` service binding in `wrangler.jsonc` (see `../dovre/docs/CANARY-HOSTED.md` for what it may answer).
 6. Run locally:
    ```bash
    pnpm dev

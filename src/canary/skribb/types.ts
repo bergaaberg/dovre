@@ -5,73 +5,35 @@
 import type { SettingField } from "../hosted.ts";
 import type { OperationSpec } from "../operations.ts";
 
-export type SkribbTab = "overview" | "health" | "accounts" | "revenue" | "growth";
-
-export const SKRIBB_TABS: readonly { id: SkribbTab; label: string }[] = [
+export const SKRIBB_TABS = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
   { id: "accounts", label: "Accounts" },
   { id: "revenue", label: "Revenue" },
   { id: "growth", label: "Growth" },
-];
+  { id: "domains", label: "Domains" },
+] as const;
+export type SkribbTab = (typeof SKRIBB_TABS)[number]["id"];
 
-export type SkribbArchetype = "active-writer" | "domain-only" | "trial" | "dormant";
+/** What an account is, from what it has made and bought (dovre-home#123). */
+export const ACCOUNT_TYPES = [
+  { id: "domain-only", label: "Domain-only" },
+  { id: "website", label: "Website" },
+  { id: "shop", label: "Shop" },
+  { id: "newsletter", label: "Newsletter" },
+  { id: "publication", label: "Publication" },
+  { id: "bare", label: "Nothing yet" },
+  { id: "house", label: "Skribb's own" },
+] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number]["id"];
 
-export type SkribbStartupFailure = {
-  id: string;
-  domain: string;
-  step: string;
-  tries: number;
-  error: string;
-  at: string;
-};
-
-export type SkribbJob = {
-  name: string;
-  state: "ok" | "late" | "failing";
-  lastOk: string;
-  note?: string;
-};
-
-export type SkribbAccount = {
-  id: string;
-  handle: string;
-  email: string;
-  archetype: SkribbArchetype;
-  status: "active" | "paused";
-  plan: "free" | "paid";
-  posts: number;
-  domain?: string;
-  updatedAt: string;
-};
-
-export type SkribbSeries = {
-  labels: string[];
-  values: number[];
-};
-
-export type SkribbSignupBreakdown = {
-  labels: string[];
-  activeWriters: number[];
-  domainOnly: number[];
-  trials: number[];
-};
-
-export type SkribbSnapshot = {
-  generatedAt: string;
-  requests24h: number;
-  errorRatePct: number;
-  checksFailing: number;
-  checksTotal: number;
-  mrrNok: number;
-  mrrDeltaPct: number;
-  startups: SkribbStartupFailure[];
-  jobs: SkribbJob[];
-  accounts: SkribbAccount[];
-  requestTrend: SkribbSeries;
-  revenueMonths: SkribbSeries;
-  signups: SkribbSignupBreakdown;
-};
+export const ACCOUNT_VIEWS = [
+  { id: "new", label: "New" },
+  { id: "active", label: "Active" },
+  { id: "quiet", label: "Quiet" },
+  { id: "paying", label: "Paying" },
+] as const;
+export type AccountView = (typeof ACCOUNT_VIEWS)[number]["id"];
 
 export const SKRIBB_SETTINGS: readonly SettingField[] = [
   {
@@ -89,15 +51,11 @@ export const SKRIBB_SETTINGS: readonly SettingField[] = [
 ];
 
 export const SKRIBB_WRITE_KINDS = {
-  retryStartup: "skribb.startup.retry",
   toggleAccount: "skribb.account.toggle",
-  resendInvite: "skribb.account.invite",
 } as const;
 
 export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> = {
-  [SKRIBB_WRITE_KINDS.retryStartup]: "twice",
   [SKRIBB_WRITE_KINDS.toggleAccount]: "twice",
-  [SKRIBB_WRITE_KINDS.resendInvite]: "twice",
 };
 
 export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
@@ -108,37 +66,25 @@ export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
     summary: "Open a Skribb operations tab",
     pack: "skribb",
     params: [
-      {
-        name: "tab",
-        kind: "enum",
-        values: SKRIBB_TABS.map((t) => t.id),
-        help: "overview, health, accounts, revenue, or growth",
-      },
+      { name: "tab", kind: "enum", values: SKRIBB_TABS.map((t) => t.id), help: SKRIBB_TABS.map((t) => t.id).join(", ") },
     ],
   },
   {
-    id: "skribb.retry-startup",
-    command: "packs skribb retry-startup",
-    title: "Retry Skribb startup",
-    summary: "Retry a stopped publication startup (browser confirmation)",
+    id: "skribb.accounts",
+    command: "packs skribb accounts",
+    title: "Skribb accounts",
+    summary: "List Skribb accounts by type and activity",
     pack: "skribb",
-    mutates: true,
-    params: [{ name: "id", kind: "id", help: "Startup ID" }],
+    params: [
+      { name: "type", kind: "enum", flag: "--type", optional: true, values: ACCOUNT_TYPES.map((t) => t.id), help: "Account type" },
+      { name: "view", kind: "enum", flag: "--view", optional: true, values: ACCOUNT_VIEWS.map((v) => v.id), help: "New, active, quiet or paying" },
+    ],
   },
   {
     id: "skribb.toggle-account",
     command: "packs skribb toggle-account",
     title: "Toggle Skribb account",
     summary: "Pause or resume a Skribb account (browser confirmation)",
-    pack: "skribb",
-    mutates: true,
-    params: [{ name: "id", kind: "id", help: "Account ID" }],
-  },
-  {
-    id: "skribb.resend-invite",
-    command: "packs skribb resend-invite",
-    title: "Resend Skribb invite",
-    summary: "Resend login invite to a Skribb account (browser confirmation)",
     pack: "skribb",
     mutates: true,
     params: [{ name: "id", kind: "id", help: "Account ID" }],

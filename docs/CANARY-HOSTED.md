@@ -54,8 +54,10 @@ wrangler secret put VAPID_SUBJECT      # e.g. mailto:ops@example.com
 
 Uncomment the `services` block in `wrangler.jsonc` to bind `SKRIBB`.
 
-- **HTTP `/ops/*` entrypoint**: works directly with `createHostedCanaryWorker`.
-- **RPC-only `Ops` entrypoint**: wrap `env.SKRIBB` in a small `ServiceBinding` shim inside `worker.ts` that maps `GET /ops/snapshot` and `POST /ops/...` requests onto your RPC methods before passing `{ ...env, SKRIBB: adapter }` to `createHostedCanaryWorker`.
+- **RPC `Ops` entrypoint**: bind it and nothing more. `createHostedCanaryWorker` reads its six reports (`oversikt`, `helse`, `skribenter`, `inntekt`, `vekst`, `domener`) and calls `suspender` / `gjenopprett` as the operator Access verified (`src/canary/skribb/rpc.ts`).
+- **HTTP `/ops/*` entrypoint**: `GET /ops/snapshot[?skip=vekst]` answers `{ generatedAt, reports: { <name>: { data } | { error } } }`, and `POST /ops/accounts/:id/status` takes `{ "status": "active" | "paused" }`.
+
+A report that fails says so on its tab. If it worked earlier, its last answer stays up, marked with the time it's from; a failure never shows as a zero.
 
 ## 6. Develop locally and deploy
 

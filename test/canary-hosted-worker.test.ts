@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
-import type { ServiceBinding } from "../src/canary/hosted.ts";
 import { createHostedCanaryWorker, type HostedCanaryBindings } from "../src/canary/hosted-worker.ts";
 import { d1Kv } from "../src/canary/persistence.ts";
-import type { SkribbSnapshot } from "../src/canary/skribb.ts";
+import { REPORT_NAMES, type SkribbRpc } from "../src/canary/skribb.ts";
 import { openDb } from "../src/db.ts";
+import { reports } from "./skribb-ops.ts";
 
 const b64url = (data: string | Uint8Array) =>
   Buffer.from(data).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -30,23 +30,17 @@ async function makeJwtSigner(kid: string, issuer: string, aud: string) {
   return { jwksFetch, sign };
 }
 
-function makeSnapshot(extraStartups: SkribbSnapshot["startups"] = []): SkribbSnapshot {
+/** Skribb's RPC entrypoint, as the hosted Worker is given it, with each operator write recorded. */
+function fakeOps() {
+  const all = reports();
+  const writes: unknown[][] = [];
   return {
-    generatedAt: "2026-12-27T10:00:00Z",
-    requests24h: 1200,
-    errorRatePct: 0.1,
-    checksFailing: 0,
-    checksTotal: 5,
-    mrrNok: 25_000,
-    mrrDeltaPct: 4.2,
-    startups: extraStartups,
-    jobs: [{ name: "reconcile-stripe", state: "ok", lastOk: "1h ago" }],
-    accounts: [
-      { id: "ola", handle: "ola.skribb.no", email: "ola@example.com", archetype: "active-writer", status: "active", plan: "paid", posts: 12, updatedAt: "2026-12-26T09:00:00Z" },
-    ],
-    requestTrend: { labels: ["Mon", "Tue"], values: [500, 700] },
-    revenueMonths: { labels: ["Nov", "Dec"], values: [24_000, 25_000] },
-    signups: { labels: ["Nov", "Dec"], activeWriters: [3, 4], domainOnly: [1, 2], trials: [2, 1] },
+    all,
+    writes,
+    ops: {
+      ...Object.fromEntries(REPORT_NAMES.map((name) => [name, async () => all[name]])),
+      suspender: async (...args: unknown[]) => { writes.push(args); return { outcome: "ok" }; },
+    } as SkribbRpc,
   };
 }
 
@@ -85,20 +79,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
   const { jwksFetch, sign } = await makeJwtSigner("wk1", issuer, aud);
   const aliceJwt = await sign({ email: "alice@example.com" });
 
-  let snap = makeSnapshot();
-  const skribbCalls: { method: string; url: string; body?: string }[] = [];
-  const skribbBinding: ServiceBinding = {
-    async fetch(input, init) {
-      const url = typeof input === "string" ? input : input.url;
-      const method = init?.method ?? "GET";
-      skribbCalls.push({ method, url, body: typeof init?.body === "string" ? init.body : undefined });
-      if (method === "GET" && url.endsWith("/ops/snapshot")) {
-        return new Response(JSON.stringify(snap), { status: 200 });
-      }
-      return new Response(JSON.stringify({ ok: true, message: "Toggled" }), { status: 200 });
-    },
-  };
-
+  const skribb = fakeOps();
   const env: HostedCanaryBindings = {
     DB: db.DB,
     CF_ACCESS_TEAM: "team",
@@ -106,8 +87,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
     ALLOWED_EMAILS: "alice@example.com",
     CANARY_REPOS: "owner/app",
     REPO_OWNERS: "owner",
-    SKRIBB: skribbBinding,
-    SKRIBB_OPS_SECRET: "secret-token-1234",
+    SKRIBB: skribb.ops,
   };
   const worker = createHostedCanaryWorker({ wasm, authOverrides: { fetchFn: jwksFetch } });
 
@@ -117,6 +97,7 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
     "/?skin=workbench",
     "/api/view?q=packs+skribb",
     "/api/view?q=packs+skribb+tab+revenue",
+    "/api/view?q=packs+skribb+accounts+--type+publication+--view+active",
     "/api/view?q=packs+tasks",
   ]) {
     const res = await worker.fetch(new Request("https://dovre.example.com" + path, { headers: authHeaders }), env);
@@ -164,18 +145,16 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
       },
       body: new URLSearchParams({
         command: "packs skribb show acct-ola",
-        actionId: "toggle-ola",
+        actionId: "pause-ola",
         op: "skribb.account.toggle",
-        version: "active:2026-12-26T09:00:00Z",
-        field_status: "paused",
-        field_reason: "maintenance",
+        version: "active",
       }),
     }),
     env,
   );
   assert.equal(toggleRes.status, 303);
   assert.match(toggleRes.headers.get("location") ?? "", /act=ok/);
-  assert.ok(skribbCalls.some((c) => c.method === "POST" && c.url.endsWith("/ops/accounts/ola/status")));
+  assert.deepEqual(skribb.writes, [["alice@example.com", { writerId: "ola" }]]);
 
   const actions = await recentActions(db.DB, 5);
   assert.equal(actions[0]!.kind, "skribb.account.toggle");
@@ -188,9 +167,9 @@ test("createHostedCanaryWorker serves Access-protected views, persists prefs/act
   assert.equal(tick1.refreshed, true);
   assert.equal(tick1.notified, 0);
 
-  snap = makeSnapshot([
-    { id: "new-fail", domain: "new.skribb.no", step: "seed", tries: 1, error: "boom", at: "2026-12-27T10:05:00Z" },
-  ]);
+  const feed = skribb.all.helse.feed;
+  assert.ok("data" in feed);
+  feed.data.provisioningFailures.push({ handle: "new-fail", hostname: "new.skribb.no", step: "seed", error: "boom", attempts: 1, updatedAt: "2026-12-27T10:05:00Z" });
   const tick2 = await worker.scheduled({}, env);
   assert.equal(tick2.refreshed, true);
   assert.equal(tick2.notified, 1);
