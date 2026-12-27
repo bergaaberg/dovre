@@ -1,6 +1,7 @@
 /** A made-up Skribb `Ops` entrypoint with something in every report, for the canary pack's tests. */
 import type { SkribbReports } from "../src/canary/skribb.ts";
 import type { MovementTotals } from "../src/canary/skribb/reports/inntekt.ts";
+import type { Card, Kunde } from "../src/canary/skribb/reports/kunde.ts";
 import type { Writer } from "../src/canary/skribb/reports/skribenter.ts";
 import type { FirstAudienceCount, FirstWeekCount, FunnelCounts, SignupGroup } from "../src/canary/skribb/reports/vekst.ts";
 
@@ -182,3 +183,53 @@ function oversikt(): SkribbReports["oversikt"] {
 }
 
 export const reports = (): SkribbReports => ({ oversikt: oversikt(), helse: helse(), skribenter: skribenter(), inntekt: inntekt(), vekst: vekst(), domener: domener() });
+
+/** `Ops.kunde`: Fjord with something in every part, Bo under deletion, a reader, and otherwise nobody. */
+export function kunde(q: string): Kunde {
+  const none = (query: string): Card => ({
+    query, email: null, empty: true, writer: null, plans: [], reader: null, publications: [], domains: [], transfers: [],
+    subscriptions: [], orders: [], suppression: null, messages: [], actions: [], journey: [],
+  });
+  const reader = (id: string, name: string, deleted: number | null): NonNullable<Card["reader"]> => ({
+    id, email: `${id}@example.com`, name, deletedAt: deleted === null ? null : at(deleted), purgeAfter: deleted === null ? null : at(deleted - 30), lastActiveAt: at(3), createdAt: sql(60),
+  });
+  const roster = skribenter().roster;
+  const w = "data" in roster ? roster.data.find((x) => [x.email, x.handle].includes(q)) : undefined;
+  let card = none(q);
+  if (w) {
+    card = {
+      ...card, empty: false, email: w.email, writer: w,
+      publications: w.publications.map((p) => ({ id: p.id, subdomain: p.subdomain, title: p.title, step: "ready", error: null, attempts: 1, plan: null, trialEndsAt: null })),
+      journey: [{ at: w.createdAt, kind: "signup", subdomain: null, detail: "" }],
+    };
+  }
+  if (w?.id === "fjord") {
+    const publication = card.publications[0]!;
+    card = {
+      ...card, plans: ["mer"], reader: reader("fjord", "Fjord Kaffe", null),
+      publications: [
+        { ...publication, plan: "mer", trialEndsAt: at(-9) },
+        { id: "pub-fjordrist", subdomain: "fjordrist", title: "Fjordristeriet", step: "seed", error: "HTTP 500: SEED_ERROR", attempts: 3, plan: null, trialEndsAt: null },
+      ],
+      domains: [
+        { domain: "fjordkaffe.no", status: "active", expiresAt: at(-12), autoRenew: true, paymentState: "failing", renewalDueAt: at(1) },
+        { domain: "fjordrist.no", status: "active", expiresAt: at(-200), autoRenew: false, paymentState: null, renewalDueAt: null },
+      ],
+      transfers: [{ displayDomain: "kaffefjord.no", status: "awaiting_code", credentialAttempts: 2, lastError: "invalid_auth_code", updatedAt: at(2) }],
+      subscriptions: [{ tenantHandle: "ola", confirmedAt: at(30), unsubscribedAt: null, frequency: "weekly", muted: false }],
+      orders: [{ id: "ord-91f2c0aa", subdomain: "ola", status: "paid", totalOre: 24_900, createdAt: at(18) }],
+      suppression: { email: "fjord@example.com", reason: "hard_bounce", firstSeenAt: at(11), lastSeenAt: at(1), hits: 4 },
+      messages: [{ id: "m1", subject: "Kan ikke koble til domenet", toLocalPart: "hei", readAt: at(5), archivedAt: null, createdAt: at(6) }],
+      actions: [{ action: "resend", actorId: "op", actorEmail: "operator@example.com", targetLabel: "fjord", outcome: "ok", detail: "By hand", createdAt: at(4), phrase: "retried the startup of", target: null }],
+      journey: [
+        ...card.journey!,
+        { at: at(39.9), kind: "publication", subdomain: "fjord", detail: "" },
+        { at: at(39), kind: "published", subdomain: "fjord", detail: "" },
+        { at: at(31), kind: "first-post", subdomain: "fjord", detail: "Vi brenner på nytt" },
+        { at: at(12), kind: "something-new", subdomain: null, detail: "" },
+      ],
+    };
+  }
+  if (q === "leser@example.com") card = { ...card, empty: false, email: q, reader: reader("leser", "Lise Leser", 4) };
+  return { at: at(0), query: q, card: { data: card }, plans: [{ plan: "litt", label: "Skribb Litt" }, { plan: "mer", label: "Skribb Mer" }] };
+}

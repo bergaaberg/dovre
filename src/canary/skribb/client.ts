@@ -9,6 +9,7 @@ import {
   type ServiceEnvelope,
 } from "../hosted.ts";
 import { parseSnapshot, type SkribbSnapshot, stillFresh, withKept } from "./reports.ts";
+import { type Customer, parseCustomer } from "./reports/kunde.ts";
 import { SKRIBB_SETTINGS } from "./types.ts";
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$/;
@@ -39,6 +40,9 @@ export function createSkribbClient(opts: SkribbClientOptions) {
     headers: secret ? { authorization: `Bearer ${secret}` } : {},
   });
 
+  const write = async (path: string, id: string, body: unknown): Promise<ServiceEnvelope<Ack>> =>
+    ID_RE.test(id) ? service.postJson(`/ops/accounts/${id}/${path}`, body, validateAck) : { state: "error", error: "Invalid Skribb record ID." };
+
   return {
     available: service.available,
     settings: (): ResolvedSettings => resolved,
@@ -48,10 +52,14 @@ export function createSkribbClient(opts: SkribbClientOptions) {
       const path = skip.length > 0 ? `/ops/snapshot?skip=${skip.join(",")}` : "/ops/snapshot";
       return service.getJson(path, (raw) => withKept(parseSnapshot(raw, now()), cached?.data, skip), cached);
     },
-    async setAccountStatus(id: string, status: "active" | "paused"): Promise<ServiceEnvelope<Ack>> {
-      if (!ID_RE.test(id)) return { state: "error", error: "Invalid Skribb record ID." };
-      return service.postJson(`/ops/accounts/${encodeURIComponent(id)}/status`, { status }, validateAck);
-    },
+    /** Everything about one customer, matched exactly on address, handle or publication. */
+    fetchCustomer: (query: string): Promise<ServiceEnvelope<Customer>> => service.getJson(`/ops/customer?q=${encodeURIComponent(query)}`, parseCustomer),
+    setAccountStatus: (id: string, status: "active" | "paused") => write("status", id, { status }),
+    /** Undoes a self-deletion while its 30 days run. */
+    restoreAccount: (id: string, type: "writer" | "reader") => write("restore", id, { type }),
+    /** Puts every publication the writer has on a package; an empty one takes it away. */
+    setPlan: (id: string, plan: string) => write("plan", id, { plan }),
+    unblockEmail: (address: string): Promise<ServiceEnvelope<Ack>> => service.postJson("/ops/email/unblock", { address }, validateAck),
   };
 }
 

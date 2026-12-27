@@ -52,10 +52,16 @@ export const SKRIBB_SETTINGS: readonly SettingField[] = [
 
 export const SKRIBB_WRITE_KINDS = {
   toggleAccount: "skribb.account.toggle",
+  restoreAccount: "skribb.account.restore",
+  setPlan: "skribb.plan.set",
+  unblockEmail: "skribb.email.unblock",
 } as const;
 
 export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> = {
   [SKRIBB_WRITE_KINDS.toggleAccount]: "twice",
+  [SKRIBB_WRITE_KINDS.restoreAccount]: "twice",
+  [SKRIBB_WRITE_KINDS.setPlan]: "twice",
+  [SKRIBB_WRITE_KINDS.unblockEmail]: "twice",
 };
 
 export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
@@ -79,6 +85,14 @@ export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
       { name: "type", kind: "enum", flag: "--type", optional: true, values: ACCOUNT_TYPES.map((t) => t.id), help: "Account type" },
       { name: "view", kind: "enum", flag: "--view", optional: true, values: ACCOUNT_VIEWS.map((v) => v.id), help: "New, active, quiet or paying" },
     ],
+  },
+  {
+    id: "skribb.customer",
+    command: "packs skribb customer",
+    title: "Skribb customer",
+    summary: "Look up anyone at Skribb, readers too, by email address, handle or publication",
+    pack: "skribb",
+    params: [{ name: "who", kind: "address", help: "Email address, handle or publication" }],
   },
   {
     id: "skribb.toggle-account",

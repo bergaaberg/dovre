@@ -7,6 +7,7 @@ import { hostedOnlyPack, type RuntimeKind, type ServiceEnvelope, settingsFields 
 import type { CanaryPack, Entry, View } from "../pack.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
 import { type Account, accountsOf } from "./accounts.ts";
+import { customerLoader, lookupView, type ReadCustomer } from "./customer.ts";
 import { clock, kroner, plural, timeOf } from "./format.ts";
 import { dataOf } from "./reports/area.ts";
 import type { Helse } from "./reports/helse.ts";
@@ -30,6 +31,8 @@ export type SkribbProjectionInput = {
   env?: Record<string, string | undefined>;
   shortcut?: string;
   now?: number;
+  /** Reads one customer's full record when their page is opened. */
+  readCustomer?: ReadCustomer;
 };
 
 const IDENTITY = {
@@ -164,9 +167,10 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     entries: entriesOf(ctx),
     page: { blocks: page("overview") },
     contributions: skribbContributions(input),
+    ...(input.readCustomer ? { loadView: customerLoader(ctx, input.readCustomer) } : {}),
     resolveView(command: string, view: View): View | undefined {
       const to = parse(command);
-      if (!to) return undefined;
+      if (!to) return lookupView(command, view);
       const title = `Skribb · ${SKRIBB_TABS.find((t) => t.id === to.tab)!.label}`;
       return { ...view, command, title, summary, sections: [], blocks: page(to.tab, to.pick) };
     },

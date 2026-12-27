@@ -1,12 +1,14 @@
 /** Accounts: every account by what it is, whether it's used and whether it pays, and one account's own page. */
-import type { ActionDescriptor, Block, FieldValue, LeafBlock, TabItem } from "../../blocks.ts";
+import type { Block, LeafBlock, TabItem } from "../../blocks.ts";
 import type { Entry } from "../../pack.ts";
 import { type Account, isActive, isNew, isQuiet, pickAccounts, tellsProducts, typeLabel } from "../accounts.ts";
 import { ago, count, day, kroner, plural, timeOf, when } from "../format.ts";
 import { dataOf } from "../reports/area.ts";
 import type { Publication } from "../reports/skribenter.ts";
-import { ACCOUNT_TYPES, ACCOUNT_VIEWS, type AccountType, type AccountView, SKRIBB_WRITE_KINDS, safeOpsId, sanitizeOpsText } from "../types.ts";
-import { accountCommand, area, type Cell, type Ctx, flag, metrics, report, safely, section, table } from "./kit.ts";
+import { ACCOUNT_TYPES, ACCOUNT_VIEWS, type AccountType, type AccountView, safeOpsId, sanitizeOpsText } from "../types.ts";
+import type { Customer } from "../reports/kunde.ts";
+import { field, recordActions, recordBlocks, recordFields, toggle } from "./customer.ts";
+import { accountCommand, customerCommand, area, type Cell, type Ctx, flag, metrics, report, safely, section, table } from "./kit.ts";
 
 export type AccountPick = { type?: AccountType; view?: AccountView };
 
@@ -73,7 +75,7 @@ export function accountsBlocks(ctx: Ctx, pick: AccountPick = {}): Block[] {
       return [
         numbers(all, now),
         ...chips(ctx, all, pick, products),
-        section("Every account", products ? undefined : "Skribb doesn't say yet whether a publication is a website, a shop or a newsletter, so those are listed together.", [
+        section("Every account", `${products ? "" : "Skribb doesn't say yet whether a publication is a website, a shop or a newsletter, so those are listed together. "}To look up a reader or anyone else, use the command: packs skribb customer name@example.com`, [
           table(picked.length > 200 ? "Newest" : undefined, ["Account", "Type", "Doing", "Paying", "Last seen", { label: "Signed up", minor: true }, { label: "Status", minor: true }],
             picked.map((a) => ({
               id: a.id,
@@ -87,7 +89,7 @@ export function accountsBlocks(ctx: Ctx, pick: AccountPick = {}): Block[] {
       table("Warned for inactivity", ["Account", "Kind", "Warned", { label: "Days left", num: true }],
         [...rows].sort((a, b) => a.daysLeft - b.daysLeft).map((r, i) => ({
           id: `runway-${i}`,
-          command: accountCommand(ctx, { email: r.email }),
+          command: accountCommand(ctx, { email: r.email }) ?? customerCommand(r.email),
           cells: [r.email, r.type === "leser" ? "Reader" : "Creator", day(r.startedAt, now), flag(r.daysLeft <= 7 ? 1 : 0, count(r.daysLeft), "warn")],
         })), "Nobody has been warned."),
     ]),
@@ -97,22 +99,6 @@ export function accountsBlocks(ctx: Ctx, pick: AccountPick = {}): Block[] {
       ]),
     ]),
   ]);
-}
-
-/** Pause or Resume, whichever changes something. An account under deletion has neither. */
-function toggle(a: Account): ActionDescriptor[] {
-  if (a.status === "deleted") return [];
-  const pausing = a.status === "active";
-  const verb = pausing ? "Pause" : "Resume";
-  return [{
-    id: `${pausing ? "pause" : "resume"}-${a.id}`,
-    op: SKRIBB_WRITE_KINDS.toggleAccount,
-    label: `${verb} account`,
-    question: pausing ? `Pause ${sanitizeOpsText(a.name, 80)}? They lose access to Skribb at once and can't sign in until it's resumed.` : `Resume ${sanitizeOpsText(a.name, 80)}? They can sign in again.`,
-    writeKind: SKRIBB_WRITE_KINDS.toggleAccount,
-    version: a.status,
-    tone: pausing ? "bad" : "ok",
-  }];
 }
 
 const PRODUCT: Record<string, string> = { nettsted: "Website", nettbutikk: "Shop", nyhetsbrev: "Newsletter", publikasjon: "Publication" };
@@ -129,14 +115,16 @@ function publicationsTable(pubs: Publication[], now: number): LeafBlock {
     })), "No publications.");
 }
 
-/** One account's page. Undefined for an id that can't be addressed, so it's listed but not linked. */
-export function accountEntry({ snap, now }: Ctx, a: Account): Entry | undefined {
+/**
+ * One account's page: from the snapshot, or with the customer's full record once that's read.
+ * Undefined for an id that can't be addressed, so it's listed but not linked.
+ */
+export function accountEntry({ snap, now }: Ctx, a: Account, customer?: Customer): Entry | undefined {
   if (safeOpsId(a.id) !== a.id) return undefined;
   const products = tellsProducts(dataOf(snap.reports.skribenter.data?.roster) ?? []);
-  const field = (label: string, value: string, more: Partial<FieldValue> = {}): FieldValue => ({ label, value: sanitizeOpsText(value, 300), ...more });
   const status = STATUS[a.status];
   const names = dataOf(snap.reports.domener.data?.portfolio)?.domains.filter((d) => !d.platform && d.writerEmail.toLowerCase() === a.email.toLowerCase()) ?? [];
-  const blocks = safely("Publications and domains", () => [
+  const blocks = customer ? recordBlocks(customer, now, a.publications) : safely("Publications and domains", () => [
     publicationsTable(a.publications, now),
     ...(names.length > 0
       ? [table("Domains", ["Domain", "Status", "Expires", "Renews itself"], [...names].sort((x, y) => (timeOf(x.expiresAt) ?? 0) - (timeOf(y.expiresAt) ?? 0)).map((d) => ({
@@ -159,10 +147,11 @@ export function accountEntry({ snap, now }: Ctx, a: Account): Entry | undefined 
       field("Doing", activityOf(a, now)),
       field("Last seen", seenText(a, now)),
       field("Signed up", when(a.createdAt, now)),
+      ...(customer ? recordFields(customer, now) : []),
       ...(a.purgeAfter ? [field("Gone for good", when(a.purgeAfter, now), { tone: "bad" })] : []),
-      ...(a.domains === undefined ? [field("Domains", "Couldn't be read")] : names.length === 0 ? [field("Domains", a.domains.join(", ") || "None")] : []),
+      ...(customer ? [] : a.domains === undefined ? [field("Domains", "Couldn't be read")] : names.length === 0 ? [field("Domains", a.domains.join(", ") || "None")] : []),
     ],
     blocks,
-    actions: toggle(a),
+    actions: customer ? recordActions(customer) : toggle(a),
   };
 }

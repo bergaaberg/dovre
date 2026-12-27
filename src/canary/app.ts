@@ -14,7 +14,7 @@ import { attachCanaryEvents } from "./live-events.ts";
 import { searchCanaryWorkspace } from "./mcp/search.ts";
 import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
-import { viewFor } from "./pack.ts";
+import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { ShellPrefs } from "./prefs.ts";
 import type { CommandEngine } from "./resolve.ts";
@@ -177,7 +177,7 @@ export function createCanary(
               ? { ok: true as const, command: cmd }
               : { ok: false as const, code: "unknown_command" as const, message: "Unknown command. Try dovre help." };
           })();
-      const view = result.ok ? viewFor(views, result.command) : undefined;
+      const view = result.ok ? (await openView(views, result.command)).view : undefined;
       const errorMessage = !result.ok
         ? result.message
         : !view

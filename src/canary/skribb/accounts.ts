@@ -53,6 +53,9 @@ function typeOf(w: Writer, domains: string[] | undefined, moving: number): Accou
   return "publication";
 }
 
+/** Where an account stands. */
+export const statusOf = (w: Writer): Account["status"] => (w.deletedAt ? "deleted" : w.status === "suspended" ? "paused" : "active");
+
 const push = (map: Map<string, string[]>, key: string, value: string) => map.set(key, [...(map.get(key) ?? []), value]);
 
 /** Every account, newest first; undefined when the roster itself couldn't be read. */
@@ -84,7 +87,7 @@ export function accountsOf(snap: SkribbSnapshot): Account[] | undefined {
         name: w.displayName || w.handle || w.id,
         handle: w.handle,
         email: w.email,
-        status: w.deletedAt ? "deleted" : w.status === "suspended" ? "paused" : "active",
+        status: statusOf(w),
         purgeAfter: w.purgeAfter,
         type: typeOf(w, domains, w.transfers ?? movingBy.get(email)?.length ?? 0),
         paying: payer ? { ore: payer.mrrOre, parts: payer.parts.map((p) => p.label), since: payer.since } : payerBy ? null : undefined,

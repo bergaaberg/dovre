@@ -1,17 +1,19 @@
 /**
  * Skribb's Workers RPC `Ops` entrypoint as the HTTP `ServiceBinding` the client speaks:
- * `GET /ops/snapshot[?skip=a,b]` reads the reports, `POST /ops/accounts/:id/status` pauses or
- * resumes an account as the operator Access verified (never one from a form).
+ * `GET /ops/snapshot[?skip=a,b]` reads the reports, `GET /ops/customer?q=` one customer, and the
+ * POSTs in `rpc-writes.ts` write as the operator Access verified (never one from a form).
  */
 import { currentActor } from "../../actor.ts";
 import type { ServiceBinding } from "../hosted.ts";
+import { type WriteMethod, writeFor, type Written } from "./rpc-writes.ts";
 import { REPORTS, REPORT_NAMES, type ReportName } from "./reports.ts";
 
-type Written = { outcome?: string; detail?: string | null };
 type Method = (...args: unknown[]) => Promise<unknown>;
-export type SkribbRpc = Partial<Record<ReportName | "suspender" | "gjenopprett", Method>>;
+export type SkribbRpc = Partial<Record<ReportName | "kunde" | WriteMethod, Method>>;
 
 const READ_MS = 7_000;
+/** Somebody is waiting for their page, which still has the snapshot to show. */
+const CUSTOMER_MS = 5_000;
 const WRITE_MS = 20_000;
 /** A missing method, as a plain call and as Workers RPC say it. */
 const MISSING = /is not a function|does not implement the method/i;
@@ -35,7 +37,6 @@ async function within<T>(ms: number, run: () => Promise<T>): Promise<T> {
 
 const REFUSED: Record<string, string> = {
   denied: "Skribb refused: you aren't on its operator list.",
-  refused: "Skribb found no such account. Nothing changed.",
   invalid: "Skribb didn't understand the request.",
 };
 
@@ -57,25 +58,34 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
     }
   };
 
-  const setStatus = async (writerId: string, init?: RequestInit): Promise<Response> => {
+  const write = async (path: string, init?: RequestInit): Promise<Response> => {
     const operator = currentActor()?.email?.trim().toLowerCase();
     if (!operator) return json({ ok: false, error: "No signed-in operator." });
-    let status: unknown;
+    let body: unknown;
     try {
-      status = (JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { status?: unknown }).status;
+      body = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
     } catch {
-      status = undefined;
+      body = undefined;
     }
-    if (status !== "paused" && status !== "active") return json({ ok: false, error: "Unsupported status." });
-    const method = status === "paused" ? "suspender" : "gjenopprett";
+    const what = writeFor(path, typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {});
+    if (!what) return json({ ok: false, error: "Unsupported request." });
     let done: Written | null;
     try {
-      done = (await within(WRITE_MS, async () => ops[method]!(operator, { writerId }))) as Written | null;
+      done = (await within(WRITE_MS, async () => ops[what.method]!(operator, what.query))) as Written | null;
     } catch (err) {
-      return json({ ok: false, error: `Skribb didn't confirm, so the account may or may not have changed: ${why(err)}` });
+      if (MISSING.test(why(err))) return json({ ok: false, error: "Skribb can't do this yet. Nothing changed." });
+      return json({ ok: false, error: `Skribb didn't confirm, so it may or may not have changed: ${why(err)}` });
     }
-    if (done?.outcome === "ok") return json({ ok: true, message: status === "paused" ? "Account paused." : "Account resumed." });
-    return json({ ok: false, error: REFUSED[done?.outcome ?? ""] ?? "Skribb didn't confirm, so the account may or may not have changed." });
+    if (done?.outcome === "ok") return json({ ok: true, message: what.ok(done) });
+    return json({ ok: false, error: done?.outcome === "refused" ? what.refused : REFUSED[done?.outcome ?? ""] ?? "Skribb didn't confirm, so it may or may not have changed." });
+  };
+
+  const customer = async (q: string): Promise<Response> => {
+    try {
+      return json(await within(opts.readMs ?? CUSTOMER_MS, async () => ops.kunde!({ q })));
+    } catch (err) {
+      return json({ ok: false, error: MISSING.test(why(err)) ? "Skribb can't look up customers yet." : why(err) });
+    }
   };
 
   return {
@@ -88,8 +98,8 @@ export function adaptSkribbRpc(raw: unknown, opts: { now?: () => number; readMs?
         const reads = await Promise.all(names.map(async (n) => [n, await read(n)] as const));
         return json({ generatedAt: new Date(now()).toISOString(), reports: Object.fromEntries(reads) });
       }
-      const account = /^\/ops\/accounts\/([^/]+)\/status$/.exec(url.pathname);
-      if (method === "POST" && account) return setStatus(decodeURIComponent(account[1]!), init);
+      if (method === "GET" && url.pathname === "/ops/customer") return customer((url.searchParams.get("q") ?? "").trim().slice(0, 320));
+      if (method === "POST") return write(url.pathname, init);
       return json({ ok: false, error: "Not found." }, 404);
     },
   };

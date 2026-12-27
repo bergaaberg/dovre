@@ -1,4 +1,4 @@
-export type ParamKind = "id" | "int" | "enum" | "token";
+export type ParamKind = "id" | "int" | "enum" | "token" | "address";
 
 export type ParamSpec = {
   name: string;

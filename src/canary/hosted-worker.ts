@@ -158,7 +158,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       refreshActionEnabled: true,
       rexControlEnabled: false,
       extraPacks: () => [
-        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now() }),
+        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now(), readCustomer: skribbClient.fetchCustomer }),
         ...customPacks,
       ],
     });
