@@ -25,6 +25,9 @@ function pushLeafTexts(block: LeafBlock, out: string[]): void {
     case "metrics":
       for (const m of block.items) out.push(`${m.label}: ${m.value}`);
       return;
+    case "tabs":
+      for (const t of block.items) out.push(t.label);
+      return;
     case "bar":
     case "chart":
       return;

@@ -1,5 +1,6 @@
 /** Private read models for trusted canary adapters. No pack markup or command handlers. */
 import type { IconName } from "../ui/icons.ts";
+import type { ExecutionMode } from "./hosted.ts";
 import type { PackContribution } from "./projections.ts";
 import {
   type ActionDescriptor,
@@ -60,6 +61,8 @@ export type CanaryPack = {
   replaces?: readonly string[];
   operations?: readonly OperationSpec[];
   resolveView?: PackViewResolver;
+  execution?: ExecutionMode;
+  defaultClicks?: Readonly<Record<string, "once" | "twice">>;
 };
 
 export function workspace(label: string, packs: CanaryPack[],
@@ -76,6 +79,7 @@ export function workspace(label: string, packs: CanaryPack[],
   }
   const activePacks = packs.filter((p) => !replaced.has(p.id));
   const packResolvers = new Map<string, PackViewResolver>();
+  const defaultClicks = new Map<string, "once" | "twice">();
   const views = Object.assign(new Map<string, View>(), {
     label,
     routes: [] as string[],
@@ -83,6 +87,7 @@ export function workspace(label: string, packs: CanaryPack[],
     jumps: new Map([["now", "h"], ["today", "y"], ["packs", "x"]]),
     replaced: replaced as ReadonlyMap<string, string>,
     packResolvers,
+    defaultClicks,
   });
   const add = (v: View) => {
     if (v.command.length > 250 || views.has(v.command) || !/^[a-zA-Z0-9-]+(?: [a-zA-Z0-9-]+)*$/.test(v.command)) throw new Error("Invalid canary command");
@@ -94,6 +99,11 @@ export function workspace(label: string, packs: CanaryPack[],
     const command = "packs " + p.id;
     if ((command + " list --limit 100").length > 250 || !/^[a-z][a-z0-9-]*$/.test(p.id) || p.id === "info") throw new Error("Invalid pack id");
     if (p.resolveView) packResolvers.set(p.id, p.resolveView);
+    if (p.defaultClicks) {
+      for (const [kind, mode] of Object.entries(p.defaultClicks)) {
+        defaultClicks.set(kind, mode);
+      }
+    }
     if (p.shortcut !== undefined) {
       if (!/^[a-z]$/.test(p.shortcut) || [...views.jumps.values()].includes(p.shortcut)) throw new Error("Invalid pack shortcut");
       views.jumps.set(command, p.shortcut);
