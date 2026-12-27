@@ -35,6 +35,7 @@ test("canaryInstanceFiles generates fail-closed hosted canary template with no u
 
   assert.match(files["worker.ts"]!, /import wasm from "\.\/resolve\.wasm"/);
   assert.match(files["worker.ts"]!, /from "dovre\/canary\/worker\.ts"/);
+  assert.ok((JSON.parse(files["package.json"]!) as { devDependencies: Record<string, string> }).devDependencies["@types/node"]);
 
   const cfg = JSON.parse(stripJsoncComments(files["wrangler.jsonc"]!)) as {
     name: string;
