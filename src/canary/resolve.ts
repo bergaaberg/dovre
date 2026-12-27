@@ -1,4 +1,4 @@
-/** Workers receive a precompiled module. Only operation schemas cross the Wasm boundary. */
+/** Workers receive a precompiled module. Pure domain engines run inside Wasm. */
 import {
   type OperationSpec,
   type ResolveErrorCode,
@@ -6,12 +6,57 @@ import {
   operationsFromRoutes,
   serializeOperations,
 } from "./operations.ts";
+import {
+  type DiffFileSummary,
+  type DiffLine,
+  type DiffLineKind,
+  type ParsedDiff,
+  type RankGroup,
+  type RankItem,
+  type RankOptions,
+  type RankedRef,
+  type SearchDoc,
+  type SearchHit,
+  encodeDiffPayload,
+  encodeRankPayload,
+  encodeSearchPayload,
+  parseDiffOutput,
+  parseRankOutput,
+  parseSearchOutput,
+} from "./resolve-codec.ts";
+
+export type {
+  DiffFileSummary,
+  DiffLine,
+  DiffLineKind,
+  ParsedDiff,
+  RankGroup,
+  RankItem,
+  RankOptions,
+  RankedRef,
+  SearchDoc,
+  SearchHit,
+};
 
 export type CommandEngine = {
   /** Backward-compatible callable signature returning the canonical command string. */
   (routes: string[], input: string): string | undefined;
   resolve(ops: readonly OperationSpec[], input: string): ResolveResult;
   complete(ops: readonly OperationSpec[], prefix: string): string[];
+  search(docs: readonly SearchDoc[], query: string, limit?: number): SearchHit[];
+  rank(items: readonly RankItem[], opts: RankOptions): RankedRef[];
+  parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
+};
+
+type WasmExports = {
+  memory: WebAssembly.Memory;
+  buffer(): number;
+  capacity(): number;
+  exec(len: number): number;
+  max_capacity?: () => number;
+  input_buf?: (len: number) => number;
+  run?: (len: number) => number;
+  output_ptr?: () => number;
 };
 
 const VALID_ERROR_CODES = new Set<string>([
@@ -55,23 +100,34 @@ function parseCompleteOutput(raw: string): string[] {
 }
 
 export function resolver(module: WebAssembly.Module): CommandEngine {
-  const wasm = new WebAssembly.Instance(module).exports as {
-    memory: WebAssembly.Memory;
-    buffer(): number;
-    capacity(): number;
-    exec(len: number): number;
-  };
+  const wasm = new WebAssembly.Instance(module).exports as WasmExports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const cap = wasm.capacity();
+  const maxCap = wasm.max_capacity ? wasm.max_capacity() : cap;
 
-  function call(mode: "RESOLVE" | "COMPLETE", input: string, ops: readonly OperationSpec[]): string {
-    const payload = `${mode}\n${input}\n${serializeOperations(ops)}`;
+  function callLegacy(payload: string): string {
     const bytes = encoder.encode(payload);
-    if (bytes.length > cap) throw new RangeError("Canary operation schema too large");
+    if (bytes.length > cap) throw new RangeError("Canary engine payload too large");
     new Uint8Array(wasm.memory.buffer, wasm.buffer(), bytes.length).set(bytes);
     const outLen = wasm.exec(bytes.length);
     return decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.buffer(), outLen));
+  }
+
+  function callDynamic(payload: string): string {
+    if (!wasm.input_buf || !wasm.run || !wasm.output_ptr) {
+      return callLegacy(payload);
+    }
+    const bytes = encoder.encode(payload);
+    if (bytes.length > maxCap) throw new RangeError("Canary engine payload too large");
+    const inPtr = wasm.input_buf(bytes.length);
+    if (inPtr === 0 && bytes.length > 0) throw new RangeError("Canary engine payload rejected");
+    // Re-read wasm.memory.buffer after input_buf() and run() in case memory grew.
+    new Uint8Array(wasm.memory.buffer, inPtr, bytes.length).set(bytes);
+    const outLen = wasm.run(bytes.length);
+    if (outLen === 0) return "";
+    const outPtr = wasm.output_ptr();
+    return decoder.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen));
   }
 
   const resolve = (ops: readonly OperationSpec[], input: string): ResolveResult => {
@@ -81,13 +137,22 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
     if (/[\r\n]/.test(input)) {
       return { ok: false, code: "multiline", message: "Commands must be a single line." };
     }
-    return parseResolveOutput(call("RESOLVE", input, ops), ops);
+    return parseResolveOutput(callLegacy(`RESOLVE\n${input}\n${serializeOperations(ops)}`), ops);
   };
 
   const complete = (ops: readonly OperationSpec[], prefix: string): string[] => {
     if (prefix.length > 256 || /[\r\n]/.test(prefix)) return [];
-    return parseCompleteOutput(call("COMPLETE", prefix, ops));
+    return parseCompleteOutput(callLegacy(`COMPLETE\n${prefix}\n${serializeOperations(ops)}`));
   };
+
+  const search = (docs: readonly SearchDoc[], query: string, limit = 20): SearchHit[] =>
+    parseSearchOutput(callDynamic(encodeSearchPayload(docs, query, limit)));
+
+  const rank = (items: readonly RankItem[], opts: RankOptions): RankedRef[] =>
+    parseRankOutput(callDynamic(encodeRankPayload(items, opts)));
+
+  const parseDiff = (rawDiff: string, maxLines = 200): ParsedDiff =>
+    parseDiffOutput(callDynamic(encodeDiffPayload(rawDiff, maxLines)));
 
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
@@ -95,5 +160,8 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   }) as CommandEngine;
   engine.resolve = resolve;
   engine.complete = complete;
+  engine.search = search;
+  engine.rank = rank;
+  engine.parseDiff = parseDiff;
   return engine;
 }

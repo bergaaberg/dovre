@@ -4,6 +4,7 @@
  */
 import type { Block, LeafBlock } from "../blocks.ts";
 import type { View, Workspace } from "../pack.ts";
+import type { CommandEngine, SearchDoc } from "../resolve.ts";
 import type { CanarySearchHit } from "./types.ts";
 
 function pushLeafTexts(block: LeafBlock, out: string[]): void {
@@ -75,7 +76,41 @@ export function searchCanaryWorkspace(
   views: Workspace,
   rawQuery: string,
   limit = 20,
+  engine?: CommandEngine,
 ): CanarySearchHit[] {
+  const cap = Math.min(50, Math.max(1, Math.floor(limit)));
+  if (engine && typeof engine.search === "function") {
+    const seen = new Set<string>();
+    const docs: SearchDoc[] = [];
+    const docViews: View[] = [];
+    for (const view of views.values()) {
+      if (view.command === "help" || view.command === "packs" || seen.has(view.command)) continue;
+      seen.add(view.command);
+      const rowTexts = view.sections.flatMap((s) => s.rows.map((r) => `${r.title} ${r.note}`.trim()));
+      const blockTexts = collectBlockSnippets(view.blocks);
+      docs.push({
+        pack: view.pack,
+        layout: view.layout,
+        command: view.command,
+        title: view.title,
+        summary: view.summary,
+        snippets: [...rowTexts, ...blockTexts].filter(Boolean),
+      });
+      docViews.push(view);
+    }
+    return engine.search(docs, rawQuery, cap).flatMap((hit) => {
+      const view = docViews[hit.index];
+      if (!view) return [];
+      return [{
+        ...(view.pack ? { pack: view.pack } : {}),
+        command: view.command,
+        title: view.title,
+        snippet: hit.snippet,
+        score: hit.score,
+      }];
+    });
+  }
+
   const terms = rawQuery
     .toLowerCase()
     .trim()
@@ -83,7 +118,6 @@ export function searchCanaryWorkspace(
     .filter(Boolean)
     .slice(0, 8);
   if (terms.length === 0) return [];
-  const cap = Math.min(50, Math.max(1, Math.floor(limit)));
   const hits = new Map<string, CanarySearchHit>();
 
   for (const view of views.values()) {

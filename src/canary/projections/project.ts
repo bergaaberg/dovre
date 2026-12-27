@@ -86,22 +86,42 @@ export function projectHomeViews(
   const staleNames = scoped.filter((c) => c.stale).map((c) => c.packName ?? c.packId);
   const staleSummary = staleNames.length > 0 ? `Stale: ${staleNames.join(", ")}` : "";
 
-  const rawAttention = scoped.flatMap((c) =>
-    (c.attention ?? []).filter((item) => visibleTo(item.viewer, opts.viewer)),
-  );
-  const rawAgenda = scoped.flatMap((c) =>
-    (c.agenda ?? []).filter((item) => visibleTo(item.viewer, opts.viewer)),
-  );
-  const rawActivity = scoped.flatMap((c) =>
-    (c.activity ?? []).filter((item) => visibleTo(item.viewer, opts.viewer)),
-  );
+  const rawAttention = scoped.flatMap((c) => c.attention ?? []);
+  const rawAgenda = scoped.flatMap((c) => c.agenda ?? []);
+  const rawActivity = scoped.flatMap((c) => c.activity ?? []);
 
-  const attention = dedupeBy(rawAttention, compareAttention);
+  const ranker = opts.engine && typeof opts.engine.rank === "function" ? opts.engine : undefined;
+  const attention = ranker
+    ? ranker.rank(
+        rawAttention.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          priority: item.priority,
+          timestamp: item.timestamp,
+          dedupeKey: item.dedupeKey,
+          viewer: item.viewer,
+        })),
+        { group: "attention", viewer: opts.viewer },
+      ).map((r) => rawAttention[r.index])
+    : dedupeBy(rawAttention.filter((item) => visibleTo(item.viewer, opts.viewer)), compareAttention);
   const reviews = attention.filter((item) => item.kind === "review_requested");
   const active = attention.filter((item) => item.kind === "active_work");
   const urgent = attention.filter((item) => item.kind !== "active_work");
 
-  const agenda = dedupeBy<AgendaItem>(rawAgenda, (a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0) || a.id.localeCompare(b.id));
+  const agenda = ranker
+    ? ranker.rank(
+        rawAgenda.map((item) => ({
+          id: item.id,
+          timestamp: item.dueAt ?? 0,
+          dedupeKey: item.dedupeKey,
+          viewer: item.viewer,
+        })),
+        { group: "agenda", viewer: opts.viewer },
+      ).map((r) => rawAgenda[r.index])
+    : dedupeBy<AgendaItem>(
+        rawAgenda.filter((item) => visibleTo(item.viewer, opts.viewer)),
+        (a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0) || a.id.localeCompare(b.id),
+      );
   const dueToday = agenda.filter((item) => {
     if (item.completedAt !== undefined) return false;
     const bucket = classifyDueBucket(item.dueAt, opts.now, opts.timeZone);
@@ -111,7 +131,20 @@ export function projectHomeViews(
     (item) => item.completedAt !== undefined && isSameLocalDay(item.completedAt, opts.now, opts.timeZone),
   );
 
-  const activity = dedupeBy<ActivityItem>(rawActivity, (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id));
+  const activity = ranker
+    ? ranker.rank(
+        rawActivity.map((item) => ({
+          id: item.id,
+          timestamp: item.timestamp,
+          dedupeKey: item.dedupeKey,
+          viewer: item.viewer,
+        })),
+        { group: "activity", viewer: opts.viewer },
+      ).map((r) => rawActivity[r.index])
+    : dedupeBy<ActivityItem>(
+        rawActivity.filter((item) => visibleTo(item.viewer, opts.viewer)),
+        (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id),
+      );
   const recent24h = activity.filter((item) => isWithinRolling24h(item.timestamp, opts.now));
 
   const nowUrgent = urgent.slice(0, nowLimit);

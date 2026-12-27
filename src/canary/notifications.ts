@@ -3,6 +3,7 @@
  * notifications ready for Web Push (`src/push.ts`) or ring delivery (#690).
  */
 import type { PushPayload } from "../push.ts";
+import type { CommandEngine } from "./resolve.ts";
 import {
   ATTENTION_LABEL,
   ATTENTION_RANK,
@@ -31,6 +32,8 @@ export type NotificationOptions = {
   kinds?: readonly AttentionKind[];
   seen?: ReadonlySet<string>;
   limit?: number;
+  /** Optional Rust/Wasm engine for deterministic ranking and deduplication. */
+  engine?: CommandEngine;
 };
 
 type Candidate = {
@@ -70,14 +73,48 @@ function collectCandidates(
   opts?: NotificationOptions,
 ): Candidate[] {
   const activeViewer = normViewer(opts?.viewer);
-  const allowedKinds = new Set<AttentionKind>(opts?.kinds ?? NOTIFY_KINDS);
+  const allowedKinds = opts?.kinds ?? NOTIFY_KINDS;
+  const ranker = opts?.engine && typeof opts.engine.rank === "function" ? opts.engine : undefined;
+
+  if (ranker) {
+    const raw: Candidate[] = [];
+    for (const contribution of contributions) {
+      if (!visibleTo(contribution.viewer, activeViewer)) continue;
+      const scopedContributionViewer = normViewer(contribution.viewer);
+      for (const item of contribution.attention ?? []) {
+        const owner = normViewer(item.viewer) ?? scopedContributionViewer;
+        raw.push({
+          tag: tagFor(contribution.packId, item),
+          packId: contribution.packId,
+          ...(contribution.packName ? { packName: contribution.packName } : {}),
+          ...(owner ? { viewer: owner } : {}),
+          item,
+        });
+      }
+    }
+    return ranker
+      .rank(
+        raw.map((c) => ({
+          id: c.item.id,
+          kind: c.item.kind,
+          priority: c.item.priority,
+          timestamp: c.item.timestamp,
+          dedupeKey: c.tag,
+          viewer: c.item.viewer,
+        })),
+        { group: "attention", viewer: activeViewer, allowedKinds },
+      )
+      .map((r) => raw[r.index]);
+  }
+
+  const allowedSet = new Set<AttentionKind>(allowedKinds);
   const best = new Map<string, Candidate>();
 
   for (const contribution of contributions) {
     if (!visibleTo(contribution.viewer, activeViewer)) continue;
     const scopedContributionViewer = normViewer(contribution.viewer);
     for (const item of contribution.attention ?? []) {
-      if (!allowedKinds.has(item.kind)) continue;
+      if (!allowedSet.has(item.kind)) continue;
       if (!visibleTo(item.viewer, activeViewer)) continue;
       const tag = tagFor(contribution.packId, item);
       const candidate: Candidate = {

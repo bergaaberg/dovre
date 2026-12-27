@@ -1,5 +1,6 @@
 import type { IconName } from "../../ui/icons.ts";
 import type { Tone } from "../blocks.ts";
+import type { CommandEngine } from "../resolve.ts";
 
 export type AttentionKind =
   | "blocked_agent"
@@ -64,6 +65,8 @@ export type ProjectionOptions = {
   viewer?: string;
   /** Max attention rows shown on Now before linking to `needs`. */
   nowLimit?: number;
+  /** Optional Rust/Wasm engine for deterministic ranking and deduplication. */
+  engine?: CommandEngine;
 };
 
 export const ATTENTION_RANK: Record<AttentionKind, number> = {
