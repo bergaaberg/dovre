@@ -142,7 +142,7 @@ function toNotification(c: Candidate): WorkspaceNotification {
     packId: c.packId,
     ...(c.viewer ? { viewer: c.viewer } : {}),
     timestamp: c.item.timestamp,
-    title: `${ATTENTION_LABEL[c.item.kind]}: ${c.item.title}`.slice(0, 120),
+    title: `${c.item.label ?? ATTENTION_LABEL[c.item.kind]}: ${c.item.title}`.slice(0, 120),
     body: (c.item.note?.trim() || c.packName || c.packId).slice(0, 240),
     href,
     tag: c.tag,

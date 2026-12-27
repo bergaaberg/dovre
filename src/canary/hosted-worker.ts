@@ -12,6 +12,7 @@ import { hostedAccessAuthFromEnv } from "./auth.ts";
 import { createWorkspaceHost, type WorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
 import type { ServiceBinding, ServiceEnvelope } from "./hosted.ts";
+import { type AppOps, appsFromEnv, createAppsReader, launchpadContributions, type AppStatus } from "./launchpad.ts";
 import { createNotifier } from "./notifications.ts";
 import type { Pack } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
@@ -59,6 +60,8 @@ export type HostedBindings = {
   VAPID_SUBJECT?: string;
   TZ_NAME?: string;
   CANARY_LABEL?: string;
+  /** Launchpad's apps: a service binding to an app's `Ops` entrypoint, or `APP_<NAME>_URL` and `APP_<NAME>_TOKEN`. */
+  [app: `APP_${string}`]: AppOps | string | undefined;
 };
 
 export type HostedWorkerOptions = {
@@ -226,6 +229,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       loadDeployLog: env.DB ? () => recentActions(env.DB!, 20).catch(() => []) : undefined,
       approveDeploys: Boolean(ghe && env.DB),
       loadTasks: tasksStore ? () => tasksStore.list("") : undefined,
+      apps: createAppsReader(appsFromEnv(env, opts.fetchFn), { now }),
       refreshActionEnabled: true,
       rexControlEnabled: false,
       extraPacks: () => [
@@ -329,6 +333,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       const s = rt.skribbState();
       const fresh = rt.notifier.observe([
         skribbContributions({ runtime: "hosted", envelope: s.envelope, env: s.env, now: now() }),
+        launchpadContributions((rt.host.statuses().apps?.data as AppStatus[] | null) ?? [], now()),
       ]);
       const vapid = env.DB ? vapidOf(env) : null;
       let delivered = 0;

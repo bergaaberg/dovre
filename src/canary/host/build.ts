@@ -11,6 +11,7 @@ import type { Deploy } from "../../sources/ghe.ts";
 import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
 import { deploysPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
+import { launchpadPack, type AppStatus } from "../launchpad.ts";
 import { workspace, type Pack, type Workspace } from "../pack.ts";
 import { composePlugins } from "../plugin.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
@@ -123,6 +124,12 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
       contributions.push(contribution);
     }
 
+    if (opts.apps) {
+      const pack = launchpadPack((statuses.apps?.data as AppStatus[] | null) ?? [], at);
+      packs.push(pack);
+      contributions.push(pack.contributions!);
+    }
+
     if (opts.extraPacks) {
       for (const p of opts.extraPacks()) {
         packs.push(p);
@@ -210,6 +217,15 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
         load: () => opts.loadSessions!(),
         isEmpty: (data) => (data as AgentSessionRecord[]).length === 0,
       },
+      ...(opts.apps
+        ? [{
+            id: "apps",
+            label: "Launchpad",
+            intervalMs: refreshMs,
+            load: () => opts.apps!.read(),
+            isEmpty: (data: unknown) => (data as AppStatus[]).length === 0,
+          }]
+        : []),
     ],
     build: (statuses) => build(statuses),
   });

@@ -1,0 +1,4 @@
+# These need their install scripts; pnpm only runs the ones listed here.
+allowBuilds:
+  esbuild: true
+  workerd: true

@@ -13,6 +13,7 @@ import type { Logged } from "../src/actions/deploys.ts";
 import { rexBridge } from "../src/bridge/rex.ts";
 import type { ActionConfig } from "../src/canary/actions.ts";
 import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
+import { appsFromEnv, createAppsReader } from "../src/canary/launchpad.ts";
 import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
@@ -182,6 +183,7 @@ export async function localLive(
     rexAgents: ["codex", "claude", "agy"],
     rexControlEnabled: true,
     extraPacks: () => [pulsePack()],
+    apps: createAppsReader(appsFromEnv(process.env)),
     plugins: extraPlugins.length > 0 ? extraPlugins : undefined,
     refreshMs: serve ? 30_000 : 0,
     engine,
