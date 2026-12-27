@@ -30,6 +30,11 @@ export function createHostedActionHandler(deps: HostedActionDeps): CanaryActionH
       return res;
     }
 
+    if (input.op === "system.refresh") {
+      await deps.onMutate?.();
+      return { ok: true, message: "Refreshed all sources." };
+    }
+
     if (input.op.startsWith("skribb.")) {
       if (!skribbHandler) return { ok: false, message: "Skribb service binding is not configured." };
       return skribbHandler(input, descriptor, view);

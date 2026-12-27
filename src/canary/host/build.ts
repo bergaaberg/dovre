@@ -16,6 +16,7 @@ import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
 import { tasksCanaryPack, tasksContributions } from "../tasks.ts";
 import { commitsPack } from "./commits.ts";
+import { statusView } from "./status.ts";
 import type { CanaryHost, CanaryHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
 
 const REPO_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
@@ -127,7 +128,12 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
         timeZone,
         ...(activeViewer ? { viewer: activeViewer } : {}),
       });
-      return [home.now, home.today, home.needs];
+      return [
+        home.now,
+        home.today,
+        home.needs,
+        statusView(statuses, { now: at, refreshEnabled: opts.refreshActionEnabled }),
+      ];
     });
   }
 
@@ -139,12 +145,14 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
     sources: [
       {
         id: "git",
-        label: "Local Git",
-        enabled: Boolean(opts.loadGit && getActiveCheckout()),
-        intervalMs: opts.loadGit ? refreshMs : 0,
+        label: opts.loadGit && getActiveCheckout() ? "Local Git" : "Commits",
+        enabled: Boolean((opts.loadGit && getActiveCheckout()) || opts.loadCommits),
+        intervalMs: opts.loadGit || opts.loadCommits ? refreshMs : 0,
         load: async () => {
           const checkout = getActiveCheckout();
-          return checkout && opts.loadGit ? opts.loadGit(checkout) : "";
+          if (checkout && opts.loadGit) return opts.loadGit(checkout);
+          if (opts.loadCommits) return opts.loadCommits(activeRepo);
+          return "";
         },
         isEmpty: (data) => (data as string).length === 0,
       },
