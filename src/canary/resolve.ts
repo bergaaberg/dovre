@@ -1,4 +1,4 @@
-/** Workers receive a precompiled module. Pure domain engines run inside Wasm. */
+/** Workers receive a precompiled core module. Pack engines attach separately via createWasmBridge. */
 import {
   type OperationSpec,
   type ResolveErrorCode,
@@ -25,6 +25,14 @@ import {
   parseSearchOutput,
 } from "./resolve-codec.ts";
 import {
+  type LogAnalysis,
+  type LogCluster,
+  type LogEntry,
+  type LogLevel,
+  encodeLogsPayload,
+  parseLogsOutput,
+} from "./resolve-logs.ts";
+import {
   type MarkdownBlock,
   type MarkdownListItem,
   type MarkdownSpan,
@@ -34,28 +42,12 @@ import {
   parseMarkdownOutput,
 } from "./resolve-markdown.ts";
 import {
-  type LogAnalysis,
-  type LogCluster,
-  type LogEntry,
-  type LogLevel,
-  encodeLogsPayload,
-  parseLogsOutput,
-} from "./resolve-logs.ts";
-import {
   type TableQueryOptions,
   type TableQueryResult,
   encodeTablePayload,
   parseTableOutput,
 } from "./resolve-table.ts";
-import {
-  type TaskQueryMatch,
-  type TaskQueryOptions,
-  type TaskQueryResult,
-  type TaskQueryRow,
-  type TaskStageCounts,
-  encodeTasksPayload,
-  parseTasksOutput,
-} from "./resolve-tasks.ts";
+import { createWasmBridge } from "./wasm-bridge.ts";
 
 export type {
   DiffFileSummary,
@@ -79,11 +71,6 @@ export type {
   SearchHit,
   TableQueryOptions,
   TableQueryResult,
-  TaskQueryMatch,
-  TaskQueryOptions,
-  TaskQueryResult,
-  TaskQueryRow,
-  TaskStageCounts,
 };
 
 export type CommandEngine = {
@@ -95,20 +82,8 @@ export type CommandEngine = {
   rank(items: readonly RankItem[], opts: RankOptions): RankedRef[];
   parseDiff(rawDiff: string, maxLines?: number): ParsedDiff;
   parseMarkdown(rawMarkdown: string): ParsedMarkdown;
-  queryTasks(tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult;
   analyzeLogs(rawLogs: string, maxEntries?: number): LogAnalysis;
   queryTable(headers: readonly string[], rows: readonly (readonly string[])[], opts?: TableQueryOptions): TableQueryResult;
-};
-
-type WasmExports = {
-  memory: WebAssembly.Memory;
-  buffer(): number;
-  capacity(): number;
-  exec(len: number): number;
-  max_capacity?: () => number;
-  input_buf?: (len: number) => number;
-  run?: (len: number) => number;
-  output_ptr?: () => number;
 };
 
 const VALID_ERROR_CODES = new Set<string>([
@@ -152,35 +127,7 @@ function parseCompleteOutput(raw: string): string[] {
 }
 
 export function resolver(module: WebAssembly.Module): CommandEngine {
-  const wasm = new WebAssembly.Instance(module).exports as WasmExports;
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-  const cap = wasm.capacity();
-  const maxCap = wasm.max_capacity ? wasm.max_capacity() : cap;
-
-  function callLegacy(payload: string): string {
-    const bytes = encoder.encode(payload);
-    if (bytes.length > cap) throw new RangeError("Canary engine payload too large");
-    new Uint8Array(wasm.memory.buffer, wasm.buffer(), bytes.length).set(bytes);
-    const outLen = wasm.exec(bytes.length);
-    return decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.buffer(), outLen));
-  }
-
-  function callDynamic(payload: string): string {
-    if (!wasm.input_buf || !wasm.run || !wasm.output_ptr) {
-      return callLegacy(payload);
-    }
-    const bytes = encoder.encode(payload);
-    if (bytes.length > maxCap) throw new RangeError("Canary engine payload too large");
-    const inPtr = wasm.input_buf(bytes.length);
-    if (inPtr === 0 && bytes.length > 0) throw new RangeError("Canary engine payload rejected");
-    // Re-read wasm.memory.buffer after input_buf() and run() in case memory grew.
-    new Uint8Array(wasm.memory.buffer, inPtr, bytes.length).set(bytes);
-    const outLen = wasm.run(bytes.length);
-    if (outLen === 0) return "";
-    const outPtr = wasm.output_ptr();
-    return decoder.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen));
-  }
+  const bridge = createWasmBridge(module);
 
   const resolve = (ops: readonly OperationSpec[], input: string): ResolveResult => {
     if (input.length > 256) {
@@ -189,38 +136,35 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
     if (/[\r\n]/.test(input)) {
       return { ok: false, code: "multiline", message: "Commands must be a single line." };
     }
-    return parseResolveOutput(callLegacy(`RESOLVE\n${input}\n${serializeOperations(ops)}`), ops);
+    return parseResolveOutput(bridge.callLegacy(`RESOLVE\n${input}\n${serializeOperations(ops)}`), ops);
   };
 
   const complete = (ops: readonly OperationSpec[], prefix: string): string[] => {
     if (prefix.length > 256 || /[\r\n]/.test(prefix)) return [];
-    return parseCompleteOutput(callLegacy(`COMPLETE\n${prefix}\n${serializeOperations(ops)}`));
+    return parseCompleteOutput(bridge.callLegacy(`COMPLETE\n${prefix}\n${serializeOperations(ops)}`));
   };
 
   const search = (docs: readonly SearchDoc[], query: string, limit = 20): SearchHit[] =>
-    parseSearchOutput(callDynamic(encodeSearchPayload(docs, query, limit)));
+    parseSearchOutput(bridge.call(encodeSearchPayload(docs, query, limit)));
 
   const rank = (items: readonly RankItem[], opts: RankOptions): RankedRef[] =>
-    parseRankOutput(callDynamic(encodeRankPayload(items, opts)));
+    parseRankOutput(bridge.call(encodeRankPayload(items, opts)));
 
   const parseDiff = (rawDiff: string, maxLines = 200): ParsedDiff =>
-    parseDiffOutput(callDynamic(encodeDiffPayload(rawDiff, maxLines)));
+    parseDiffOutput(bridge.call(encodeDiffPayload(rawDiff, maxLines)));
 
   const parseMarkdown = (rawMarkdown: string): ParsedMarkdown =>
-    parseMarkdownOutput(callDynamic(encodeMarkdownPayload(rawMarkdown)));
-
-  const queryTasks = (tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult =>
-    parseTasksOutput(callDynamic(encodeTasksPayload(tasks, opts)));
+    parseMarkdownOutput(bridge.call(encodeMarkdownPayload(rawMarkdown)));
 
   const analyzeLogs = (rawLogs: string, maxEntries = 200): LogAnalysis =>
-    parseLogsOutput(callDynamic(encodeLogsPayload(rawLogs, maxEntries)));
+    parseLogsOutput(bridge.call(encodeLogsPayload(rawLogs, maxEntries)));
 
   const queryTable = (
     headers: readonly string[],
     rows: readonly (readonly string[])[],
     opts: TableQueryOptions = {},
   ): TableQueryResult =>
-    parseTableOutput(callDynamic(encodeTablePayload(headers, rows, opts)));
+    parseTableOutput(bridge.call(encodeTablePayload(headers, rows, opts)));
 
   const engine = ((routes: string[], input: string): string | undefined => {
     const res = resolve(operationsFromRoutes(routes), input);
@@ -232,7 +176,6 @@ export function resolver(module: WebAssembly.Module): CommandEngine {
   engine.rank = rank;
   engine.parseDiff = parseDiff;
   engine.parseMarkdown = parseMarkdown;
-  engine.queryTasks = queryTasks;
   engine.analyzeLogs = analyzeLogs;
   engine.queryTable = queryTable;
   return engine;

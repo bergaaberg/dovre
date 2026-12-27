@@ -30,8 +30,6 @@ mod schema;
 mod search;
 #[path = "resolve/table.rs"]
 mod table;
-#[path = "resolve/tasks.rs"]
-mod tasks;
 
 #[cfg(test)]
 #[path = "resolve/tests.rs"]
@@ -47,7 +45,6 @@ pub(crate) fn exec(input: &str) -> String {
         "RANK" => rank::do_rank(rest),
         "DIFF" => diff::do_diff(rest),
         "MARKDOWN" => markdown::do_markdown(rest),
-        "TASKS" => tasks::do_tasks(rest),
         "LOGS" => logs::do_logs(rest),
         "TABLE" => table::do_table(rest),
         "RESOLVE" | "COMPLETE" => {

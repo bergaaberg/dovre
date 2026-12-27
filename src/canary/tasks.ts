@@ -43,3 +43,14 @@ export { TASKS_MIGRATIONS, createTasksStore, type NewTaskInput, type TaskPrefs, 
 export { TASKS_OPERATIONS, tasksCanaryPack, type TasksProjectionInput } from "./tasks/project.ts";
 export { tasksContributions } from "./tasks/contributions.ts";
 export { executeTaskAction, taskStartPrompt, type RexLaunchRequest, type TaskActionDeps } from "./tasks/actions.ts";
+export {
+  createTasksEngine,
+  encodeTasksPayload,
+  parseTasksOutput,
+  type TaskQueryMatch,
+  type TaskQueryOptions,
+  type TaskQueryResult,
+  type TaskQueryRow,
+  type TaskStageCounts,
+  type TasksEngine,
+} from "./tasks/engine.ts";

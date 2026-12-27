@@ -1,4 +1,8 @@
-/** Typed TSV codec for the Rust/Wasm TASKS query engine (#718). */
+/**
+ * Standalone Wasm attachment wrapper for the Tasks pack engine (#723).
+ * Uses the shared `createWasmBridge` so `tasks.wasm` stays decoupled from core `resolve.wasm`.
+ */
+import { createWasmBridge } from "../wasm-bridge.ts";
 
 export type TaskQueryRow = {
   id: number;
@@ -42,6 +46,10 @@ export type TaskQueryMatch = {
 export type TaskQueryResult = {
   counts: TaskStageCounts;
   rows: TaskQueryMatch[];
+};
+
+export type TasksEngine = {
+  queryTasks(tasks: readonly TaskQueryRow[], opts: TaskQueryOptions): TaskQueryResult;
 };
 
 function clean(value: string | null | undefined): string {
@@ -102,4 +110,11 @@ export function parseTasksOutput(raw: string): TaskQueryResult {
     }
   }
   return { counts, rows };
+}
+
+export function createTasksEngine(module: WebAssembly.Module): TasksEngine {
+  const bridge = createWasmBridge(module);
+  return {
+    queryTasks: (tasks, opts) => parseTasksOutput(bridge.call(encodeTasksPayload(tasks, opts))),
+  };
 }

@@ -230,7 +230,7 @@ function validateLeafBlock(
     case "stream":
       return validateStreamBlock(block, path);
     case "surface":
-      return validateSurfaceBlock(block, path);
+      return validateSurfaceBlock(block, path, opts);
     case "tabs": {
       if (!Array.isArray(block.items) || block.items.length === 0 || block.items.length > BLOCK_LIMITS.maxTabs) {
         throw new Error(`Invalid tabs items at ${path}.items`);

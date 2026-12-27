@@ -5,7 +5,7 @@ import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
 import type { CanaryPack, Workspace } from "../pack.ts";
 import type { CommandEngine } from "../resolve.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
-import type { TaskRecord, TaskRunRecord } from "../tasks.ts";
+import type { TaskRecord, TaskRunRecord, TasksEngine } from "../tasks.ts";
 
 export type TasksPayload = {
   tasks: TaskRecord[];
@@ -48,6 +48,8 @@ export type CanaryHostOptions = {
   now?: () => number;
   /** Optional Rust/Wasm engine for deterministic projection ranking. */
   engine?: CommandEngine;
+  /** Optional standalone `tasks.wasm` attachment engine. */
+  tasksEngine?: TasksEngine;
 };
 
 export type CanaryHost = {

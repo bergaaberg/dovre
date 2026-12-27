@@ -25,7 +25,7 @@ import {
   type SkribbRpc,
   type SkribbSnapshot,
 } from "./skribb.ts";
-import { createTasksStore } from "./tasks.ts";
+import { createTasksEngine, createTasksStore } from "./tasks.ts";
 
 export type HostedCanaryBindings = {
   DB?: D1;
@@ -56,6 +56,8 @@ export type HostedCanaryBindings = {
 
 export type HostedCanaryWorkerOptions = {
   wasm: WebAssembly.Module;
+  /** Optional standalone `tasks.wasm` attachment module. */
+  tasksWasm?: WebAssembly.Module;
   repos?: readonly string[];
   label?: string;
   timeZone?: string;
@@ -144,6 +146,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
 
   async function init(env: HostedCanaryBindings): Promise<Runtime> {
     const engine = resolver(opts.wasm);
+    const tasksEngine = opts.tasksWasm ? createTasksEngine(opts.tasksWasm) : undefined;
     const envStrings = stringsOf(env);
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
@@ -179,6 +182,7 @@ export function createHostedCanaryWorker(opts: HostedCanaryWorkerOptions) {
       timeZone: opts.timeZone ?? env.TZ_NAME ?? "UTC",
       now,
       engine,
+      tasksEngine,
       github: ghe,
       viewerLogin: env.GITHUB_USER,
       loadCommits: ghe ? (repo) => loadGitHubCommits(ghe, repo) : undefined,

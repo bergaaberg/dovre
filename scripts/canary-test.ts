@@ -17,15 +17,21 @@ import {
 import { encodeLogsPayload, parseLogsOutput } from "../src/canary/resolve-logs.ts";
 import { encodeMarkdownPayload, parseMarkdownOutput } from "../src/canary/resolve-markdown.ts";
 import { encodeTablePayload, parseTableOutput } from "../src/canary/resolve-table.ts";
-import { encodeTasksPayload, parseTasksOutput } from "../src/canary/resolve-tasks.ts";
+import { createTasksEngine, encodeTasksPayload, parseTasksOutput } from "../src/canary/tasks/engine.ts";
 import { resolver } from "../src/canary/resolve.ts";
 
 const native = "dist/canary/resolve";
 const nativeTest = "dist/canary/resolve-test";
+const tasksNative = "dist/canary/tasks-engine";
+const tasksNativeTest = "dist/canary/tasks-engine-test";
 execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", "src/canary/resolve.rs", "-o", nativeTest], { stdio: "inherit" });
 execFileSync(nativeTest, [], { stdio: "inherit" });
 execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "src/canary/resolve.rs", "-o", native]);
+execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "--test", "src/canary/tasks/engine.rs", "-o", tasksNativeTest], { stdio: "inherit" });
+execFileSync(tasksNativeTest, [], { stdio: "inherit" });
+execFileSync("rustup", ["run", "stable", "rustc", "--edition", "2021", "src/canary/tasks/engine.rs", "-o", tasksNative]);
 const engine = resolver(new WebAssembly.Module(readFileSync("dist/canary/resolve.wasm")));
+const tasksEngine = createTasksEngine(new WebAssembly.Module(readFileSync("dist/canary/tasks.wasm")));
 const demo = catalog();
 const local = checkout(["a".repeat(40), "12345", "Commit", ""].join("\0"));
 
@@ -291,7 +297,10 @@ const addMarked = markedWasm.lines.find((l) => l.kind === "add");
 assert.ok(delMarked && delMarked.markStart === 18 && delMarked.markEnd === 25);
 assert.ok(addMarked && addMarked.markStart === 18 && addMarked.markEnd === 25);
 
-// TASKS parity (native vs Wasm).
+// Core resolve.wasm intentionally excludes pack-specific TASKS mode.
+assert.equal(execFileSync(native, { input: "TASKS\n", encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.");
+
+// Standalone tasks.wasm attachment parity (native vs Wasm).
 const taskRows = [
   { id: 1, kind: "task", status: "next", priority: "normal", due: "2027-01-10", private: false, createdBy: "alice@example.com", updatedAt: 100 },
   { id: 2, kind: "bug", status: "doing", priority: "low", due: "2027-01-05", private: false, createdBy: "alice@example.com", updatedAt: 200 },
@@ -305,8 +314,8 @@ for (const opts of [
   { viewer: "alice@example.com", sort: "stage" },
   { viewer: "bob@example.com", sort: "updated", includeClosed: true },
 ]) {
-  const tNative = execFileSync(native, { input: encodeTasksPayload(taskRows, opts), encoding: "utf8" });
-  const tWasm = engine.queryTasks(taskRows, opts);
+  const tNative = execFileSync(tasksNative, { input: encodeTasksPayload(taskRows, opts), encoding: "utf8" });
+  const tWasm = tasksEngine.queryTasks(taskRows, opts);
   assert.deepEqual(tWasm, parseTasksOutput(tNative), `TASKS parity mismatch for ${opts.sort}`);
 }
 

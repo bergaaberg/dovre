@@ -84,7 +84,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
           rexEnabled: opts.rexControlEnabled !== false,
           harnesses: opts.rexAgents,
           now: at,
-          engine: opts.engine,
+          tasksEngine: opts.tasksEngine,
         }),
       );
       contributions.push(

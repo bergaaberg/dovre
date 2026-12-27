@@ -7,14 +7,18 @@ await build({
   stdin: {
     contents: `
       import wasm from "./resolve.wasm";
+      import tasksWasm from "./tasks.wasm";
       import { canaryWorker, createHostedCanaryWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
       import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
       import { resolver } from "./src/canary/resolve.ts";
       import { renderSurface } from "./src/canary/render-surface.ts";
+      import { createSurfaceRegistry } from "./src/canary/surface-registry.ts";
+      import { createTasksEngine } from "./src/canary/tasks.ts";
       const app = canaryWorker(wasm, "fixture");
       const engine = resolver(wasm);
+      const tasksEngine = createTasksEngine(tasksWasm);
       const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
       const hosted = canaryWorker(wasm, hostedAccessAuth(async (req) => {
         const user = req.headers.get("x-test-user");
@@ -49,11 +53,13 @@ await build({
           if (!ssrHtml.includes('data-surface-ssr="true"') || !ssrHtml.includes("cx-md-check")) throw Error("ssr markdown");
           const ssrDiff = String(renderSurface({ kind: "surface", id: "d-1", mount: "diff", fallback: "--- a/f.ts\\n+++ b/f.ts\\n@@ -1,1 +1,1 @@\\n-const x = foo_old;\\n+const x = foo_new;\\n" }, engine));
           if (!ssrDiff.includes('class="cx-diff-mark"')) throw Error("ssr diff mark");
-          const tq = engine.queryTasks([
+          const tq = tasksEngine.queryTasks([
             { id: 1, kind: "task", status: "next", priority: "low", private: false, createdBy: "", updatedAt: 1 },
             { id: 2, kind: "bug", status: "next", priority: "urgent", private: false, createdBy: "", updatedAt: 2 },
           ], { viewer: "", sort: "priority" });
           if (tq.counts.open !== 2 || tq.rows[0]?.index !== 1) throw Error("tasks query");
+          const reg = createSurfaceRegistry({ parquet: (b) => "<div data-surface-ssr=\\"true\\">" + b.id + "</div>" });
+          if (!String(reg.render({ kind: "surface", id: "pq-1", mount: "parquet", fallback: "PAR1" })).includes("pq-1")) throw Error("surface registry");
           const logs = engine.analyzeLogs("INFO ok\\nERROR boom at src/a.ts:9\\n    at fn (src/b.ts:2)");
           if (logs.errors !== 1 || logs.topErrors.length !== 1) throw Error("logs");
           const ssrTerm = String(renderSurface({ kind: "surface", id: "term-1", mount: "terminal", fallback: "INFO ok\\nERROR boom at src/a.ts:9" }, engine));
@@ -91,13 +97,13 @@ await build({
     `,
     resolveDir: process.cwd(),
   },
-  external: ["./resolve.wasm", "node:*"],
+  external: ["./resolve.wasm", "./tasks.wasm", "node:*"],
   bundle: true, format: "esm", platform: "neutral", conditions: ["worker", "import"],
   outfile: "dist/canary/test.mjs",
 });
 writeFileSync("dist/canary/test.capnp", `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (services = [(name = "canary", worker = (
-  modules = [(name = "test.mjs", esModule = embed "test.mjs"), (name = "resolve.wasm", wasm = embed "resolve.wasm")],
+  modules = [(name = "test.mjs", esModule = embed "test.mjs"), (name = "resolve.wasm", wasm = embed "resolve.wasm"), (name = "tasks.wasm", wasm = embed "tasks.wasm")],
   compatibilityDate = "2026-01-01", compatibilityFlags = ["nodejs_compat"]
 ))]);`);
 execFileSync(process.env.WORKERD ?? "workerd", ["test", "dist/canary/test.capnp"], { stdio: "inherit" });

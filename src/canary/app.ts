@@ -18,6 +18,7 @@ import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { ShellPrefs } from "./prefs.ts";
 import type { CommandEngine } from "./resolve.ts";
+import type { SurfaceRegistry } from "./surface-registry.ts";
 import { canaryPage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
@@ -31,6 +32,7 @@ export function createCanary(
   act?: CanaryActionConfig,
   host?: CanaryHost,
   prefs?: ShellPrefs,
+  surfaces?: SurfaceRegistry,
 ) {
   const auth = typeof authOrToken === "string" ? localTokenAuth(authOrToken) : authOrToken;
   const currentViews = (viewer?: string) =>
@@ -211,6 +213,7 @@ export function createCanary(
           actFeedback,
           switcherOf(),
           "parseMarkdown" in resolve ? resolve : undefined,
+          surfaces,
         ),
         view ? 200 : 400,
       );
