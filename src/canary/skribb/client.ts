@@ -10,8 +10,11 @@ import {
 } from "../hosted.ts";
 import { parseSnapshot, type SkribbSnapshot, stillFresh, withKept } from "./reports.ts";
 import { type Email, parseEmail, parseSample, parseSamples, type SampleMail, type Samples } from "./reports/epost.ts";
+import { type Ai, type BriefList, type Briefs, parseAi, parseBriefs } from "./reports/ki.ts";
 import { type Customer, parseCustomer } from "./reports/kunde.ts";
 import { type Box, type Mailbox, parseMailbox } from "./reports/postboks.ts";
+import { type Live, type LiveQuery, parseLive } from "./reports/puls.ts";
+import { parseVisibility, type Visibility, type VisibilityQuery } from "./reports/synlighet.ts";
 import { parseStatusPage, type StatusPage } from "./reports/status.ts";
 import { SKRIBB_SETTINGS } from "./types.ts";
 
@@ -82,6 +85,15 @@ export function createSkribbClient(opts: SkribbClientOptions) {
     fetchSamples: (): Promise<ServiceEnvelope<Samples>> => service.getJson("/ops/email/samples", parseSamples),
     fetchSample: (id: string, example?: string): Promise<ServiceEnvelope<SampleMail>> =>
       service.getJson(`/ops/email/samples/${encodeURIComponent(id)}${example ? `?example=${encodeURIComponent(example)}` : ""}`, parseSample),
+    /** The latest rows from skribb.no, and today so far. */
+    fetchLive: (q: LiveQuery): Promise<ServiceEnvelope<Live>> => service.getJson(`/ops/live?minutes=${q.minutes}&include=${q.include}`, parseLive),
+    /** What Google shows skribb.no for, one page's searches too when it's named, and who fetches it. */
+    fetchVisibility: (q: VisibilityQuery): Promise<ServiceEnvelope<Visibility>> =>
+      service.getJson(`/ops/visibility?days=${q.days}${q.page ? `&page=${encodeURIComponent(q.page)}` : ""}`, parseVisibility),
+    fetchAi: (): Promise<ServiceEnvelope<Ai>> => service.getJson("/ops/ai", parseAi),
+    fetchBriefs: (list: BriefList): Promise<ServiceEnvelope<Briefs>> => service.getJson(`/ops/briefs?list=${list}`, parseBriefs),
+    /** Marks a brief; it never publishes the post that waits for it. */
+    moveBrief: (brief: { handle: string; slug: string; status: string }): Promise<ServiceEnvelope<Ack>> => service.postJson("/ops/briefs", brief, validateAck),
     /** What the public status page says by hand, and how its suppliers measure. */
     fetchStatus: (): Promise<ServiceEnvelope<StatusPage>> => service.getJson("/ops/status", parseStatusPage),
     publishIncident: (incident: { title: string; severity: string; services: string[]; text: string }): Promise<ServiceEnvelope<Ack>> => service.postJson("/ops/incidents", incident, validateAck),

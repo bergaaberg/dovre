@@ -35,6 +35,7 @@ export function createSkribbActionHandler(client: SkribbClient, onMutate?: () =>
     if (op === kinds.resolveIncident && id) return client.resolveIncident(id, fields.text ?? "");
     if (op === kinds.reopenIncident && id) return client.reopenIncident(id);
     if (op === kinds.deleteIncident && id) return client.deleteIncident(id);
+    if (op === kinds.moveBrief && target.handle && target.slug && status) return client.moveBrief({ handle: target.handle, slug: target.slug, status });
     return undefined;
   };
   return async (input, descriptor) => {

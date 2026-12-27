@@ -22,10 +22,12 @@ export const BLOCKS_CSS = String.raw`
 .cx-chart-x { grid-column: 2; display: flex; justify-content: space-between; gap: 10px; font: 400 12px var(--cx-sans); color: var(--cx-muted); }
 .cx-chart-axis { stroke: var(--cx-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cx-chart-line { fill: none; stroke: var(--cx-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.cx-chart-line.cx-tone-neutral { stroke: color-mix(in srgb, var(--cx-muted) 50%, transparent); }
 .cx-chart-line.cx-tone-ok { stroke: var(--cx-ok); }
 .cx-chart-line.cx-tone-warn { stroke: var(--cx-warn); }
 .cx-chart-line.cx-tone-bad { stroke: var(--cx-bad); }
 .cx-chart-dot { fill: none; stroke: var(--cx-accent); stroke-width: 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cx-chart-dot.cx-tone-neutral { stroke: color-mix(in srgb, var(--cx-muted) 50%, transparent); }
 .cx-chart-dot.cx-tone-ok { stroke: var(--cx-ok); }
 .cx-chart-dot.cx-tone-warn { stroke: var(--cx-warn); }
 .cx-chart-dot.cx-tone-bad { stroke: var(--cx-bad); }
@@ -33,10 +35,12 @@ export const BLOCKS_CSS = String.raw`
 .cx-chart-hit:hover { fill: var(--cx-accent-wash); }
 .cx-chart-key { display: inline-flex; align-items: center; gap: 6px; }
 .cx-chart-swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--cx-accent); }
+.cx-chart-swatch.cx-tone-neutral { background: color-mix(in srgb, var(--cx-muted) 50%, transparent); }
 .cx-chart-swatch.cx-tone-ok { background: var(--cx-ok); }
 .cx-chart-swatch.cx-tone-warn { background: var(--cx-warn); }
 .cx-chart-swatch.cx-tone-bad { background: var(--cx-bad); }
 .cx-chart-bar { fill: var(--cx-accent); }
+.cx-chart-bar.cx-tone-neutral { fill: color-mix(in srgb, var(--cx-muted) 50%, transparent); }
 .cx-chart-bar.cx-tone-ok { fill: var(--cx-ok); }
 .cx-chart-bar.cx-tone-warn { fill: var(--cx-warn); }
 .cx-chart-bar.cx-tone-bad { fill: var(--cx-bad); }

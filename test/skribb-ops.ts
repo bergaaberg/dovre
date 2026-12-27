@@ -12,7 +12,7 @@ export const NOW = Date.UTC(2026, 11, 27, 10, 5);
 const DAY = 86_400_000;
 export const at = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString();
 /** D1's own way of writing a time, which some of Skribb's columns use. */
-const sql = (daysAgo: number) => at(daysAgo).slice(0, 19).replace("T", " ");
+export const sql = (daysAgo: number) => at(daysAgo).slice(0, 19).replace("T", " ");
 
 const writer = (id: string, displayName: string, created: number, seen: number | null, more: Partial<Writer> = {}): Writer => ({
   id, handle: id, displayName, email: `${id}@example.com`, status: "active", deletedAt: null, purgeAfter: null,

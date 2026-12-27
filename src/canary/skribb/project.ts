@@ -11,15 +11,16 @@ import { customerLoader, lookupView, type ReadCustomer } from "./customer.ts";
 import { boxOf, mailboxLoader, type ReadMailbox, recordView } from "./mailbox.ts";
 import { emailLoader, type ReadEmail, sampleBase, windowOf } from "./email.ts";
 import { incidentBase, type ReadStatus, statusLoader } from "./incidents.ts";
+import { briefBase, pagesLoader, pageTab, type ReadPages } from "./pages.ts";
 import { clock, kroner, plural, timeOf } from "./format.ts";
 import { dataOf } from "./reports/area.ts";
+import { SKRIBB_OPERATIONS } from "./operations.ts";
 import type { Helse } from "./reports/helse.ts";
 import type { SkribbSnapshot } from "./reports.ts";
 import {
   ACCOUNT_TYPES,
   ACCOUNT_VIEWS,
   SKRIBB_DEFAULT_CLICKS,
-  SKRIBB_OPERATIONS,
   SKRIBB_SETTINGS,
   SKRIBB_TABS,
   type SkribbTab,
@@ -42,13 +43,15 @@ export type SkribbProjectionInput = {
   readStatus?: ReadStatus;
   /** Reads the email figures and the sample mails when their pages are opened. */
   readEmail?: ReadEmail;
+  /** Reads Live, Visibility, AI and the image briefs when they're opened. */
+  readPages?: ReadPages;
 };
 
 const IDENTITY = {
   id: "skribb",
   name: "Skribb",
   icon: "chart",
-  about: "Skribb's health, status page, accounts, revenue, growth, domains, email and mailbox, read through the SKRIBB service binding.",
+  about: "What's happening at Skribb: live visits, health, status page, accounts, revenue, growth, visibility, domains, email, mailbox and AI, read through the SKRIBB service binding.",
 } as const;
 
 /** What stands wrong with the platform. Failing jobs, not ones whose window is too short to say. */
@@ -92,6 +95,8 @@ export function skribbContributions(input: SkribbProjectionInput): PackContribut
 
 /** Which tab a command opens, and the account filter that goes with it. */
 function parse(command: string): { tab: SkribbTab; pick?: AccountPick } | undefined {
+  const read = pageTab(command);
+  if (read) return { tab: read };
   const tab = /^packs skribb tab ([a-z]+)$/.exec(command)?.[1];
   if (tab) return SKRIBB_TABS.some((t) => t.id === tab) ? { tab: tab as SkribbTab } : undefined;
   if (boxOf(command)) return { tab: "mailbox" };
@@ -183,6 +188,7 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     ...(input.readMailbox ? [mailboxLoader(ctx, input.readMailbox)] : []),
     ...(input.readStatus ? [statusLoader(ctx, input.readStatus)] : []),
     ...(input.readEmail ? [emailLoader(ctx, input.readEmail)] : []),
+    ...(input.readPages ? [pagesLoader(ctx, input.readPages)] : []),
     ...(input.readCustomer ? [customerLoader(ctx, input.readCustomer)] : []),
   ];
 
@@ -203,7 +209,7 @@ export function skribbCanaryPack(input: SkribbProjectionInput): CanaryPack {
     },
     resolveView(command: string, view: View): View | undefined {
       const to = parse(command);
-      if (!to) return lookupView(command, view) ?? recordView(command, view) ?? incidentBase(command, view) ?? sampleBase(command, view);
+      if (!to) return lookupView(command, view) ?? recordView(command, view) ?? incidentBase(command, view) ?? sampleBase(command, view) ?? briefBase(command, view);
       const title = `Skribb · ${SKRIBB_TABS.find((t) => t.id === to.tab)!.label}`;
       return { ...view, command, title, summary, sections: to.tab === "accounts" ? listed(view, to.pick) : [], blocks: page(to.tab, to.pick) };
     },

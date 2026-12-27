@@ -7,7 +7,7 @@ export const liveScript = String.raw`
 const liveRoot = document.querySelector(".cx");
 const liveBanner = document.querySelector("#cx-live-status");
 if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
-  let es, reconnectTimer, retryMs = 1000, refreshSeq = 0, refreshing = false, queued = false;
+  let es, reconnectTimer, retryMs = 1000, refreshSeq = 0, refreshing = false, queued = false, refreshedAt = Date.now();
   function setLiveStatus(text) {
     if (liveBanner) liveBanner.textContent = text;
   }
@@ -83,6 +83,7 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
     if (writing()) return;
     if (refreshing) { queued = true; return; }
     refreshing = true;
+    refreshedAt = Date.now();
     const seq = ++refreshSeq;
     const startedAt = location.href;
     const scrollY = window.scrollY;
@@ -148,6 +149,11 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       if (queued) { queued = false; refreshWorkspace(); }
     }
   }
+  // A page that changes by the minute looks again by itself, but not while it's out of sight.
+  setInterval(() => {
+    const every = Number(document.querySelector(".cx-frame main")?.dataset.every);
+    if (every && !document.hidden && Date.now() - refreshedAt >= every * 1000) refreshWorkspace();
+  }, 1000);
   function connect() {
     es?.close();
     ridge.sync("connecting");
