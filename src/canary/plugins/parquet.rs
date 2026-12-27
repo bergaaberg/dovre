@@ -494,7 +494,8 @@ fn parse_file_meta(bytes: &[u8]) -> Result<FileMeta, (&'static str, &'static str
         return Err(("invalid_magic", "Missing trailing PAR1 magic bytes."));
     }
     let footer_len = u32::from_le_bytes([bytes[len - 8], bytes[len - 7], bytes[len - 6], bytes[len - 5]]) as usize;
-    if footer_len == 0 || footer_len + 8 > len {
+    // Subtract, never add: a length from the file can overflow usize on wasm32.
+    if footer_len == 0 || footer_len > len - 8 {
         return Err(("invalid_footer", "Parquet footer length is out of bounds."));
     }
     let full_file = len >= 12 && &bytes[..4] == b"PAR1";
@@ -782,7 +783,7 @@ fn decode_column_sample(
             return Err("truncated_def_levels".to_string());
         }
         let dl_len = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
-        if 4 + dl_len > payload.len() {
+        if dl_len > payload.len() - 4 {
             return Err("truncated_def_levels".to_string());
         }
         let defs = decode_def_levels_bit1(&payload[4..4 + dl_len], want).map_err(|e| e.to_string())?;
@@ -830,7 +831,7 @@ fn decode_column_sample(
                 let l = payload.get(vpos..vpos + 4).ok_or_else(|| "truncated_len".to_string())?;
                 vpos += 4;
                 let blen = u32::from_le_bytes([l[0], l[1], l[2], l[3]]) as usize;
-                let s = payload.get(vpos..vpos + blen).ok_or_else(|| "truncated_bytes".to_string())?;
+                let s = payload.get(vpos..).and_then(|rest| rest.get(..blen)).ok_or_else(|| "truncated_bytes".to_string())?;
                 vpos += blen;
                 match std::str::from_utf8(s) {
                     Ok(txt) => clean_field(txt),

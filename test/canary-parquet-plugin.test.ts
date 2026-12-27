@@ -167,3 +167,13 @@ test("parquetPlugin integrates with workspace, resolve.wasm, openView, and preve
   const traversal = core.resolve(ws.operations, "packs parquet file ../secret.parquet");
   assert.equal(traversal.ok, false);
 });
+
+test("a footer length that would overflow on wasm32 is refused, not a crash", () => {
+  const bytes = new Uint8Array(16);
+  bytes.set([0x50, 0x41, 0x52, 0x31], 0);
+  bytes.set([0xff, 0xff, 0xff, 0xff], 8);
+  bytes.set([0x50, 0x41, 0x52, 0x31], 12);
+  const res = parquetEngine.inspectBytes(bytes);
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.equal(res.code, "invalid_footer");
+});
