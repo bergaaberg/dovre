@@ -144,6 +144,8 @@ export function canaryPage(
       ${step(-1, "Previous")}<small>${index + 1} / ${commands.length}</small>${step(1, "Next")}
     </nav>`;
   };
+  /** On a long record the actions, and what the last one did, would be out of sight at the end. */
+  const long = (v.blocks?.length ?? 0) > 4;
   const actions = () => {
     if (!v.rex && v.actions?.length) {
       return renderActions(v.actions, {
@@ -152,6 +154,7 @@ export function canaryPage(
         feedback: actFeedback,
         skin,
         from: inspect?.source.command,
+        menu: long,
       });
     }
     if (!v.rex) return "";
@@ -173,8 +176,6 @@ export function canaryPage(
         ${ConfirmSubmit({ label, question, kind: "agents.rex", primary: true, more: "" })}
       </form></div>`;
   };
-  /** On a long record the actions, and what the last one did, would be out of sight at the end. */
-  const long = (v.blocks?.length ?? 0) > 4;
   /** A short record without a list beside it is read first and acted on after, like one with. */
   const after = !inspect && v.layout === "detail" && !long;
   const layout = () => {

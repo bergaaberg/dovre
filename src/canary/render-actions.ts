@@ -1,7 +1,8 @@
 /**
  * Renderer for 1C `ActionDescriptor[]` confirmation cards (#663).
  *
- * Workspace renders confirmed `POST /act` forms using `ConfirmSubmit`.
+ * Workspace renders confirmed `POST /act` forms using `ConfirmSubmit`. On a record with much
+ * to read they wait behind one "Actions" button, so the record comes first.
  * Terminal renders read-only hints only — never executes or renders write forms.
  */
 import { html } from "../html.ts";
@@ -37,6 +38,8 @@ export function renderActions(
     feedback?: ActionFeedback;
     skin?: CanarySkin;
     from?: string;
+    /** Behind one "Actions" button, for a record with much to read. */
+    menu?: boolean;
   },
 ): Child {
   if (actions.length === 0) return "";
@@ -45,11 +48,7 @@ export function renderActions(
       html`<div class="cx-line"><span>${a.label}<small>Requires confirmation in Workspace</small></span></div>`,
     )}</section>`;
   }
-  return html`<div class="cx-rex">
-    ${opts.feedback
-      ? html`<p role="${opts.feedback.ok ? "status" : "alert"}" class="${opts.feedback.ok ? "cx-tone-ok" : "cx-tone-bad"}">${opts.feedback.message}</p>`
-      : ""}
-    <div class="cx-actions">${actions.map((a) => html`<form method="post" action="/act" class="cx-action-form">
+  const form = (a: ActionDescriptor) => html`<form method="post" action="/act" class="cx-action-form">
       <input type="hidden" name="command" value="${opts.command}">
       <input type="hidden" name="actionId" value="${a.id}">
       <input type="hidden" name="op" value="${a.op}">
@@ -66,6 +65,12 @@ export function renderActions(
         danger: a.tone === "bad",
         more: "",
       })}
-    </form>`)}</div>
+    </form>`;
+  const list = html`<div class="cx-actions">${actions.map(form)}</div>`;
+  return html`<div class="cx-rex">
+    ${opts.feedback
+      ? html`<p role="${opts.feedback.ok ? "status" : "alert"}" class="${opts.feedback.ok ? "cx-tone-ok" : "cx-tone-bad"}">${opts.feedback.message}</p>`
+      : ""}
+    ${opts.menu ? html`<details class="cx-act-menu"><summary>Actions</summary>${list}</details>` : list}
   </div>`;
 }
