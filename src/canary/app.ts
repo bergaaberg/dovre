@@ -233,7 +233,8 @@ export function createWorkspaceApp(
       );
     });
   }
-  app.onError((_err, c) => {
+  app.onError((err, c) => {
+    console.error("Request failed:", err);
     if (c.req.path.startsWith("/api/")) {
       return c.json({ error: "Internal workspace error.", code: "internal_error" }, 500);
     }
