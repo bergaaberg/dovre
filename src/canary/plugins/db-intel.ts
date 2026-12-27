@@ -1,4 +1,5 @@
 /** Cached D1/SQLite schema reader and read-only SQL assist handler (#747). */
+import { enrichSql } from "./db-suggestions.ts";
 import type { D1 } from "../../db.ts";
 import type { PackAssistHandler, PackFormatHandler } from "../pack.ts";
 import type { DbEngine, SqlSchemaCatalog, SqlSchemaColumn, SqlSchemaTable } from "./db-engine.ts";
@@ -12,7 +13,7 @@ const FAILED_READ_TTL_MS = 2_000;
 
 export const SQL_QUICK_KEYS: readonly string[] = ["*", "=", "!=", "''", "()", ",", "LIMIT 25"];
 
-type MasterObjRow = { name: string; type: string };
+type MasterObjRow = { name: string; type: string; definition?: string };
 type PragmaColRow = { name: string; type: string | null };
 
 function quoteIdent(name: string): string {
@@ -54,7 +55,7 @@ export function createDbSchemaCache(
     const master = await safeRead("sqlite_master", () =>
       db
         .prepare(
-          `SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND ${USER_OBJECT} ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name LIMIT ${MAX_SCHEMA_TABLES}`,
+          `SELECT name, type, CASE WHEN type = 'table' THEN substr(sql, 1, 16384) END AS definition FROM sqlite_master WHERE type IN ('table', 'view') AND ${USER_OBJECT} ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name LIMIT ${MAX_SCHEMA_TABLES}`,
         )
         .all<MasterObjRow>(),
     );
@@ -79,7 +80,19 @@ export function createDbSchemaCache(
       }),
     );
 
-    return { tables, columns: colLists.flat() };
+    // Only offer bounded literal lists, never arbitrary expressions or view SQL.
+    const choices = new Map<string, string[]>();
+    for (const { name, definition } of master?.results ?? []) {
+      if (!definition || /--|\/\*/.test(definition)) continue;
+      for (const [, field, list] of definition.matchAll(/\bCHECK\s*\(\s*(\w+)\s+IN\s*\(([^()]{1,512})\)\s*\)/gi)) {
+        const values = list!.split(",").map(v => v.trim());
+        if (values.length <= 16 && values.every(v => /^('[\w .-]{1,48}'|-?\d+)$/.test(v))) {
+          choices.set(name + "." + field!.toLowerCase(), values);
+        }
+      }
+    }
+    const schema = { tables, columns: colLists.flat(), choices };
+    return schema;
   }
 
   return {
@@ -113,6 +126,7 @@ export function createDbAssistHandler(
     if (input.action !== "sql") return undefined;
     const schema = await cache.get();
     const res = dbEngine.completeSql(input.text, input.cursor, schema);
+    await enrichSql(db, schema, input.text, res);
     return {
       replaceStart: res.replaceStart,
       replaceEnd: res.replaceEnd,

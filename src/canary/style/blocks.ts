@@ -165,6 +165,32 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-assist-key { min-height: 30px; padding: 4px 10px; border: 1px solid var(--cx-edge); border-radius: 6px; background: var(--cx-fill); color: var(--cx-ink); font: 500 12px/1.2 var(--cx-mono); cursor: pointer; white-space: nowrap; }
 .cx-assist-key:hover { background: var(--cx-accent-wash); }
 .cx-assist-fmt { border-color: var(--cx-accent); color: var(--cx-accent); background: var(--cx-accent-wash); }
+/* The hidden copy anchors suggestions without changing textarea selection or undo. */
+.cx-sql-editor { position: relative; display: block; }
+.cx .cx-sql-editor textarea.cx-assist-input { display: block; min-height: 216px; padding: 12px 14px; font: 400 14px/1.5 var(--cx-mono); }
+.cx-sql-editor .cx-sql-mirror { position: absolute; inset: 0; padding: 12px 14px; pointer-events: none; overflow: hidden; color: transparent; font: 400 14px/1.5 var(--cx-mono); white-space: pre-wrap; overflow-wrap: break-word; }
+.cx-sql-caret { anchor-name: --sql-caret; display: inline-block; height: 1em; vertical-align: text-bottom; }
+.cx-sql-ghost { color: var(--cx-muted); background: var(--cx-accent-wash); }
+.cx-sql-assist { anchor-scope: --sql-caret; }
+.cx .cx-sql-assist .cx-sql-mode { align-self: flex-start; font: 500 12px var(--cx-sans); }
+.cx-sql-assist .cx-assist-detail { white-space: normal; overflow-wrap: break-word; min-width: 0; flex: 0 1 auto; }
+.cx-sql-assist .cx-assist-opt { white-space: normal; }
+.cx-sql-assist .cx-assist-opt[aria-selected="true"] { background: var(--cx-accent-wash); }
+.cx-sql-assist .cx-sql-mode[aria-pressed="true"] { background: var(--cx-accent); color: var(--cx-accent-ink); }
+@media (max-width: 760px) {
+  .cx .cx-sql-editor textarea.cx-assist-input, .cx-sql-editor .cx-sql-mirror { font-size: 16px; }
+  .cx-sql-assist .cx-assist-opt { max-width: 100%; }
+}
+@media (min-width: 761px) {
+  .cx-sql-inline .cx-assist-opt[aria-selected="false"] { display: none; }
+  @supports (anchor-scope: --sql-caret) and (top: anchor(bottom)) {
+    .cx-sql-assist:not(.cx-sql-inline) .cx-assist-ribbon {
+      position: absolute; position-anchor: --sql-caret; z-index: 6;
+      top: calc(anchor(bottom) + 5px); left: clamp(0px, anchor(left), max(0px, 100% - 400px));
+      width: min(400px, 100%); max-height: 196px; background: var(--cx-raised); box-shadow: var(--cx-shadow);
+    }
+  }
+}
 .cx-assist-status { font: 400 12px/1.4 var(--cx-sans); color: var(--cx-muted); }
 .cx-assist-status[data-tone="bad"] { color: var(--cx-bad); }
 .cx-assist-status[hidden] { display: none; }

@@ -42,6 +42,45 @@ function mountAssistInputs(root) {
     status.setAttribute("role", "status");
     status.hidden = true;
 
+    const sql = action === "sql" && el.tagName === "TEXTAREA";
+    const mirror = document.createElement("span");
+    const mark = document.createElement("span");
+    const ghost = document.createElement("span");
+    let inline = false;
+    if (sql) {
+      const editor = document.createElement("span");
+      editor.className = "cx-sql-editor";
+      mirror.className = "cx-sql-mirror";
+      mirror.setAttribute("aria-hidden", "true");
+      mark.className = "cx-sql-caret";
+      ghost.className = "cx-sql-ghost";
+      const label = wrap.closest("label");
+      if (label) {
+        el.id ||= uid;
+        label.htmlFor = el.id;
+      }
+      el.setAttribute("aria-label", "SQL");
+      el.before(editor);
+      editor.append(el, mirror);
+      const mode = document.createElement("button");
+      mode.type = "button";
+      mode.className = "cx-assist-key cx-sql-mode";
+      mode.textContent = "Inline predictions";
+      mode.setAttribute("aria-pressed", String(inline));
+      mode.addEventListener("pointerdown", e => e.preventDefault());
+      mode.addEventListener("click", () => {
+        inline = !inline;
+        wrap.classList.toggle("cx-sql-inline", inline);
+        mode.setAttribute("aria-pressed", String(inline));
+        el.setAttribute("aria-autocomplete", inline ? "both" : "list");
+        el.focus({ preventScroll: true });
+        if (isFresh() && !ribbon.hidden) preview();
+        else scheduleFetch(0);
+      });
+      wrap.prepend(mode);
+      wrap.classList.add("cx-sql-assist");
+      el.addEventListener("scroll", () => { mirror.scrollTop = el.scrollTop; });
+    }
     wrap.appendChild(ribbon);
     wrap.appendChild(tools);
     if (canFormat) wrap.appendChild(status);
@@ -59,7 +98,23 @@ function mountAssistInputs(root) {
     let navigated = false;
     let renderedQuick = null;
 
+    // Mirror the textarea's line wrapping without touching its value or undo history.
+    function preview() {
+      if (!sql) return;
+      const cursor = el.selectionStart;
+      const head = el.value.slice(0, cursor);
+      const tail = el.value.slice(cursor);
+      const typed = head.slice(replaceStart);
+      const insert = items[Math.max(0, activeIdx)]?.insert || "";
+      const fits = inline && head && replaceEnd === cursor && (!tail || tail.startsWith("\n")) &&
+        insert.toLowerCase().startsWith(typed.toLowerCase());
+      ghost.textContent = fits ? insert.slice(typed.length).split("\n")[0] : "";
+      mirror.replaceChildren(head, mark, ghost, tail, "\u200b");
+      mirror.scrollTop = el.scrollTop;
+    }
+
     function hideRibbon() {
+      mirror.replaceChildren();
       ribbon.hidden = true;
       activeIdx = -1;
       navigated = false;
@@ -80,10 +135,12 @@ function mountAssistInputs(root) {
       return Boolean(madeFor) && el.value === madeFor.text && el.selectionStart === madeFor.cursor && el.selectionEnd === madeFor.cursor;
     }
 
-    /** Tab with nothing picked finishes the word being typed, and otherwise leaves the field. */
+    /** Tab accepts a visible prediction, a relationship, a constrained value or a word prefix. */
     function tabCompletes() {
       const item = items[0];
       if (ribbon.hidden || !item || !isFresh()) return false;
+      if (sql && (ghost.textContent || ["join", "value"].includes(item.kind) ||
+          el.value.slice(0, el.selectionStart).endsWith("."))) return true;
       const typed = el.value.slice(replaceStart, replaceEnd).toLowerCase();
       return typed !== "" && String(item.label || "").toLowerCase().startsWith(typed) && String(item.insert || "").trim().toLowerCase() !== typed;
     }
@@ -93,9 +150,10 @@ function mountAssistInputs(root) {
       opts.forEach((btn, i) => btn.setAttribute("aria-selected", i === idx ? "true" : "false"));
       activeIdx = idx;
       if (fromArrow) navigated = true;
+      preview();
       if (idx >= 0 && opts[idx]) {
         el.setAttribute("aria-activedescendant", opts[idx].id);
-        opts[idx].scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (fromArrow) opts[idx].scrollIntoView({ block: "nearest", inline: "nearest" });
       } else {
         el.removeAttribute("aria-activedescendant");
       }
@@ -268,6 +326,7 @@ function mountAssistInputs(root) {
       });
       ribbon.replaceChildren(frag);
       ribbon.hidden = false;
+      if (sql) setActive(0, false);
       el.setAttribute("aria-expanded", "true");
     }
 
@@ -291,7 +350,7 @@ function mountAssistInputs(root) {
         const tabbed = tabWaits;
         tabWaits = false;
         // Nothing for this text: the last suggestions belong to another one.
-        if (!data || !Array.isArray(data.items) || document.activeElement !== el) {
+        if (!data || !Array.isArray(data.items) || document.activeElement !== el || el.value !== text || el.selectionStart !== cursor || el.selectionEnd !== cursor) {
           renderItems([]);
           return;
         }
@@ -308,6 +367,8 @@ function mountAssistInputs(root) {
 
     function scheduleFetch(delayMs) {
       clearTimeout(timer);
+      ctl?.abort();
+      hideRibbon();
       pending = true;
       timer = setTimeout(runFetch, delayMs);
     }
@@ -330,6 +391,12 @@ function mountAssistInputs(root) {
     });
     el.addEventListener("keydown", e => {
       if (e.isComposing) return;
+      if (e.key === "Escape" && (!ribbon.hidden || pending)) {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+        return;
+      }
       if (canFormat && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyF" || e.key.toLowerCase() === "f")) {
         e.preventDefault();
         runFormat();
@@ -354,7 +421,8 @@ function mountAssistInputs(root) {
         scheduleFetch(0);
         return;
       }
-      if (ribbon.hidden || !items.length) return;
+      if (ribbon.hidden || !items.length || !isFresh()) return;
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setActive((activeIdx + 1) % items.length, true);
@@ -372,9 +440,6 @@ function mountAssistInputs(root) {
       } else if (e.key === "Enter" && navigated && activeIdx >= 0) {
         e.preventDefault();
         acceptItem(activeIdx);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        dismiss();
       }
     });
     el.addEventListener("blur", () => {
