@@ -121,6 +121,16 @@ export {
   type ParquetPluginOptions,
   type ParquetSource,
 } from "./plugins/parquet.ts";
+export {
+  hasTrailingPar1,
+  isValidParquetFileName,
+  r2ParquetSource,
+  readParquetFooterLen,
+  type R2Bucket,
+  type R2Object,
+  type R2ObjectBody,
+  type R2ParquetSourceOptions,
+} from "./plugins/parquet-sources.ts";
 
 export function defaultSurfacePlugins(modules: {
   markdown?: WebAssembly.Module;

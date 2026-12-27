@@ -11,6 +11,7 @@ import {
 import { createTableEngine, type TableEngine } from "./table.ts";
 
 const FILE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const FALLBACK_CTRL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g;
 
 export type ParquetFileRef = { name: string; bytes?: number; note?: string };
 export type ParquetSource = {
@@ -219,6 +220,22 @@ export function parquetPack(opts: ParquetPackOptions): Pack {
             return { id: `row-${ri}`, cells };
           }),
         });
+        if (opts.tableEngine) {
+          const csv = opts.tableEngine.queryTable(sample.headers, sample.rows, {
+            emitCsv: true,
+            safeCsv: true,
+          }).csv;
+          const fallback = csv?.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
+          if (fallback?.trim()) {
+            blocks.push({
+              kind: "surface",
+              id: "parquet-csv",
+              mount: "terminal",
+              title: "Safe CSV",
+              fallback,
+            });
+          }
+        }
       }
     }
 

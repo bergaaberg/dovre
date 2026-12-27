@@ -17,6 +17,8 @@ import type { Pack } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
 import { createDbPluginBundle } from "./plugins/db.ts";
+import { parquetPlugin } from "./plugins/parquet.ts";
+import { r2ParquetSource, type R2Bucket } from "./plugins/parquet-sources.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import {
@@ -47,6 +49,9 @@ export type HostedBindings = {
   CANARY_REPOS?: string;
   /** Skribb's RPC `Ops` entrypoint, or anything that answers `/ops/*` over HTTP. */
   SKRIBB?: ServiceBinding | SkribbRpc;
+  /** Optional R2 bucket exposed read-only through `parquetPlugin` when `parquetWasm` is set. */
+  PARQUET_BUCKET?: R2Bucket;
+  PARQUET_PREFIX?: string;
   OPS_JOBS?: string;
   SKRIBB_OPS_SECRET?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -66,6 +71,11 @@ export type HostedWorkerOptions = {
    */
   dbWasm?: WebAssembly.Module;
   tableWasm?: WebAssembly.Module;
+  /**
+   * Optional `parquet.wasm`: adds the read-only Parquet explorer pack over `env.PARQUET_BUCKET`,
+   * and nothing else's. `tableWasm` adds Safe CSV export.
+   */
+  parquetWasm?: WebAssembly.Module;
   /** Optional Plugins contributing SSR surfaces (markdown, diff, terminal, sql, parquet) and/or packs. */
   plugins?: readonly Plugin[];
   repos?: readonly string[];
@@ -160,7 +170,17 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     const dbBundle = opts.dbWasm && env.DB
       ? createDbPluginBundle({ wasm: opts.dbWasm, db: env.DB, tableWasm: opts.tableWasm })
       : undefined;
-    const plugins = dbBundle ? [...(opts.plugins ?? []), dbBundle.plugin] : opts.plugins;
+    const parquetPlg = opts.parquetWasm && env.PARQUET_BUCKET
+      ? parquetPlugin({
+          wasm: opts.parquetWasm,
+          source: r2ParquetSource(env.PARQUET_BUCKET, { prefix: env.PARQUET_PREFIX }),
+          tableWasm: opts.tableWasm,
+        })
+      : undefined;
+    const extraPlugins: Plugin[] = [...(opts.plugins ?? [])];
+    if (dbBundle) extraPlugins.push(dbBundle.plugin);
+    if (parquetPlg) extraPlugins.push(parquetPlg);
+    const plugins = extraPlugins.length > 0 ? extraPlugins : undefined;
     const envStrings = stringsOf(env);
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
