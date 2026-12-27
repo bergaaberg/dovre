@@ -105,5 +105,7 @@ export const SHELL_CSS = String.raw`
 .cx-live-banner { padding: 8px 24px; background: var(--cx-accent-wash); border-bottom: 1px solid var(--cx-edge); color: var(--cx-ink); font: 500 13px/1.4 var(--cx-sans); }
 .cx-live-banner a { display: inline; padding: 0; min-height: 0; color: var(--cx-accent); text-decoration: underline; }
 .cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: 7px; white-space: nowrap; }
-@media(max-width: 780px) { .cx-skin-toggle { display: none; } }
+.cx-checkout-form { display: flex; align-items: center; gap: 6px; }
+.cx-checkout-form select { min-height: 38px; padding: 6px 8px; border: 1px solid var(--cx-edge); border-radius: 7px; background: var(--cx-bg); color: inherit; font: 500 13px var(--cx-mono); max-width: 180px; }
+@media(max-width: 780px) { .cx-skin-toggle, .cx-checkout-form { display: none; } }
 `;

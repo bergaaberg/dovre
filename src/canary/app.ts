@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { strictOrigin } from "../strict.ts";
+import type { CanaryHost } from "./host.ts";
 import type { RexDesk } from "./rex.ts";
 import { getCookie, setCookie } from "hono/cookie";
 import { isLocal, sameSecret } from "../access.ts";
@@ -12,7 +13,7 @@ import { completeFallback } from "./operations.ts";
 import { viewFor } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { CommandEngine } from "./resolve.ts";
-import { canaryPage, normalizeSkin } from "./view.ts";
+import { canaryPage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
 
@@ -23,7 +24,18 @@ export function createCanary(
   initial = catalog(),
   desk?: RexDesk,
   act?: CanaryActionConfig,
+  host?: CanaryHost,
 ) {
+  const currentViews = () => host?.current() ?? desk?.current() ?? initial;
+  const liveHub = host?.hub ?? desk?.hub;
+  const hasSwitcher = Boolean(host && host.checkouts().length > 1);
+  const switcherOf = (): CheckoutSwitcher | undefined => {
+    if (!host || host.checkouts().length <= 1) return undefined;
+    return {
+      active: host.activeCheckout()?.repo ?? host.scope().activeRepo ?? "",
+      options: host.checkouts().map((c) => ({ repo: c.repo, label: c.label ?? c.repo })),
+    };
+  };
   const app = new Hono<{ Variables: { clicks: Map<string, string> } }>();
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -31,7 +43,8 @@ export function createCanary(
     c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     const isRexPost = desk && c.req.method === "POST" && c.req.path === "/rex";
     const isActPost = act && c.req.method === "POST" && c.req.path === "/act";
-    const action = isRexPost || isActPost;
+    const isCheckoutPost = hasSwitcher && c.req.method === "POST" && c.req.path === "/checkout";
+    const action = isRexPost || isActPost || isCheckoutPost;
     if (!isLocal(c.req.raw) || (!action && !["GET","HEAD"].includes(c.req.method))) return c.notFound();
     if (c.req.path === "/login" && sameSecret(c.req.query("tk"), token)) {
       setCookie(c, "dovre_canary", token, { httpOnly: true, sameSite: "Strict", path: "/" });
@@ -40,7 +53,7 @@ export function createCanary(
     if (!sameSecret(getCookie(c, "dovre_canary"), token)) return c.notFound();
     await next();
   });
-  if (desk || act) {
+  if (desk || act || hasSwitcher) {
     app.use("*", contextStorage(), async (c, next) => {
       // no-referrer makes Chromium send Origin: null for form posts. Keep login URLs private.
       if (c.req.path === "/") c.header("Referrer-Policy", "same-origin");
@@ -60,10 +73,26 @@ export function createCanary(
       return c.redirect("/?" + query, 303);
     });
   }
+  if (hasSwitcher && host) {
+    app.post("/checkout", strictOrigin, async c => {
+      if (!c.req.header("content-type")?.startsWith("application/x-www-form-urlencoded")) return c.notFound();
+      const data = new URLSearchParams(await c.req.text());
+      await host.selectCheckout(data.get("repo") ?? "");
+      const rawQ = (data.get("q") ?? "now").trim();
+      const safeQ = rawQ && rawQ.length <= 250 && !/[\r\n]/.test(rawQ) ? rawQ : "now";
+      const query = new URLSearchParams({
+        q: safeQ,
+        mode: data.get("mode") === "terminal" ? "terminal" : "workspace",
+      });
+      const skin = normalizeSkin(data.get("skin") ?? undefined);
+      if (skin !== "editorial") query.set("skin", skin);
+      return c.redirect("/?" + query, 303);
+    });
+  }
   if (act) {
     app.post("/act", strictOrigin, async c => {
       if (!c.req.header("content-type")?.startsWith("application/x-www-form-urlencoded")) return c.notFound();
-      const views = desk?.current() ?? initial;
+      const views = currentViews();
       const data = new URLSearchParams(await c.req.text());
       const result = await dispatchCanaryAction(views, data, act.handle, { db: act.db });
       if (result.redirect && result.redirect.startsWith("/")) return c.redirect(result.redirect, 303);
@@ -79,11 +108,11 @@ export function createCanary(
       return c.redirect("/?" + query, 303);
     });
   }
-  if (desk?.hub) attachCanaryEvents(app, desk.hub);
+  if (liveHub) attachCanaryEvents(app, liveHub);
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
   app.get("/api/complete", c => {
-    const views = desk?.current() ?? initial;
+    const views = currentViews();
     const prefix = c.req.query("q") ?? "";
     const completions = "complete" in resolve
       ? resolve.complete(views.operations, prefix)
@@ -92,7 +121,7 @@ export function createCanary(
   });
   for (const path of ["/", "/api/view"]) {
     app.get(path, c => {
-      const views = desk?.current() ?? initial;
+      const views = currentViews();
       const raw = c.req.query("q") ?? "now";
       const result = "resolve" in resolve
         ? resolve.resolve(views.operations, raw)
@@ -128,8 +157,9 @@ export function createCanary(
           desk && c.req.query("rex"),
           errorMessage,
           normalizeSkin(c.req.query("skin")),
-          Boolean(desk?.hub),
+          Boolean(liveHub),
           actFeedback,
+          switcherOf(),
         ),
         view ? 200 : 400,
       );

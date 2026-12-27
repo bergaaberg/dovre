@@ -2,8 +2,15 @@ import type { Logged } from "../../actions/deploys.ts";
 import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
-import type { Workspace } from "../pack.ts";
+import type { CanaryPack, Workspace } from "../pack.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
+import type { TaskRecord, TaskRunRecord } from "../tasks.ts";
+
+export type TasksPayload = {
+  tasks: TaskRecord[];
+  runs: TaskRunRecord[];
+  blockedIds?: ReadonlySet<number>;
+};
 
 export type CheckoutTarget = {
   repo: string;
@@ -21,10 +28,13 @@ export type CanaryHostOptions = {
   loadGit?: (checkout: CheckoutTarget) => Promise<string>;
   github?: Pick<Ghe, "rest">;
   viewerLogin?: string;
+  viewer?: string;
   loadDeploys?: (repos: readonly string[]) => Promise<Deploy[]>;
   loadDeployLog?: () => Promise<Logged[]>;
   approveDeploys?: boolean;
+  loadTasks?: () => Promise<TasksPayload>;
   loadSessions?: () => Promise<AgentSessionRecord[]>;
+  extraPacks?: () => readonly CanaryPack[];
   rexAgents?: readonly AgentHarness[];
   rexControlEnabled?: boolean;
   timeZone?: string;
