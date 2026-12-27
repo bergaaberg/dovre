@@ -4,6 +4,7 @@
  */
 import type { SettingField } from "../hosted.ts";
 import type { OperationSpec } from "../operations.ts";
+import { EMAIL_WINDOWS } from "./reports/epost.ts";
 import { BOXES } from "./reports/postboks.ts";
 
 export const SKRIBB_TABS = [
@@ -14,6 +15,7 @@ export const SKRIBB_TABS = [
   { id: "revenue", label: "Revenue" },
   { id: "growth", label: "Growth" },
   { id: "domains", label: "Domains" },
+  { id: "email", label: "Email" },
   { id: "mailbox", label: "Mailbox" },
 ] as const;
 export type SkribbTab = (typeof SKRIBB_TABS)[number]["id"];
@@ -117,6 +119,33 @@ export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
     summary: "Look up anyone at Skribb, readers too, by email address, handle or publication",
     pack: "skribb",
     params: [{ name: "who", kind: "address", help: "Email address, handle or publication" }],
+  },
+  {
+    id: "skribb.email",
+    command: "packs skribb email",
+    title: "Skribb email",
+    summary: "How Skribb's mail gets delivered, blocked addresses, and mail that came in",
+    pack: "skribb",
+    params: [{ name: "window", kind: "enum", values: EMAIL_WINDOWS.map((w) => w.id), help: EMAIL_WINDOWS.map((w) => w.id).join(", ") }],
+  },
+  {
+    id: "skribb.samples",
+    command: "packs skribb samples",
+    title: "Every mail Skribb sends",
+    summary: "The mails Skribb sends, written from made-up facts",
+    pack: "skribb",
+    params: [],
+  },
+  {
+    id: "skribb.sample",
+    command: "packs skribb sample",
+    title: "Skribb mail",
+    summary: "Read one of the mails Skribb sends",
+    pack: "skribb",
+    params: [
+      { name: "id", kind: "token", help: "Its ID, from the list of mails" },
+      { name: "example", kind: "token", flag: "--example", optional: true, help: "Which made-up facts it's written from" },
+    ],
   },
   {
     id: "skribb.mailbox",

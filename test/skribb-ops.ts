@@ -3,6 +3,7 @@ import type { SkribbReports } from "../src/canary/skribb.ts";
 import type { MovementTotals } from "../src/canary/skribb/reports/inntekt.ts";
 import type { Card, Kunde } from "../src/canary/skribb/reports/kunde.ts";
 import type { Application, Mailbox, Message } from "../src/canary/skribb/reports/postboks.ts";
+import type { DeliveryGroup, Email, SampleMail, Samples } from "../src/canary/skribb/reports/epost.ts";
 import type { StatusPage } from "../src/canary/skribb/reports/status.ts";
 import type { Writer } from "../src/canary/skribb/reports/skribenter.ts";
 import type { FirstAudienceCount, FirstWeekCount, FunnelCounts, SignupGroup } from "../src/canary/skribb/reports/vekst.ts";
@@ -288,4 +289,38 @@ export function statusPage(): StatusPage {
     dependencyComponents: [{ id: "norid", label: "Norid" }],
     titleMax: 120, bodyMax: 1000,
   };
+}
+
+/** `Ops.epost`: a type of mail that's retried too often, one that was given up, a blocked address, and mail that came in. */
+export function epost(hours = 24): Email {
+  const group = (key: string, sent: number, more: Partial<DeliveryGroup> = {}): DeliveryGroup => ({ key, sent, retried: 0, dead: 0, suppressed: 0, deferred: 0, other: 0, avgLatencyMs: 1200, flagged: false, ...more });
+  return {
+    at: at(0), windowHours: hours, trend: Array.from({ length: 24 }, (_, i) => (i * 7) % 40),
+    delivery: { data: {
+      totals: { sent: 900, retried: 100, dead: 2, suppressed: 3, deferred: 0, other: 0 },
+      byKind: [group("newsletter", 700, { retried: 100, flagged: true, dead: 2 }), group("login-code", 200)],
+      byTenant: [group("fjord", 700, { retried: 100, flagged: true }), group("ukjent", 200)],
+      byProvider: [group("gmail.com", 600, { dead: 2 }), group("online.no", 300, { suppressed: 3 })],
+      errors: [{ kind: "newsletter", error: "550 mailbox unavailable", count: 7 }],
+      byVia: { cloudflare: { sent: 800, costOre: 0 }, ses: { sent: 100, costOre: 85 } },
+    } },
+    suppressions: { data: { total: 41, recent: [{ email: "fjord@example.com", reason: "hard bounce", firstSeenAt: sql(16), lastSeenAt: sql(1), hits: 3 }] } },
+    inbound: { data: [
+      { id: "i1", kind: "reply", outcome: "forwarded", handle: "fjord", fromAddress: "leser@example.com", toLocalPart: "svar", errorName: null, createdAt: sql(0.1) },
+      { id: "i2", kind: "unknown", outcome: "failed", handle: null, fromAddress: "noen@example.com", toLocalPart: "hei", errorName: "Timeout", createdAt: sql(0.2) },
+    ] },
+    retentionMonths: 6,
+  };
+}
+
+/** `Ops.eposter`: the list without an ID, else one mail, or null for one it doesn't have. */
+export function eposter({ id, eksempel }: { id?: string; eksempel?: string }): Samples | SampleMail | null {
+  const mails: Samples["mails"] = [
+    { id: "welcome", label: "Velkommen", lane: "onboarding", to: "skaper", fixtures: [] },
+    { id: "monthly-report", label: "Månedsrapport", lane: "nettsted", to: "skaper", fixtures: [{ id: "rolig", label: "En rolig måned" }] },
+    { id: "ny", label: "Ny", lane: "framtid", to: "noen", fixtures: [] },
+  ];
+  if (!id) return { at: at(0), mails };
+  if (!mails.some((m) => m.id === id)) return null;
+  return { at: at(0), id, eksempel: eksempel ?? "", subject: eksempel ? "En rolig oktober" : "Oktober hos Kari", html: id === "welcome" ? null : "<p>Hei</p>", text: "Hei Kari,\n\nHer er oktober." };
 }
