@@ -49,6 +49,11 @@ export const MOBILE_CSS = String.raw`
   /* A label and its input share the row, however narrow. */
   .cx-rex .cx-action-form, .cx-rex .cx-action-field { max-width: 100%; }
   .cx-rex .cx-action-field input[type="text"] { flex: 1; min-width: 0; }
+  .cx-assist-wrap .cx-assist-input { font-size: 16px; }
+  .cx-assist-ribbon { flex-direction: row; flex-wrap: nowrap; max-height: none; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; gap: 6px; padding: 6px; }
+  .cx-assist-wrap .cx-assist-opt { flex: none; width: auto; min-height: 44px; padding: 8px 12px; background: var(--cx-fill); scroll-snap-align: start; }
+  .cx-assist-tools { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  .cx-assist-key { flex: none; min-height: 44px; padding: 8px 12px; font-size: 13px; }
   .cx-inspect { display: block; }
   .cx-inspect > :first-child { display: none; }
   .cx .cx-step { flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 14px; }

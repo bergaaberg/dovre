@@ -10,6 +10,8 @@ export type FieldValue = {
 
 export type ActionOption = { value: string; label: string };
 
+export type ActionFieldAssist = { pack: string; action: string };
+
 export type ActionField = {
   name: string;
   label: string;
@@ -20,6 +22,8 @@ export type ActionField = {
   required?: boolean;
   placeholder?: string;
   defaultValue?: string;
+  /** Optional read-only pack-owned live completion hook (GET /api/assist). */
+  assist?: ActionFieldAssist;
 };
 
 export type BulkActionSpec = {

@@ -13,6 +13,9 @@ mod wasm_abi;
 //   PLAN\nSTEP\t<id>\t<parent>\t<detail>...
 //     -> SUMMARY\t<steps>\t<scans>\t<indexes>\t<temps>
 //        NODE\t<depth>\t<tone>\t<kind>\t<detail>
+//   COMPLETE\n<cursor_utf16>\nTBL\t<name>\t<table|view>...\nCOL\t<table>\t<col>\t<type>...\n---\n<raw_sql>
+//     -> SPAN\t<start_utf16>\t<end_utf16>\t<context>
+//        SUG\t<kind>\t<label>\t<insert>\t<detail>
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TokKind {
@@ -88,6 +91,596 @@ const HIGHLIGHT_KEYWORDS: &[&str] = &[
     "INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC", "COUNT", "SUM", "AVG", "MIN", "MAX",
     "COALESCE", "IFNULL", "VALUES", "INTO", "SET", "INSERT", "UPDATE", "DELETE", "DROP", "ALTER",
 ];
+
+const NON_ALIAS_KEYWORDS: &[&str] = &[
+    "WHERE", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "NATURAL", "FULL", "ON", "USING",
+    "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "EXCEPT", "INTERSECT", "SET", "VALUES",
+    "SELECT", "FROM", "WINDOW", "AS", "AND", "OR", "WHEN", "THEN", "ELSE", "END", "WITH",
+];
+
+/// Words SQLite won't take as a bare name, or reads as something else (`current_date`),
+/// that aren't highlighted as keywords.
+const RESERVED_NAMES: &[&str] = &[
+    "ADD", "COLLATE", "COMMIT", "CONSTRAINT", "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
+    "DEFERRABLE", "ESCAPE", "ISNULL", "NOTHING", "NOTNULL", "RAISE", "RETURNING", "TO",
+    "TRANSACTION", "USING",
+];
+
+const SCHEMA_PRAGMAS: &[&str] = &[
+    "TABLE_INFO", "TABLE_XINFO", "INDEX_LIST", "FOREIGN_KEY_LIST",
+];
+
+const SQL_FUNCTIONS: &[(&str, &str)] = &[
+    ("COUNT(", "rows"),
+    ("SUM(", "total"),
+    ("AVG(", "average"),
+    ("MIN(", "minimum"),
+    ("MAX(", "maximum"),
+    ("COALESCE(", "first non-null"),
+    ("LOWER(", "lowercase"),
+    ("UPPER(", "uppercase"),
+    ("LENGTH(", "length"),
+    ("DATE(", "date"),
+    ("DATETIME(", "datetime"),
+    ("TYPEOF(", "storage type"),
+];
+
+const MAX_SUGGESTIONS: usize = 16;
+
+struct SchemaTable<'a> {
+    name: &'a str,
+    kind: &'a str,
+}
+
+struct SchemaCol<'a> {
+    table: &'a str,
+    name: &'a str,
+    col_type: &'a str,
+}
+
+struct Suggestion {
+    kind: &'static str,
+    label: String,
+    insert: String,
+    detail: String,
+    priority: u8,
+    order: usize,
+}
+
+fn clean_tab(s: &str) -> String {
+    s.replace(['\t', '\r', '\n'], " ")
+}
+
+fn utf16_to_byte(s: &str, target_u16: usize) -> (usize, usize) {
+    let mut u16_pos = 0usize;
+    for (byte_idx, ch) in s.char_indices() {
+        if u16_pos >= target_u16 {
+            return (byte_idx, u16_pos);
+        }
+        let step = ch.len_utf16();
+        if u16_pos.saturating_add(step) > target_u16 {
+            return (byte_idx, u16_pos);
+        }
+        u16_pos = u16_pos.saturating_add(step);
+    }
+    (s.len(), u16_pos)
+}
+
+fn byte_to_utf16(s: &str, byte_offset: usize) -> usize {
+    let cut = byte_offset.min(s.len());
+    let mut end = cut;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].chars().map(|c| c.len_utf16()).sum()
+}
+
+fn unquote_ident(text: &str) -> String {
+    let bytes = text.as_bytes();
+    if bytes.len() >= 2 {
+        let first = bytes[0];
+        let last = bytes[bytes.len() - 1];
+        if (first == b'"' && last == b'"') || (first == b'`' && last == b'`') {
+            let inner = &text[1..text.len() - 1];
+            let q = first as char;
+            return inner.replace(&format!("{q}{q}"), &q.to_string());
+        }
+        if first == b'[' && last == b']' {
+            return text[1..text.len() - 1].to_string();
+        }
+    }
+    text.to_string()
+}
+
+fn format_ident_insert(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let simple = !bytes.is_empty()
+        && is_ident_start(bytes[0])
+        && bytes.iter().all(|&b| is_ident_cont(b))
+        && !is_keyword_in(name, HIGHLIGHT_KEYWORDS)
+        && !is_keyword_in(name, RESERVED_NAMES);
+    if simple {
+        name.to_string()
+    } else {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    }
+}
+
+fn is_unclosed_block_comment(text: &str) -> bool {
+    text.len() < 4 || !text.ends_with("*/")
+}
+
+fn is_ident_tok(tok: &Tok<'_>) -> bool {
+    matches!(tok.kind, TokKind::Word | TokKind::QuotedIdent)
+}
+
+fn extract_table_refs(tokens: &[Tok<'_>]) -> Vec<(String, String)> {
+    let sig: Vec<&Tok<'_>> = tokens
+        .iter()
+        .filter(|t| !matches!(t.kind, TokKind::Ws | TokKind::Nl | TokKind::Comment | TokKind::LineComment))
+        .collect();
+    let mut refs: Vec<(String, String)> = Vec::new();
+    let mut i = 0usize;
+    // Where a table reference ended: a comma there starts the next one (`FROM a, b`).
+    let mut ref_end = usize::MAX;
+    while i < sig.len() {
+        let is_src = (sig[i].kind == TokKind::Word
+            && (eq_upper(sig[i].text, "FROM") || eq_upper(sig[i].text, "JOIN")))
+            || (i == ref_end && sig[i].kind == TokKind::Comma);
+        if !is_src {
+            i += 1;
+            continue;
+        }
+        let mut idx = i + 1;
+        if idx >= sig.len() {
+            break;
+        }
+        if !is_ident_tok(sig[idx]) {
+            i += 1;
+            continue;
+        }
+        // Handle optional schema prefix like main.tasks.
+        if idx + 2 < sig.len() && sig[idx + 1].kind == TokKind::Dot && is_ident_tok(sig[idx + 2]) {
+            idx += 2;
+        }
+        let real = unquote_ident(sig[idx].text);
+        if !real.is_empty() {
+            refs.push((real.clone(), real.clone()));
+            let mut next = idx + 1;
+            if next < sig.len() && sig[next].kind == TokKind::Word && eq_upper(sig[next].text, "AS") {
+                next += 1;
+                if next < sig.len() && is_ident_tok(sig[next]) {
+                    let alias = unquote_ident(sig[next].text);
+                    if !alias.is_empty() {
+                        refs.push((alias, real.clone()));
+                    }
+                    i = next + 1;
+                    ref_end = i;
+                    continue;
+                }
+            } else if next < sig.len() && is_ident_tok(sig[next]) {
+                let candidate = unquote_ident(sig[next].text);
+                if !candidate.is_empty()
+                    && !(sig[next].kind == TokKind::Word && is_keyword_in(&candidate, NON_ALIAS_KEYWORDS))
+                {
+                    refs.push((candidate, real.clone()));
+                    i = next + 1;
+                    ref_end = i;
+                    continue;
+                }
+            }
+        }
+        i = idx + 1;
+        ref_end = i;
+    }
+    refs
+}
+
+fn match_score(label: &str, partial_lower: &str) -> Option<u8> {
+    if partial_lower.is_empty() {
+        return Some(0);
+    }
+    let lower = label.to_ascii_lowercase();
+    if lower == partial_lower {
+        return Some(1);
+    }
+    if lower.starts_with(partial_lower) {
+        return Some(2);
+    }
+    // Segment prefix after _, ., or space.
+    let bytes = lower.as_bytes();
+    for i in 1..bytes.len() {
+        if matches!(bytes[i - 1], b'_' | b'.' | b' ' | b'-') && lower[i..].starts_with(partial_lower) {
+            return Some(3);
+        }
+    }
+    if lower.contains(partial_lower) {
+        return Some(4);
+    }
+    None
+}
+
+fn push_sug(
+    out: &mut Vec<Suggestion>,
+    kind: &'static str,
+    label: impl Into<String>,
+    insert: impl Into<String>,
+    detail: impl Into<String>,
+    priority: u8,
+) {
+    let order = out.len();
+    out.push(Suggestion {
+        kind,
+        label: label.into(),
+        insert: insert.into(),
+        detail: detail.into(),
+        priority,
+        order,
+    });
+}
+
+fn push_schema_tables(out: &mut Vec<Suggestion>, tables: &[SchemaTable<'_>], priority: u8) {
+    for t in tables {
+        let kind = if eq_upper(t.kind, "VIEW") { "view" } else { "table" };
+        let detail = if kind == "view" { "view" } else { "table" };
+        push_sug(out, kind, t.name, format_ident_insert(t.name), detail, priority);
+    }
+}
+
+fn push_table_cols(out: &mut Vec<Suggestion>, cols: &[SchemaCol<'_>], table_name: &str, priority: u8) {
+    for c in cols {
+        if c.table.eq_ignore_ascii_case(table_name) {
+            let detail = if c.col_type.is_empty() {
+                c.table.to_string()
+            } else {
+                format!("{} · {}", c.col_type, c.table)
+            };
+            push_sug(out, "col", c.name, format_ident_insert(c.name), detail, priority);
+        }
+    }
+}
+
+fn complete_sql(rest: &str) -> String {
+    let (header, raw_sql) = match rest.split_once("\n---\n") {
+        Some((h, s)) => (h, s),
+        None => return "SPAN\t0\t0\tstart".to_string(),
+    };
+    let mut header_lines = header.split('\n');
+    let req_u16 = header_lines
+        .next()
+        .and_then(|l| l.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+
+    let mut tables: Vec<SchemaTable<'_>> = Vec::new();
+    let mut cols: Vec<SchemaCol<'_>> = Vec::new();
+    for line in header_lines {
+        if let Some(body) = line.strip_prefix("TBL\t") {
+            let mut p = body.splitn(2, '\t');
+            let name = p.next().unwrap_or("");
+            let kind = p.next().unwrap_or("table");
+            if !name.is_empty() {
+                tables.push(SchemaTable { name, kind });
+            }
+        } else if let Some(body) = line.strip_prefix("COL\t") {
+            let mut p = body.splitn(3, '\t');
+            let table = p.next().unwrap_or("");
+            let name = p.next().unwrap_or("");
+            let col_type = p.next().unwrap_or("");
+            if !table.is_empty() && !name.is_empty() {
+                cols.push(SchemaCol { table, name, col_type });
+            }
+        }
+    }
+
+    let (cursor_byte, cursor_u16) = utf16_to_byte(raw_sql, req_u16);
+    let before = &raw_sql[..cursor_byte];
+    let before_tokens = lex_sql(before, false).unwrap_or_default();
+
+    let rest_of_word = raw_sql[cursor_byte..]
+        .bytes()
+        .take_while(|&b| is_ident_cont(b) || !b.is_ascii())
+        .count();
+
+    // Suppress completions inside string literals or comments, and where an insert would run
+    // into what is already written: right after a value, a quoted name, `)` or `;`, or right
+    // before a word.
+    if let Some(last) = before_tokens.last() {
+        if last.end == cursor_byte {
+            let inside = match last.kind {
+                TokKind::LineComment => true,
+                TokKind::Str => true,
+                TokKind::Comment => is_unclosed_block_comment(last.text),
+                TokKind::Word => false,
+                TokKind::Num | TokKind::QuotedIdent | TokKind::RParen | TokKind::Semi => true,
+                _ => rest_of_word > 0,
+            };
+            if inside {
+                return format!("SPAN\t{cursor_u16}\t{cursor_u16}\tliteral");
+            }
+        }
+    }
+
+    let (partial, replace_start_byte, trimmed_tokens) = match before_tokens.last() {
+        Some(last) if last.kind == TokKind::Word && last.end == cursor_byte => {
+            (last.text, last.start, &before_tokens[..before_tokens.len() - 1])
+        }
+        _ => ("", cursor_byte, &before_tokens[..]),
+    };
+    let replace_start_u16 = byte_to_utf16(raw_sql, replace_start_byte);
+    // In the middle of a word, the whole word is replaced.
+    let replace_end_u16 = if partial.is_empty() {
+        cursor_u16
+    } else {
+        byte_to_utf16(raw_sql, cursor_byte + rest_of_word)
+    };
+
+    let sig_before: Vec<&Tok<'_>> = trimmed_tokens
+        .iter()
+        .filter(|t| !matches!(t.kind, TokKind::Ws | TokKind::Nl | TokKind::Comment | TokKind::LineComment))
+        .collect();
+
+    let full_tokens = lex_sql(raw_sql, false).unwrap_or_default();
+    let table_refs = extract_table_refs(&full_tokens);
+
+    let resolve_table = |qualifier: &str| -> Option<String> {
+        // Alias match first (prefer non-identity aliases when present).
+        for (alias, real) in &table_refs {
+            if alias.eq_ignore_ascii_case(qualifier) && !alias.eq_ignore_ascii_case(real) {
+                return Some(real.clone());
+            }
+        }
+        for (alias, real) in &table_refs {
+            if alias.eq_ignore_ascii_case(qualifier) {
+                return Some(real.clone());
+            }
+        }
+        for t in &tables {
+            if t.name.eq_ignore_ascii_case(qualifier) {
+                return Some(t.name.to_string());
+            }
+        }
+        None
+    };
+
+    let active_clause = || -> &'static str {
+        for tok in sig_before.iter().rev() {
+            if tok.kind == TokKind::Word {
+                if eq_upper(tok.text, "LIMIT") {
+                    return "LIMIT";
+                }
+                if eq_upper(tok.text, "ORDER") {
+                    return "ORDER";
+                }
+                if eq_upper(tok.text, "GROUP") {
+                    return "GROUP";
+                }
+                if eq_upper(tok.text, "HAVING") {
+                    return "HAVING";
+                }
+                if eq_upper(tok.text, "WHERE") {
+                    return "WHERE";
+                }
+                if eq_upper(tok.text, "JOIN") {
+                    return "JOIN";
+                }
+                if eq_upper(tok.text, "FROM") {
+                    return "FROM";
+                }
+                if eq_upper(tok.text, "SELECT") {
+                    return "SELECT";
+                }
+            }
+        }
+        ""
+    };
+
+    let after_limit = sig_before
+        .last()
+        .is_some_and(|t| t.kind == TokKind::Word && eq_upper(t.text, "LIMIT"));
+
+    let mut cands: Vec<Suggestion> = Vec::new();
+    let context: &'static str;
+
+    let last_sig = sig_before.last().copied();
+    let prev_sig = if sig_before.len() >= 2 {
+        Some(sig_before[sig_before.len() - 2])
+    } else {
+        None
+    };
+
+    let is_schema_pragma = matches!((prev_sig, last_sig), (Some(p), Some(l)) if p.kind == TokKind::Word && is_keyword_in(p.text, SCHEMA_PRAGMAS) && l.kind == TokKind::LParen);
+
+    if sig_before.is_empty() {
+        context = "start";
+        for (label, insert, detail) in [
+            ("SELECT * FROM ", "SELECT * FROM ", "query rows"),
+            ("SELECT COUNT(*) FROM ", "SELECT COUNT(*) FROM ", "count rows"),
+            ("SELECT ", "SELECT ", "projection"),
+            ("WITH ", "WITH ", "CTE"),
+            ("EXPLAIN QUERY PLAN SELECT ", "EXPLAIN QUERY PLAN SELECT ", "query plan"),
+            ("PRAGMA table_info(", "PRAGMA table_info(", "inspect columns"),
+        ] {
+            push_sug(&mut cands, "snippet", label, insert, detail, 10);
+        }
+        for t in tables.iter().take(4) {
+            let safe = format_ident_insert(t.name);
+            let q = format!("SELECT * FROM {safe} LIMIT 25");
+            push_sug(&mut cands, "snippet", &q, &q, format!("quick query · {}", t.name), 20);
+        }
+    } else if last_sig.is_some_and(|t| t.kind == TokKind::Dot) && prev_sig.is_some_and(|t| is_ident_tok(t)) {
+        context = "qualified";
+        let qualifier = unquote_ident(prev_sig.unwrap().text);
+        if let Some(real) = resolve_table(&qualifier) {
+            push_table_cols(&mut cands, &cols, &real, 10);
+        }
+    } else if is_schema_pragma
+        || last_sig.is_some_and(|t| t.kind == TokKind::Word && (eq_upper(t.text, "FROM") || eq_upper(t.text, "JOIN")))
+        || (last_sig.is_some_and(|t| t.kind == TokKind::Comma) && active_clause() == "FROM")
+    {
+        context = "table";
+        push_schema_tables(&mut cands, &tables, 10);
+    } else if last_sig.is_some_and(|t| match t.kind {
+        TokKind::Comma | TokKind::LParen | TokKind::Eq | TokKind::Op => true,
+        TokKind::Word => {
+            eq_upper(t.text, "SELECT")
+                || eq_upper(t.text, "WHERE")
+                || eq_upper(t.text, "AND")
+                || eq_upper(t.text, "OR")
+                || eq_upper(t.text, "ON")
+                || eq_upper(t.text, "HAVING")
+                || eq_upper(t.text, "DISTINCT")
+                || eq_upper(t.text, "LIKE")
+                || eq_upper(t.text, "GLOB")
+                || eq_upper(t.text, "IN")
+                || eq_upper(t.text, "BETWEEN")
+                || eq_upper(t.text, "CASE")
+                || eq_upper(t.text, "WHEN")
+                || eq_upper(t.text, "THEN")
+                || eq_upper(t.text, "ELSE")
+                || eq_upper(t.text, "NOT")
+                || eq_upper(t.text, "BY")
+        }
+        _ => false,
+    }) {
+        context = "column";
+        let clause = active_clause();
+        if clause == "SELECT" {
+            for (label, insert, detail) in [
+                ("* ", "* ", "all columns"),
+                ("COUNT(*) ", "COUNT(*) ", "row count"),
+                ("DISTINCT ", "DISTINCT ", "unique values"),
+            ] {
+                push_sug(&mut cands, "kw", label, insert, detail, 10);
+            }
+        }
+        // Referenced tables' columns first (deduped by real table name).
+        let mut seen_tables: Vec<String> = Vec::new();
+        for (_, real) in &table_refs {
+            if !seen_tables.iter().any(|s| s.eq_ignore_ascii_case(real)) {
+                seen_tables.push(real.clone());
+                push_table_cols(&mut cands, &cols, real, 20);
+            }
+        }
+        if seen_tables.is_empty() {
+            if clause == "SELECT" && last_sig.is_some_and(|t| t.kind == TokKind::Comma) {
+                push_sug(&mut cands, "kw", "FROM ", "FROM ", "clause", 25);
+            } else {
+                push_sug(&mut cands, "kw", "FROM ", "FROM ", "clause", 35);
+            }
+            for c in &cols {
+                let detail = if c.col_type.is_empty() {
+                    c.table.to_string()
+                } else {
+                    format!("{} · {}", c.col_type, c.table)
+                };
+                push_sug(&mut cands, "col", c.name, format_ident_insert(c.name), detail, 30);
+            }
+        }
+        for &(fn_name, detail) in SQL_FUNCTIONS {
+            push_sug(&mut cands, "fn", fn_name, fn_name, detail, 50);
+        }
+    } else {
+        context = "clause";
+        let clause = active_clause();
+        let kw_list: &[(&str, &str)] = match clause {
+            "FROM" => &[
+                ("WHERE ", "filter rows"),
+                ("ORDER BY ", "sort rows"),
+                ("GROUP BY ", "aggregate"),
+                ("JOIN ", "inner join"),
+                ("LEFT JOIN ", "left join"),
+                ("LIMIT 25", "cap rows"),
+                ("LIMIT 50", "cap rows"),
+                ("AS ", "alias"),
+            ],
+            "JOIN" => &[
+                ("ON ", "join predicate"),
+                ("USING (", "join column"),
+                ("WHERE ", "filter rows"),
+                ("ORDER BY ", "sort rows"),
+                ("LIMIT 25", "cap rows"),
+                ("AS ", "alias"),
+            ],
+            "WHERE" | "HAVING" => &[
+                ("AND ", "logical and"),
+                ("OR ", "logical or"),
+                ("= ", "equals"),
+                ("!= ", "not equals"),
+                ("LIKE ", "pattern"),
+                ("IN (", "set match"),
+                ("IS NULL", "null check"),
+                ("IS NOT NULL", "non-null check"),
+                ("ORDER BY ", "sort rows"),
+                ("GROUP BY ", "aggregate"),
+                ("LIMIT 25", "cap rows"),
+            ],
+            "ORDER" => &[
+                ("DESC", "descending"),
+                ("ASC", "ascending"),
+                ("LIMIT 25", "cap rows"),
+                (", ", "next column"),
+            ],
+            "GROUP" => &[
+                ("HAVING ", "filter groups"),
+                ("ORDER BY ", "sort rows"),
+                ("LIMIT 25", "cap rows"),
+                (", ", "next column"),
+            ],
+            "LIMIT" if after_limit => &[("25", "rows"), ("50", "rows"), ("100", "rows")],
+            "LIMIT" => &[("OFFSET ", "skip rows")],
+            "SELECT" => &[
+                ("FROM ", "source table"),
+                ("AS ", "column alias"),
+                (", ", "next column"),
+                ("DISTINCT ", "unique values"),
+            ],
+            _ => &[
+                ("FROM ", "source table"),
+                ("WHERE ", "filter rows"),
+                ("ORDER BY ", "sort rows"),
+                ("GROUP BY ", "aggregate"),
+                ("LIMIT 25", "cap rows"),
+            ],
+        };
+        for &(kw, detail) in kw_list {
+            push_sug(&mut cands, "kw", kw, kw, detail, 15);
+        }
+    }
+
+    let partial_lower = partial.to_ascii_lowercase();
+    let mut scored: Vec<(u8, u8, usize, Suggestion)> = Vec::new();
+    for s in cands {
+        if let Some(score) = match_score(&s.label, &partial_lower) {
+            scored.push((score, s.priority, s.order, s));
+        }
+    }
+    scored.sort_by_key(|&(score, pri, order, _)| (score, pri, order));
+
+    let mut seen: Vec<(&'static str, String)> = Vec::new();
+    let mut out = format!("SPAN\t{replace_start_u16}\t{replace_end_u16}\t{context}");
+    let mut emitted = 0usize;
+    for (_, _, _, s) in scored {
+        if emitted >= MAX_SUGGESTIONS {
+            break;
+        }
+        let key = (s.kind, s.label.to_ascii_lowercase());
+        if seen.iter().any(|k| k.0 == key.0 && k.1 == key.1) {
+            continue;
+        }
+        seen.push(key);
+        out.push('\n');
+        out.push_str("SUG\t");
+        out.push_str(s.kind);
+        out.push('\t');
+        out.push_str(&clean_tab(&s.label));
+        out.push('\t');
+        out.push_str(&clean_tab(&s.insert));
+        out.push('\t');
+        out.push_str(&clean_tab(&s.detail));
+        emitted += 1;
+    }
+    out
+}
 
 fn is_ident_start(b: u8) -> bool {
     b.is_ascii_alphabetic() || b == b'_'
@@ -588,6 +1181,8 @@ pub fn exec(input: &str) -> String {
         highlight_sql(rest)
     } else if let Some(rest) = input.strip_prefix("PLAN\n") {
         analyze_plan(rest)
+    } else if let Some(rest) = input.strip_prefix("COMPLETE\n") {
+        complete_sql(rest)
     } else {
         "ERR\tunknown_mode\tUnknown db engine mode.".to_string()
     }
@@ -679,5 +1274,76 @@ mod tests {
         assert_eq!(lines[1], "NODE\t0\tbad\tscan\tSCAN items");
         assert_eq!(lines[2], "NODE\t1\tok\tindex\tSEARCH events USING INDEX idx_item (item_id=?)");
         assert_eq!(lines[3], "NODE\t0\twarn\ttemp\tUSE TEMP B-TREE FOR ORDER BY");
+    }
+
+    #[test]
+    fn complete_covers_start_table_column_qualified_clause_utf16_and_literal() {
+        let schema = "TBL\ttasks\ttable\nTBL\tevents\ttable\nTBL\tactive_tasks\tview\nCOL\ttasks\tid\tINTEGER\nCOL\ttasks\ttitle\tTEXT\nCOL\ttasks\tstatus\tTEXT\nCOL\tevents\titem_id\tINTEGER\nCOL\tevents\tkind\tTEXT\n---\n";
+        let start = exec(&format!("COMPLETE\n0\n{schema}"));
+        assert!(start.starts_with("SPAN\t0\t0\tstart\n"));
+        assert!(start.contains("SUG\tsnippet\tSELECT * FROM \t"));
+        assert!(start.contains("SUG\tsnippet\tSELECT * FROM tasks LIMIT 25\t"));
+
+        let tbl_sql = "SELECT * FROM ta";
+        let tbl = exec(&format!("COMPLETE\n{}\n{schema}{tbl_sql}", tbl_sql.len()));
+        assert!(tbl.starts_with("SPAN\t14\t16\ttable\n"));
+        assert!(tbl.contains("SUG\ttable\ttasks\ttasks\ttable"));
+        assert!(!tbl.contains("SUG\ttable\tevents\t"));
+
+        let qual_sql = "SELECT t.ti FROM tasks AS t";
+        let qual = exec(&format!("COMPLETE\n11\n{schema}{qual_sql}"));
+        assert!(qual.starts_with("SPAN\t9\t11\tqualified\n"));
+        assert!(qual.contains("SUG\tcol\ttitle\ttitle\tTEXT · tasks"));
+        assert!(!qual.contains("SUG\tcol\tkind\t"));
+
+        let col_sql = "SELECT * FROM tasks WHERE s";
+        let col = exec(&format!("COMPLETE\n{}\n{schema}{col_sql}", col_sql.len()));
+        assert!(col.starts_with("SPAN\t26\t27\tcolumn\n"));
+        assert!(col.contains("SUG\tcol\tstatus\tstatus\tTEXT · tasks"));
+        assert!(!col.contains("SUG\tcol\tkind\t"));
+
+        let clause_sql = "SELECT * FROM tasks ";
+        let clause = exec(&format!("COMPLETE\n{}\n{schema}{clause_sql}", clause_sql.len()));
+        assert!(clause.starts_with("SPAN\t20\t20\tclause\n"));
+        assert!(clause.contains("SUG\tkw\tWHERE \t"));
+        assert!(clause.contains("SUG\tkw\tLIMIT 25\t"));
+
+        // Emoji before cursor occupies 2 UTF-16 code units (4 UTF-8 bytes).
+        let emoji_sql = "SELECT '🚀' AS e, t.id FROM tasks t";
+        let cur_u16: usize = emoji_sql[..emoji_sql.find(".id").unwrap() + 3].encode_utf16().count();
+        let emoji = exec(&format!("COMPLETE\n{cur_u16}\n{schema}{emoji_sql}"));
+        assert!(emoji.starts_with(&format!("SPAN\t{}\t{cur_u16}\tqualified\n", cur_u16 - 2)));
+        assert!(emoji.contains("SUG\tcol\tid\tid\tINTEGER · tasks"));
+
+        // Inside unclosed string literal: suppress completions.
+        let lit_sql = "SELECT * FROM tasks WHERE title = '";
+        let lit = exec(&format!("COMPLETE\n{}\n{schema}{lit_sql}", lit_sql.len()));
+        assert_eq!(lit, format!("SPAN\t{}\t{}\tliteral", lit_sql.len(), lit_sql.len()));
+    }
+
+    #[test]
+    fn complete_never_runs_into_what_is_written() {
+        let schema = "TBL\ttasks\ttable\nTBL\tevents\ttable\nCOL\ttasks\tstatus\tTEXT\nCOL\tevents\tto\tTEXT\n---\n";
+        let at = |sql: &str| {
+            let cursor = sql.find('|').unwrap();
+            exec(&format!("COMPLETE\n{cursor}\n{schema}{}", sql.replace('|', "")))
+        };
+        for sql in [
+            "SELECT * FROM tasks WHERE id = 1|",
+            "SELECT * FROM tasks LIMIT 25|",
+            "SELECT * FROM tasks LIMIT 25;|",
+            "SELECT * FROM tasks WHERE status = 'a'|",
+            "SELECT * FROM \"tasks\"|",
+            "SELECT |status FROM tasks",
+        ] {
+            assert!(!at(sql).contains("SUG"), "{sql}");
+        }
+        // The whole word is replaced from the middle of it.
+        assert!(at("SELECT st|atus FROM tasks").starts_with("SPAN\t7\t13\tcolumn\nSUG\tcol\tstatus\t"));
+        // Comma joins, and a name SQLite reserves.
+        assert!(at("SELECT * FROM tasks a, events b WHERE b.|").contains("SUG\tcol\tto\t\"to\"\t"));
+        assert!(at("SELECT * FROM tasks a, |").contains("SUG\ttable\tevents\t"));
+        assert!(!at("SELECT * FROM tasks LIMIT |").contains("OFFSET"));
+        assert!(at("SELECT * FROM tasks LIMIT 25 |").contains("OFFSET"));
     }
 }

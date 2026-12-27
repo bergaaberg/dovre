@@ -2,6 +2,7 @@ import {
   BLOCK_LIMITS,
   type ActionDescriptor,
   type ActionField,
+  type ActionFieldAssist,
   type ActionOption,
   type BlockValidationOptions,
   type BulkActionSpec,
@@ -176,6 +177,17 @@ export function validateActions(
         } else if (f.options !== undefined) {
           throw new Error(`Only select fields may define options at ${fp}`);
         }
+        let assist: ActionFieldAssist | undefined;
+        if (f.assist !== undefined) {
+          if (f.kind !== "textarea" && f.kind !== "text") {
+            throw new Error(`Only text or textarea fields may define assist at ${fp}.assist`);
+          }
+          if (!isRecord(f.assist)) throw new Error(`Expected object at ${fp}.assist`);
+          assist = {
+            pack: assertKey(f.assist.pack, `${fp}.assist.pack`),
+            action: assertKey(f.assist.action, `${fp}.assist.action`),
+          };
+        }
         return {
           name,
           label: fieldLabel,
@@ -185,6 +197,7 @@ export function validateActions(
           ...(f.required !== undefined ? { required: f.required } : {}),
           ...(placeholder !== undefined ? { placeholder } : {}),
           ...(defaultValue !== undefined ? { defaultValue } : {}),
+          ...(assist ? { assist } : {}),
         };
       });
     }

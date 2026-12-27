@@ -81,6 +81,11 @@ await build({
           if (!ssrSql.includes('data-surface-ssr="true"') || !ssrSql.includes('data-tok="kw"')) throw Error("ssr sql");
           const plan = dbEngine.analyzePlan([{ id: 1, parent: 0, detail: "SCAN tasks" }, { id: 2, parent: 1, detail: "SEARCH events USING INDEX idx_task" }]);
           if (plan.scans !== 1 || plan.indexes !== 1) throw Error("db plan");
+          const compSql = dbEngine.completeSql("SELECT t.ti FROM tasks AS t", 11, {
+            tables: [{ name: "tasks", kind: "table" }],
+            columns: [{ table: "tasks", name: "title", type: "TEXT" }],
+          });
+          if (compSql.context !== "qualified" || compSql.items[0]?.label !== "title") throw Error("db complete");
           const pqBytes = buildParquetFixture();
           const pqInsp = parquetEngine.inspectBytes(pqBytes);
           if (!pqInsp.ok || pqInsp.meta.numRows !== 3 || pqInsp.meta.leafColumns !== 3) throw Error("parquet inspect");

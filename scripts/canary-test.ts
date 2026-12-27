@@ -29,6 +29,7 @@ import {
   encodeMarkdownPayload,
   encodeParquetInspectPayload,
   encodeParquetSamplePayload,
+  encodeSqlCompletePayload,
   encodeSqlGuardPayload,
   encodeSqlHighlightPayload,
   encodeSqlPlanPayload,
@@ -41,6 +42,7 @@ import {
   parseMarkdownOutput,
   parseParquetInspectOutput,
   parseParquetSampleOutput,
+  parseSqlCompleteOutput,
   parseSqlGuardOutput,
   parseSqlHighlightOutput,
   parseSqlPlanOutput,
@@ -414,6 +416,28 @@ const planSteps = [
 ];
 const planNative = execFileSync(dbNative, { input: encodeSqlPlanPayload(planSteps), encoding: "utf8" });
 assert.deepEqual(dbEngine.analyzePlan(planSteps), parseSqlPlanOutput(planNative), "PLAN parity mismatch");
+const sqlSchema = {
+  tables: [
+    { name: "tasks", kind: "table" as const },
+    { name: "events", kind: "table" as const },
+    { name: "active_tasks", kind: "view" as const },
+  ],
+  columns: [
+    { table: "tasks", name: "id", type: "INTEGER" },
+    { table: "tasks", name: "title", type: "TEXT" },
+    { table: "events", name: "item_id", type: "INTEGER" },
+  ],
+};
+for (const [sql, cur] of [
+  ["", 0],
+  ["SELECT * FROM ta", 16],
+  ["SELECT t.ti FROM tasks AS t", 11],
+  ["SELECT '🚀' AS e, t.id FROM tasks t", "SELECT '🚀' AS e, t.id".length],
+  ["SELECT * FROM tasks WHERE title = '", 35],
+] as const) {
+  const cNative = execFileSync(dbNative, { input: encodeSqlCompletePayload(sql, cur, sqlSchema), encoding: "utf8" });
+  assert.deepEqual(dbEngine.completeSql(sql, cur, sqlSchema), parseSqlCompleteOutput(cNative), `COMPLETE parity mismatch for "${sql}"`);
+}
 
 // PARQUET plugin parity (native vs Wasm).
 const pqB64 = bytesToBase64(buildParquetFixture());

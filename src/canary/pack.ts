@@ -56,6 +56,26 @@ export type PackViewResolver = (command: string, base: View) => View | undefined
 /** A view with data read for it when it's opened; `problem` is why some of that couldn't be read. */
 export type OpenedView = { view: View; problem?: string };
 export type PackViewLoader = (command: string, base: View) => Promise<OpenedView | undefined>;
+export type PackAssistInput = {
+  action: string;
+  text: string;
+  cursor: number;
+  viewer?: string;
+};
+export type PackAssistItem = {
+  kind: string;
+  label: string;
+  insert: string;
+  detail?: string;
+};
+export type PackAssistResult = {
+  replaceStart: number;
+  replaceEnd: number;
+  context: string;
+  items: PackAssistItem[];
+  quick?: readonly string[];
+};
+export type PackAssistHandler = (input: PackAssistInput) => Promise<PackAssistResult | undefined> | PackAssistResult | undefined;
 export type Pack = {
   id: string;
   name: string;
@@ -72,6 +92,8 @@ export type Pack = {
   resolveView?: PackViewResolver;
   /** Reads more for a view that already resolved, on every open and before every write from it. */
   loadView?: PackViewLoader;
+  /** Optional read-only live input completion handler served at GET /api/assist. */
+  assist?: PackAssistHandler;
   badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
@@ -97,6 +119,7 @@ export function workspace(label: string, packs: Pack[],
   const activePacks = packs.filter((p) => !replaced.has(p.id));
   const packResolvers = new Map<string, PackViewResolver>();
   const packLoaders = new Map<string, PackViewLoader>();
+  const packAssists = new Map<string, PackAssistHandler>();
   const defaultClicks = new Map<string, "once" | "twice">();
   const surfaceRenderers = new Map<string, SurfaceRenderer>();
   const views = Object.assign(new Map<string, View>(), {
@@ -107,6 +130,7 @@ export function workspace(label: string, packs: Pack[],
     replaced: replaced as ReadonlyMap<string, string>,
     packResolvers,
     packLoaders,
+    packAssists,
     defaultClicks,
     surfaceRenderers: surfaceRenderers as ReadonlyMap<string, SurfaceRenderer>,
   });
@@ -121,6 +145,7 @@ export function workspace(label: string, packs: Pack[],
     if ((command + " list --limit 100").length > 250 || !/^[a-z][a-z0-9-]*$/.test(p.id) || p.id === "info") throw new Error("Invalid pack id");
     if (p.resolveView) packResolvers.set(p.id, p.resolveView);
     if (p.loadView) packLoaders.set(p.id, p.loadView);
+    if (p.assist) packAssists.set(p.id, p.assist);
     if (p.defaultClicks) {
       for (const [kind, mode] of Object.entries(p.defaultClicks)) {
         defaultClicks.set(kind, mode);

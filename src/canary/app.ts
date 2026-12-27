@@ -180,6 +180,29 @@ export function createWorkspaceApp(
     );
     return c.json({ query: rawQuery, hits });
   });
+  app.get("/api/assist", async c => {
+    const viewer = c.get("viewer");
+    const views = currentViews(viewer);
+    const packId = c.req.query("pack") ?? "";
+    const action = c.req.query("action") ?? "";
+    const text = c.req.query("text") ?? "";
+    if (text.length > 4096 || new TextEncoder().encode(text).length > 4096) {
+      return c.json({ error: "Text is too long (max 4096 bytes).", code: "too_long" }, 400);
+    }
+    const handler = packId && action ? views.packAssists?.get(packId) : undefined;
+    if (!handler) {
+      return c.json({ error: "Assist handler not found.", code: "not_found" }, 404);
+    }
+    const rawCursor = Number(c.req.query("cursor") ?? text.length);
+    const cursor = Number.isFinite(rawCursor)
+      ? Math.min(text.length, Math.max(0, Math.floor(rawCursor)))
+      : text.length;
+    const result = await handler({ action, text, cursor, viewer });
+    if (!result) {
+      return c.json({ error: "Assist handler not found.", code: "not_found" }, 404);
+    }
+    return c.json(result);
+  });
   for (const path of ["/", "/api/view"]) {
     app.get(path, async c => {
       const viewer = c.get("viewer");
