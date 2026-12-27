@@ -9,6 +9,7 @@ import {
   type ServiceEnvelope,
 } from "../hosted.ts";
 import { parseSnapshot, type SkribbSnapshot, stillFresh, withKept } from "./reports.ts";
+import { type Email, parseEmail, parseSample, parseSamples, type SampleMail, type Samples } from "./reports/epost.ts";
 import { type Customer, parseCustomer } from "./reports/kunde.ts";
 import { type Box, type Mailbox, parseMailbox } from "./reports/postboks.ts";
 import { parseStatusPage, type StatusPage } from "./reports/status.ts";
@@ -75,6 +76,12 @@ export function createSkribbClient(opts: SkribbClientOptions) {
     moveReport: (id: string, status: string) => mail("reports", id, "move", { status }),
     grantAddress: (id: string) => mail("applications", id, "grant"),
     declineAddress: (id: string, reason: string) => mail("applications", id, "decline", { reason }),
+    /** How the platform's mail gets delivered over these hours, the blocked addresses, and what came in. */
+    fetchEmail: (hours: number): Promise<ServiceEnvelope<Email>> => service.getJson(`/ops/email?hours=${hours}`, parseEmail),
+    /** Every mail Skribb sends, and one of them written from made-up facts. */
+    fetchSamples: (): Promise<ServiceEnvelope<Samples>> => service.getJson("/ops/email/samples", parseSamples),
+    fetchSample: (id: string, example?: string): Promise<ServiceEnvelope<SampleMail>> =>
+      service.getJson(`/ops/email/samples/${encodeURIComponent(id)}${example ? `?example=${encodeURIComponent(example)}` : ""}`, parseSample),
     /** What the public status page says by hand, and how its suppliers measure. */
     fetchStatus: (): Promise<ServiceEnvelope<StatusPage>> => service.getJson("/ops/status", parseStatusPage),
     publishIncident: (incident: { title: string; severity: string; services: string[]; text: string }): Promise<ServiceEnvelope<Ack>> => service.postJson("/ops/incidents", incident, validateAck),

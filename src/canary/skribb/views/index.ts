@@ -6,6 +6,7 @@ import { REPORTS } from "../reports.ts";
 import { SKRIBB_TABS, type SkribbTab } from "../types.ts";
 import { type AccountPick, accountsBlocks } from "./accounts.ts";
 import { domainNeeds, domainsBlocks } from "./domains.ts";
+import { unreadEmail } from "./email.ts";
 import { growthBlocks } from "./growth.ts";
 import { checksNeeding, healthBlocks } from "./health.ts";
 import { type Ctx, failures, safely, tabCommand, table } from "./kit.ts";
@@ -16,6 +17,7 @@ import { unreadStatus } from "./status.ts";
 
 export { accountEntry, type AccountPick, pickedCommands } from "./accounts.ts";
 export { field, recordActions, recordBlocks, recordFields, standing, unread } from "./customer.ts";
+export { emailBlocks, SAMPLES, samplesView, sampleView, unreadEmail } from "./email.ts";
 export { applicationView, boxActions, boxBlocks, boxTabs, messageView, reportView, type RecordView, unreadBox } from "./mailbox.ts";
 export { ANNOUNCE, announceView, incidentView, STATUS_TAB, statusBlocks, unreadStatus } from "./status.ts";
 export type { Ctx } from "./kit.ts";
@@ -68,6 +70,7 @@ export function tabBlocks(ctx: Ctx, tab: SkribbTab, pick?: AccountPick): Block[]
     revenue: () => revenueBlocks(ctx),
     growth: () => growthBlocks(ctx),
     domains: () => domainsBlocks(ctx),
+    email: () => [unreadEmail("Open this in the hosted workspace to read it.")],
     mailbox: () => [unreadBox("Open this in the hosted workspace to read it.")],
   };
   return [tabs(ctx, tab), ...body[tab]()].slice(0, BLOCK_LIMITS.maxBlocks);
