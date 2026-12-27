@@ -4,6 +4,7 @@ import {
   type ActionField,
   type ActionOption,
   type BlockValidationOptions,
+  type BulkActionSpec,
   type FieldValue,
   type Tone,
 } from "./types.ts";
@@ -181,6 +182,29 @@ export function validateActions(
         };
       });
     }
+    let bulk: BulkActionSpec | undefined;
+    if (item.bulk !== undefined) {
+      if (!isRecord(item.bulk)) throw new Error(`Expected object at ${p}.bulk`);
+      const paramName = assertKey(item.bulk.paramName, `${p}.bulk.paramName`);
+      let maxItems: number | undefined;
+      if (item.bulk.maxItems !== undefined) {
+        if (
+          typeof item.bulk.maxItems !== "number" ||
+          !Number.isInteger(item.bulk.maxItems) ||
+          item.bulk.maxItems < 1 ||
+          item.bulk.maxItems > BLOCK_LIMITS.maxBulkItems
+        ) {
+          throw new Error(`Invalid maxItems at ${p}.bulk.maxItems (1-${BLOCK_LIMITS.maxBulkItems})`);
+        }
+        maxItems = item.bulk.maxItems;
+      }
+      const itemLabel = assertOptionalText(item.bulk.itemLabel, BLOCK_LIMITS.maxLabel, `${p}.bulk.itemLabel`);
+      bulk = {
+        paramName,
+        ...(maxItems !== undefined ? { maxItems } : {}),
+        ...(itemLabel !== undefined ? { itemLabel } : {}),
+      };
+    }
     return {
       id,
       op: item.op,
@@ -190,6 +214,7 @@ export function validateActions(
       version,
       ...(tone !== undefined ? { tone } : {}),
       ...(fields ? { fields } : {}),
+      ...(bulk ? { bulk } : {}),
     };
   });
 }

@@ -14,6 +14,22 @@ export const BLOCKS_CSS = String.raw`
 .cx-bar-seg.cx-tone-bad { background: var(--cx-bad); fill: var(--cx-bad); }
 .cx-bar-seg.cx-tone-accent { background: var(--cx-accent); fill: var(--cx-accent); }
 .cx-bar-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font-size: 13px; color: var(--cx-muted); }
+.cx-chart { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius); background: var(--cx-surface); }
+.cx-chart-svg { display: block; width: 100%; height: auto; max-height: 160px; }
+.cx-chart-axis { stroke: var(--cx-edge); stroke-width: 1; }
+.cx-chart-line { fill: none; stroke: var(--cx-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cx-chart-line.cx-tone-ok { stroke: var(--cx-ok); }
+.cx-chart-line.cx-tone-warn { stroke: var(--cx-warn); }
+.cx-chart-line.cx-tone-bad { stroke: var(--cx-bad); }
+.cx-chart-dot { fill: var(--cx-accent); }
+.cx-chart-dot.cx-tone-ok { fill: var(--cx-ok); }
+.cx-chart-dot.cx-tone-warn { fill: var(--cx-warn); }
+.cx-chart-dot.cx-tone-bad { fill: var(--cx-bad); }
+.cx-chart-bar { fill: var(--cx-accent); }
+.cx-chart-bar.cx-tone-ok { fill: var(--cx-ok); }
+.cx-chart-bar.cx-tone-warn { fill: var(--cx-warn); }
+.cx-chart-bar.cx-tone-bad { fill: var(--cx-bad); }
+.cx-chart-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font: 500 12px var(--cx-mono); color: var(--cx-muted); }
 .cx-metric strong { display: block; margin-top: 6px; font: 600 clamp(22px,2.2vw,30px)/1.15 var(--cx-display); font-variant-numeric: tabular-nums; }
 .cx-card { display: block; background: var(--cx-raised); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); padding: 12px 14px; margin-top: 10px; min-width: 0; }
 a.cx-metric, a.cx-card { text-decoration: none; color: inherit; }

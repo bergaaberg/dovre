@@ -29,6 +29,17 @@ function leafToText(block: LeafBlock, out: string[]): void {
       }
       return;
     }
+    case "chart": {
+      if (block.title) out.push(block.title.toUpperCase());
+      const unit = block.unit ? ` ${block.unit}` : "";
+      for (const s of block.series) {
+        const latest = s.values[s.values.length - 1] ?? 0;
+        const min = Math.min(...s.values);
+        const max = Math.max(...s.values);
+        out.push(`  ${s.label}: latest ${latest}${unit} (min ${min}, max ${max})`);
+      }
+      return;
+    }
     case "table":
       if (block.title) out.push(block.title.toUpperCase());
       if (block.rows.length === 0) {
@@ -100,6 +111,16 @@ function leafToSections(block: LeafBlock): BlockSection[] {
           title: seg.label,
           note: total > 0 ? `${seg.value} (${Math.round((seg.value / total) * 100)}%)` : String(seg.value),
           ...(seg.command ? { command: seg.command } : {}),
+        })),
+      }];
+    }
+    case "chart": {
+      const unit = block.unit ? ` ${block.unit}` : "";
+      return [{
+        title: block.title ?? "Chart",
+        rows: block.series.map((s) => ({
+          title: s.label,
+          note: `latest ${s.values[s.values.length - 1] ?? 0}${unit} (min ${Math.min(...s.values)}, max ${Math.max(...s.values)})`,
         })),
       }];
     }

@@ -39,6 +39,12 @@ export function renderTerminalBlocks(
           return line(seg.label, note, seg.command);
         })}</section>`;
       }
+      case "chart": {
+        const unit = block.unit ? ` ${block.unit}` : "";
+        return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.series.map((s) =>
+          line(s.label, `latest ${s.values[s.values.length - 1] ?? 0}${unit} (min ${Math.min(...s.values)}, max ${Math.max(...s.values)})`),
+        )}</section>`;
+      }
       case "table":
         return html`<section>${block.title ? html`<h2>${block.title}</h2>` : ""}${block.rows.length > 0
           ? block.rows.map((row) => line(rowSummary(block.columns, row), "", row.command))

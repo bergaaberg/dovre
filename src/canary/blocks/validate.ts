@@ -3,6 +3,7 @@ import {
   type BarSegment,
   type Block,
   type BlockValidationOptions,
+  type ChartSeries,
   type ColumnCard,
   type ColumnGroup,
   type LeafBlock,
@@ -65,6 +66,48 @@ function validateLeafBlock(
         };
       });
       return { kind: "bar", ...(title !== undefined ? { title } : {}), segments };
+    }
+    case "chart": {
+      if (block.variant !== "sparkline" && block.variant !== "columns" && block.variant !== "stacked") {
+        throw new Error(`Invalid chart variant at ${path}.variant`);
+      }
+      if (!Array.isArray(block.labels) || block.labels.length === 0 || block.labels.length > BLOCK_LIMITS.maxChartPoints) {
+        throw new Error(`Invalid chart labels at ${path}.labels`);
+      }
+      const labels = block.labels.map((lbl, i) => assertText(lbl, BLOCK_LIMITS.maxLabel, `${path}.labels[${i}]`));
+      if (!Array.isArray(block.series) || block.series.length === 0 || block.series.length > BLOCK_LIMITS.maxChartSeries) {
+        throw new Error(`Invalid chart series at ${path}.series`);
+      }
+      const series: ChartSeries[] = block.series.map((s, i) => {
+        const sp = `${path}.series[${i}]`;
+        if (!isRecord(s)) throw new Error(`Expected object at ${sp}`);
+        if (!Array.isArray(s.values) || s.values.length !== labels.length) {
+          throw new Error(`Chart series length must match labels at ${sp}.values`);
+        }
+        const values = s.values.map((v, j) => {
+          if (typeof v !== "number" || !Number.isFinite(v)) {
+            throw new Error(`Chart value must be finite at ${sp}.values[${j}]`);
+          }
+          if ((block.variant === "columns" || block.variant === "stacked") && v < 0) {
+            throw new Error(`Chart value must be non-negative for ${block.variant} at ${sp}.values[${j}]`);
+          }
+          return v;
+        });
+        return {
+          label: assertText(s.label, BLOCK_LIMITS.maxLabel, `${sp}.label`),
+          values,
+          ...(s.tone !== undefined ? { tone: assertTone(s.tone, `${sp}.tone`) } : {}),
+        };
+      });
+      const unit = assertOptionalText(block.unit, 24, `${path}.unit`);
+      return {
+        kind: "chart",
+        variant: block.variant,
+        ...(title !== undefined ? { title } : {}),
+        labels,
+        series,
+        ...(unit !== undefined ? { unit } : {}),
+      };
     }
     case "table": {
       if (!Array.isArray(block.columns) || block.columns.length === 0 || block.columns.length > BLOCK_LIMITS.maxTableColumns) {
