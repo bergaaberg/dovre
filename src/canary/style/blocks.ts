@@ -35,6 +35,9 @@ a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); border-c
 .cx-card { background: var(--cx-raised); border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); padding: 12px 14px; margin-top: 10px; min-width: 0; }
 .cx-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font: 400 12px var(--cx-mono); color: var(--cx-muted); }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
+.cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cx-action-field { display: inline-flex; align-items: center; gap: 6px; font: 500 13px var(--cx-sans); color: var(--cx-muted); }
+.cx-action-field :is(input[type="text"],select) { min-height: 38px; padding: 6px 10px; border: 1px solid var(--cx-edge); border-radius: var(--cx-radius-sm); background: var(--cx-raised); color: var(--cx-ink); font: 400 14px var(--cx-sans); }
 .cx-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--cx-edge); background: var(--cx-surface); color: var(--cx-ink); font: 500 12px/1.4 var(--cx-mono); white-space: nowrap; }
 .cx-empty { padding: 20px 16px; border: 1px dashed var(--cx-edge); border-radius: var(--cx-radius); color: var(--cx-muted); font-size: 14px; background: var(--cx-surface); }
 .cx-tone-ok { color: var(--cx-ok); }

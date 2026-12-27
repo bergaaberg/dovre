@@ -4,6 +4,7 @@ import { ConfirmSubmit, icon, type Child } from "../ui/kit.ts";
 import { inspection, type Row, type View } from "./model.ts";
 import { completionSeed } from "./operations.ts";
 import type { Workspace } from "./pack.ts";
+import { renderActions, type ActionFeedback } from "./render-actions.ts";
 import { renderBlocks } from "./render-blocks.ts";
 import { renderTerminalBlocks } from "./render-terminal.ts";
 
@@ -33,6 +34,7 @@ export function canaryPage(
   errorMessage?: string,
   skin: CanarySkin = "editorial",
   live = false,
+  actFeedback?: ActionFeedback,
 ) {
   const { jumps, label } = views;
   const inspect = inspection(views, v, from);
@@ -111,6 +113,15 @@ export function canaryPage(
     </nav>`;
   };
   const actions = () => {
+    if (!v.rex && v.actions?.length) {
+      return renderActions(v.actions, {
+        command: v.command,
+        terminal,
+        feedback: actFeedback,
+        skin,
+        from: inspect?.source.command,
+      });
+    }
     if (!v.rex) return "";
     const { kind, repo, version, agents } = v.rex;
     const resume = kind === "resume";
