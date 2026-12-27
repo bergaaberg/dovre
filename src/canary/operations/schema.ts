@@ -97,7 +97,19 @@ export function buildOperations(
     title: "Commands",
     summary: "The dovre prefix is optional.",
   });
-  for (const extra of extraOps) ops.push(extra);
+  validateOperations(extraOps);
+  const overrideableList = new Set(packs.map((p) => `packs ${p.id} list`));
+  for (const extra of extraOps) {
+    if (overrideableList.has(extra.command)) {
+      const idx = ops.findIndex((op) => op.command === extra.command);
+      if (idx >= 0) {
+        ops[idx] = extra;
+        overrideableList.delete(extra.command);
+        continue;
+      }
+    }
+    ops.push(extra);
+  }
   return validateOperations(ops);
 }
 
