@@ -51,7 +51,7 @@ test("db.wasm stays lean and core resolve.wasm remains untouched", (t) => {
   if (!loadDbTestMods(t)) return;
   const dbSize = statSync("dist/canary/db.wasm").size;
   const resolveSize = statSync("dist/canary/resolve.wasm").size;
-  assert.ok(dbSize < 75 * 1024, `expected db.wasm < 75 KiB, got ${dbSize} bytes`);
+  assert.ok(dbSize < 85 * 1024, `expected db.wasm < 85 KiB, got ${dbSize} bytes`);
   assert.ok(resolveSize <= 110 * 1024, `expected resolve.wasm <= 110 KiB, got ${resolveSize} bytes`);
 });
 

@@ -22,7 +22,7 @@ await build({
       import { resolver } from "./src/canary/resolve.ts";
       import { renderSurface } from "./src/canary/render-surface.ts";
       import { createSurfaceRegistry } from "./src/canary/surface-registry.ts";
-      import { composePlugins, createDbEngine, createJsonEngine, createParquetEngine, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
+      import { composePlugins, createDbEngine, createJsonEngine, createMarkdownEngine, createParquetEngine, createTableEngine, defaultSurfacePlugins } from "./src/canary/plugins.ts";
       import { buildParquetFixture } from "./test/parquet-fixture.ts";
       import { createTasksEngine } from "./src/canary/tasks.ts";
       const app = createWorker(wasm, "fixture");
@@ -32,6 +32,7 @@ await build({
       const dbEngine = createDbEngine(dbWasm);
       const parquetEngine = createParquetEngine(parquetWasm);
       const jsonEngine = createJsonEngine(jsonWasm);
+      const markdownEngine = createMarkdownEngine(markdownWasm);
       const plugins = defaultSurfacePlugins({ markdown: markdownWasm, diff: diffWasm, logs: logsWasm, db: dbWasm, parquet: parquetWasm, json: jsonWasm });
       const surfaces = composePlugins(plugins).surfaces;
       const closed = createWorker(wasm, hostedAccessAuth(undefined));
@@ -99,6 +100,12 @@ await build({
           if (!jQry.ok || jQry.matches.length !== 2) throw Error("json query");
           const ssrJson = String(renderSurface({ kind: "surface", id: "json-1", mount: "json", fallback: '{"ok":true,"n":42}' }, engine, surfaces));
           if (!ssrJson.includes('data-surface-ssr="true"') || !ssrJson.includes('data-tok="key"')) throw Error("ssr json");
+          const fmtSql = dbEngine.formatSql("select a, b from tasks where id = 1");
+          if (!fmtSql.ok || !fmtSql.sql.startsWith("SELECT\\n  a,\\n  b\\nFROM tasks")) throw Error("db format");
+          const fmtJson = jsonEngine.formatJson('{"a":1,"b":2}', "pretty");
+          if (!fmtJson.ok || !fmtJson.text.includes('\\n  "a": 1')) throw Error("json format");
+          const fmtMd = markdownEngine.formatMarkdown("##Hi\\n* one");
+          if (!fmtMd.ok || !fmtMd.text.includes("## Hi") || !fmtMd.text.includes("- one")) throw Error("markdown format");
           const reg = createSurfaceRegistry({ parquet: (b) => "<div data-surface-ssr=\\"true\\">" + b.id + "</div>" });
           if (!String(reg.render({ kind: "surface", id: "pq-1", mount: "parquet", fallback: "PAR1" })).includes("pq-1")) throw Error("surface registry");
           if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");

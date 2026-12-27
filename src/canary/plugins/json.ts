@@ -1,6 +1,6 @@
 /** Adapter-agnostic JSON/NDJSON Explorer Pack & unified jsonPlugin (#745). */
 import { BLOCK_LIMITS, type Block, type TableRow } from "../blocks.ts";
-import type { Pack, View } from "../pack.ts";
+import type { Pack, PackFormatHandler, View } from "../pack.ts";
 import type { Plugin } from "../plugin.ts";
 import { sanitizeCell } from "./db.ts";
 import {
@@ -37,6 +37,17 @@ function formatBytes(n: number): string {
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${n} B`;
+}
+
+export function createJsonFormatHandler(jsonEngine: JsonEngine): PackFormatHandler {
+  return (input) => {
+    if (input.action !== "json") return undefined;
+    const style = input.mode === "compact" ? "compact" : "pretty";
+    let res = jsonEngine.formatJson(input.text, style);
+    // One record per line is what makes it NDJSON.
+    if (res.ok && res.format === "ndjson" && style === "pretty") res = jsonEngine.formatJson(input.text, "compact");
+    return res.ok ? { ok: true, text: res.text } : res;
+  };
 }
 
 export function jsonPack(opts: JsonPackOptions): Pack {
@@ -142,13 +153,23 @@ export function jsonPack(opts: JsonPackOptions): Pack {
       });
     }
 
-    const preview = raw.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
+    let displayRaw = raw;
+    if (report?.ok && report.format === "json" && !raw.trim().includes("\n")) {
+      try {
+        const formatted = opts.jsonEngine.formatJson(raw, "pretty");
+        if (formatted.ok) displayRaw = formatted.text;
+      } catch (err) {
+        console.error(`json format(${name}) failed:`, err);
+      }
+    }
+
+    const preview = displayRaw.replace(FALLBACK_CTRL_RE, " ").slice(0, BLOCK_LIMITS.maxSurfaceFallback);
     if (preview.trim()) {
       blocks.push({
         kind: "surface",
         id: "json-preview",
         mount: "json",
-        title: raw.length > preview.length ? `Payload, first ${preview.length} characters` : "Payload",
+        title: displayRaw.length > preview.length ? `Payload, first ${preview.length} characters` : "Payload",
         fallback: preview,
         ...(report?.ok ? { props: { format: report.format, records: report.records } } : {}),
       });
@@ -211,6 +232,7 @@ export function jsonPack(opts: JsonPackOptions): Pack {
     entries: [],
     ...(opts.shortcut ? { shortcut: opts.shortcut } : {}),
     surfaces: { json: (block) => renderJsonSurface(block, opts.jsonEngine) },
+    format: createJsonFormatHandler(opts.jsonEngine),
     operations: [
       {
         id: `${id}.doc`,

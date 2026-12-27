@@ -43,10 +43,16 @@ export type JsonQueryResult =
   | { ok: true; count: number; truncated: boolean; matches: JsonQueryMatch[] }
   | { ok: false; code: string; message: string };
 
+export type JsonFormatStyle = "pretty" | "compact";
+export type JsonFormatResult =
+  | { ok: true; format: "json" | "ndjson"; text: string }
+  | { ok: false; code: string; message: string };
+
 export type JsonEngine = {
   highlightJson(raw: string): JsonLine[];
   inferSchema(raw: string): JsonSchemaReport;
   queryJson(path: string, raw: string): JsonQueryResult;
+  formatJson(raw: string, style?: JsonFormatStyle): JsonFormatResult;
 };
 
 const TOKEN_KINDS = new Set<string>(["key", "str", "num", "bool", "null", "punct", "ws"]);
@@ -159,12 +165,34 @@ export function parseJsonQueryOutput(raw: string): JsonQueryResult {
   return { ok: true, count, truncated, matches };
 }
 
+export function encodeJsonFormatPayload(raw: string, style: JsonFormatStyle = "pretty"): string {
+  return `FORMAT\n${style === "compact" ? "compact" : "pretty"}\n${raw}`;
+}
+
+export function parseJsonFormatOutput(raw: string): JsonFormatResult {
+  if (!raw) return { ok: false, code: "empty", message: "Empty response from json engine." };
+  if (raw.startsWith("OK\t")) {
+    const nl = raw.indexOf("\n");
+    const fmtRaw = (nl === -1 ? raw.slice(3) : raw.slice(3, nl)).trim();
+    const format: "json" | "ndjson" = fmtRaw === "ndjson" ? "ndjson" : "json";
+    return { ok: true, format, text: nl === -1 ? "" : raw.slice(nl + 1) };
+  }
+  if (raw.startsWith("ERR\t")) {
+    const first = raw.indexOf("\t", 4);
+    if (first === -1) return { ok: false, code: raw.slice(4), message: "Format failed." };
+    return { ok: false, code: raw.slice(4, first), message: raw.slice(first + 1) };
+  }
+  return { ok: false, code: "invalid_response", message: "Malformed response from json engine." };
+}
+
 export function createJsonEngine(module: WebAssembly.Module): JsonEngine {
   const bridge = createWasmBridge(module);
   return {
     highlightJson: (raw) => parseJsonHighlightOutput(bridge.call(encodeJsonHighlightPayload(raw))),
     inferSchema: (raw) => parseJsonSchemaOutput(bridge.call(encodeJsonSchemaPayload(raw))),
     queryJson: (path, raw) => parseJsonQueryOutput(bridge.call(encodeJsonQueryPayload(path, raw))),
+    formatJson: (raw, style = "pretty") =>
+      parseJsonFormatOutput(bridge.call(encodeJsonFormatPayload(raw, style))),
   };
 }
 

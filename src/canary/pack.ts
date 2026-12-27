@@ -76,6 +76,16 @@ export type PackAssistResult = {
   quick?: readonly string[];
 };
 export type PackAssistHandler = (input: PackAssistInput) => Promise<PackAssistResult | undefined> | PackAssistResult | undefined;
+export type PackFormatInput = {
+  action: string;
+  text: string;
+  mode?: string;
+  viewer?: string;
+};
+export type PackFormatResult =
+  | { ok: true; text: string }
+  | { ok: false; code: string; message: string };
+export type PackFormatHandler = (input: PackFormatInput) => Promise<PackFormatResult | undefined> | PackFormatResult | undefined;
 export type Pack = {
   id: string;
   name: string;
@@ -94,6 +104,8 @@ export type Pack = {
   loadView?: PackViewLoader;
   /** Optional read-only live input completion handler served at GET /api/assist. */
   assist?: PackAssistHandler;
+  /** Optional read-only input autoformat handler served at POST /api/format. */
+  format?: PackFormatHandler;
   badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
@@ -120,6 +132,7 @@ export function workspace(label: string, packs: Pack[],
   const packResolvers = new Map<string, PackViewResolver>();
   const packLoaders = new Map<string, PackViewLoader>();
   const packAssists = new Map<string, PackAssistHandler>();
+  const packFormats = new Map<string, PackFormatHandler>();
   const defaultClicks = new Map<string, "once" | "twice">();
   const surfaceRenderers = new Map<string, SurfaceRenderer>();
   const views = Object.assign(new Map<string, View>(), {
@@ -131,6 +144,7 @@ export function workspace(label: string, packs: Pack[],
     packResolvers,
     packLoaders,
     packAssists,
+    packFormats,
     defaultClicks,
     surfaceRenderers: surfaceRenderers as ReadonlyMap<string, SurfaceRenderer>,
   });
@@ -146,6 +160,7 @@ export function workspace(label: string, packs: Pack[],
     if (p.resolveView) packResolvers.set(p.id, p.resolveView);
     if (p.loadView) packLoaders.set(p.id, p.loadView);
     if (p.assist) packAssists.set(p.id, p.assist);
+    if (p.format) packFormats.set(p.id, p.format);
     if (p.defaultClicks) {
       for (const [kind, mode] of Object.entries(p.defaultClicks)) {
         defaultClicks.set(kind, mode);

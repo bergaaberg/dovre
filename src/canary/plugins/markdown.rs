@@ -9,6 +9,11 @@ mod wasm_abi;
 //   CODE\t<idx>\t<raw_line>                     (preserves literal tabs)
 //   ITEM\t<idx>\t<item_idx>\t<none|todo|done>
 //   SPAN\t<idx>\t<item_idx_or_empty>\t<text|code|strong|em|link>\t<href>\t<text>
+//
+// FORMAT mode:
+//   FORMAT\n<raw_markdown>
+//     -> OK\n<formatted_markdown>
+//     -> ERR\tempty\t<message>
 
 const MAX_BLOCKS: usize = 400;
 
@@ -274,11 +279,216 @@ pub(crate) fn do_markdown(input: &str) -> String {
 }
 
 
+fn format_markdown_heading(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let after = &trimmed[hashes..];
+    if after.is_empty() {
+        return None;
+    }
+    // `#123` and `#tag` are text; only `##` and up without a space is a heading someone mistyped.
+    if hashes == 1 && !after.starts_with([' ', '\t']) {
+        return None;
+    }
+    if after.starts_with('#') {
+        return None;
+    }
+    let text = after.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(format!("{} {text}", &trimmed[..hashes]))
+}
+
+/// `* * *` is a line across the page, not a list.
+fn is_markdown_rule(line: &str) -> bool {
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first) = marks.next() else { return false };
+    matches!(first, '*' | '-' | '_') && {
+        let rest: Vec<char> = marks.collect();
+        rest.len() >= 2 && rest.iter().all(|&c| c == first)
+    }
+}
+
+/// Columns of indentation; four or more outside a list is a code block.
+fn markdown_indent(line: &str) -> usize {
+    let mut width = 0;
+    for b in line.bytes() {
+        match b {
+            b' ' => width += 1,
+            b'\t' => width += 4 - width % 4,
+            _ => break,
+        }
+    }
+    width
+}
+
+fn is_markdown_item(line: &str) -> bool {
+    let rest = line.trim_start();
+    let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let numbered = digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") "));
+    numbered || rest.starts_with("* ") || rest.starts_with("+ ") || rest.starts_with("- ")
+}
+
+fn format_markdown_list(line: &str) -> Option<String> {
+    if is_markdown_rule(line) {
+        return None;
+    }
+    let indent_len = line.bytes().take_while(|&b| b == b' ' || b == b'\t').count();
+    let indent = &line[..indent_len];
+    let rest = &line[indent_len..];
+    let content = rest
+        .strip_prefix("* ")
+        .or_else(|| rest.strip_prefix("+ "))
+        .or_else(|| rest.strip_prefix("- "))?;
+    let norm = if let Some(t) = content.strip_prefix("[X] ") {
+        format!("[x] {t}")
+    } else if let Some(t) = content.strip_prefix("[] ") {
+        format!("[ ] {t}")
+    } else {
+        content.to_string()
+    };
+    Some(format!("{indent}- {norm}"))
+}
+
+fn strip_trailing_ws_keep_break(line: &str) -> String {
+    let trimmed = line.trim_end_matches([' ', '\t']);
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let trailing_spaces = line.bytes().rev().take_while(|&b| b == b' ').count();
+    if trailing_spaces >= 2 {
+        format!("{trimmed}  ")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn format_markdown(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return "ERR\tempty\tMarkdown input is empty.".to_string();
+    }
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut in_fence: Option<(char, usize)> = None;
+    let mut in_list = false;
+    let mut in_code = false;
+    let mut prev_was_heading = false;
+    let mut just_closed_fence = false;
+
+    let ensure_blank = |buf: &mut Vec<String>| {
+        if let Some(last) = buf.last() {
+            if !last.is_empty() {
+                buf.push(String::new());
+            }
+        }
+    };
+
+    for line in lines {
+        if let Some((ch, open)) = in_fence {
+            out.push(line.to_string());
+            let trimmed = line.trim_start();
+            let count = trimmed.bytes().take_while(|&b| b == ch as u8).count();
+            if count >= open && trimmed[count..].trim().is_empty() {
+                in_fence = None;
+                prev_was_heading = false;
+                just_closed_fence = true;
+            }
+            continue;
+        }
+
+        // An indented code block is copied as written.
+        if !line.trim().is_empty() {
+            let deep = markdown_indent(line) >= 4;
+            let after_blank = out.last().map_or(true, |l| l.is_empty());
+            in_code = deep && !in_list && (in_code || after_blank);
+            if in_code {
+                out.push(line.to_string());
+                prev_was_heading = false;
+                just_closed_fence = false;
+                continue;
+            }
+            if is_markdown_item(line) && !is_markdown_rule(line) {
+                in_list = true;
+            } else if markdown_indent(line) == 0 {
+                in_list = false;
+            }
+        }
+
+        let trimmed_start = line.trim_start();
+        let ticks = trimmed_start.bytes().take_while(|&b| b == b'`').count();
+        let tildes = trimmed_start.bytes().take_while(|&b| b == b'~').count();
+        if let Some(fence_ch) = if ticks >= 3 && !trimmed_start[ticks..].contains('`') {
+            Some(('`', ticks))
+        } else if tildes >= 3 {
+            Some(('~', tildes))
+        } else {
+            None
+        } {
+            ensure_blank(&mut out);
+            out.push(strip_trailing_ws_keep_break(line));
+            in_fence = Some(fence_ch);
+            prev_was_heading = false;
+            just_closed_fence = false;
+            continue;
+        }
+
+        let cleaned = strip_trailing_ws_keep_break(line);
+        if cleaned.is_empty() {
+            if in_code {
+                out.push(line.to_string());
+                continue;
+            }
+            if out.last().is_some_and(|l| !l.is_empty()) {
+                out.push(String::new());
+            }
+            prev_was_heading = false;
+            just_closed_fence = false;
+            continue;
+        }
+
+        // Blank line after closing fence or heading when adjacent to non-blank content.
+        if (just_closed_fence || prev_was_heading) && out.last().is_some_and(|l| !l.is_empty()) {
+            out.push(String::new());
+        }
+        just_closed_fence = false;
+
+        if let Some(h) = format_markdown_heading(&cleaned) {
+            ensure_blank(&mut out);
+            out.push(h);
+            prev_was_heading = true;
+            continue;
+        }
+
+        prev_was_heading = false;
+        if let Some(li) = format_markdown_list(&cleaned) {
+            out.push(li);
+        } else {
+            out.push(cleaned);
+        }
+    }
+
+    while out.first().is_some_and(|l| l.is_empty()) {
+        out.remove(0);
+    }
+    while out.last().is_some_and(|l| l.is_empty()) {
+        out.pop();
+    }
+    format!("OK\n{}", out.join("\n"))
+}
+
 pub(crate) fn exec(input: &str) -> String {
     let (m, rest) = match input.split_once('\n') {
         Some((m, r)) => (m, r),
         None => (input, ""),
     };
+    if m == "FORMAT" {
+        return format_markdown(rest);
+    }
     if m != "MARKDOWN" {
         return "ERR\tunknown_command\tUnknown markdown engine mode.".to_string();
     }
@@ -329,5 +539,46 @@ mod tests {
         assert!(lines.contains(&"BLK\t3\tcode\tts"), "{out}");
         assert!(lines.contains(&"CODE\t3\t\tconst ok = true;"), "{out}");
         assert!(lines.contains(&"BLK\t4\tp\t"), "{out}");
+    }
+
+    #[test]
+    fn formats_markdown_preserving_code_blocks_and_normalizing_structure() {
+        let raw = concat!(
+            "FORMAT\n",
+            "\n\n",
+            "##Title   \n",
+            "Intro line   \n\n\n",
+            "* item one\n",
+            "  + nested\n",
+            "* [X] done\n",
+            "+ [] todo\n",
+            "```rs\n",
+            "  fn a() {}   \n\n",
+            "  fn b() {}\n",
+            "```\n",
+            "After\n\n"
+        );
+        assert_eq!(
+            exec(raw),
+            concat!(
+                "OK\n",
+                "## Title\n",
+                "\n",
+                "Intro line  \n",
+                "\n",
+                "- item one\n",
+                "  - nested\n",
+                "- [x] done\n",
+                "- [ ] todo\n",
+                "\n",
+                "```rs\n",
+                "  fn a() {}   \n\n",
+                "  fn b() {}\n",
+                "```\n",
+                "\n",
+                "After"
+            )
+        );
+        assert!(exec("FORMAT\n   \n").starts_with("ERR\tempty\t"));
     }
 }

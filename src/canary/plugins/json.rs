@@ -14,6 +14,9 @@ mod wasm_abi;
 //   QUERY\n<path>\n<raw_json_or_ndjson>
 //     -> MATCHES\t<count>\t<truncated:0|1>
 //        VAL\t<record_idx>\t<type>\t<value>
+//   FORMAT\n<pretty|compact>\n<raw_json_or_ndjson>
+//     -> OK\t<json|ndjson>\n<formatted>
+//     -> ERR\t<code>\t<message>
 
 const MAX_DEPTH: usize = 64;
 const MAX_RECORDS: usize = 500;
@@ -813,6 +816,90 @@ fn query_json(rest: &str) -> String {
     out.join("\n")
 }
 
+/// Lay out a document that parsed, copying every string and number as written.
+fn write_json_layout(raw: &str, out: &mut String, pretty: bool) {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut opened = false;
+    let newline = |out: &mut String, depth: usize| {
+        if pretty {
+            out.push('\n');
+            for _ in 0..depth {
+                out.push_str("  ");
+            }
+        }
+    };
+    for ch in raw.chars() {
+        if in_str {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if matches!(ch, ' ' | '\t' | '\r' | '\n') {
+            continue;
+        }
+        let closes = matches!(ch, '}' | ']');
+        if closes {
+            depth = depth.saturating_sub(1);
+        }
+        // An empty object or array stays `{}` or `[]`.
+        if opened != closes {
+            newline(out, depth);
+        }
+        opened = false;
+        out.push(ch);
+        match ch {
+            '"' => in_str = true,
+            '{' | '[' => {
+                depth += 1;
+                opened = true;
+            }
+            ',' => newline(out, depth),
+            ':' if pretty => out.push(' '),
+            _ => {}
+        }
+    }
+}
+
+fn format_json(rest: &str) -> String {
+    let (style_line, raw) = match rest.split_once('\n') {
+        Some((s, r)) => (s.trim(), r),
+        None => return "ERR\tempty\tJSON input is empty.".to_string(),
+    };
+    let pretty = style_line != "compact";
+    let parsed = match parse_doc_or_ndjson(raw) {
+        Ok(p) => p,
+        Err((code, msg)) => return format!("ERR\t{code}\t{msg}"),
+    };
+    if parsed.parse_errors > 0 {
+        return "ERR\tinvalid_json\tCannot format NDJSON containing invalid lines.".to_string();
+    }
+    if parsed.more {
+        return "ERR\ttoo_large\tDocument exceeds 500 records.".to_string();
+    }
+    if parsed.format != "ndjson" {
+        let mut out = "OK\tjson\n".to_string();
+        write_json_layout(raw, &mut out, pretty);
+        return out;
+    }
+    let sep = if pretty { "\n\n" } else { "\n" };
+    let mut out = "OK\tndjson\n".to_string();
+    for (i, line) in raw.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        write_json_layout(line.trim(), &mut out, pretty);
+    }
+    out
+}
+
 pub fn exec(input: &str) -> String {
     if let Some(rest) = input.strip_prefix("HIGHLIGHT\n") {
         highlight_json(rest)
@@ -820,6 +907,8 @@ pub fn exec(input: &str) -> String {
         schema_json(rest)
     } else if let Some(rest) = input.strip_prefix("QUERY\n") {
         query_json(rest)
+    } else if let Some(rest) = input.strip_prefix("FORMAT\n") {
+        format_json(rest)
     } else {
         "ERR\tunknown_mode\tUnknown json engine mode.".to_string()
     }
@@ -905,5 +994,39 @@ mod tests {
     #[test]
     fn a_repeated_key_means_its_last_value() {
         assert_eq!(exec("QUERY\n$.a\n{\"a\":1,\"a\":2}"), "MATCHES\t1\t0\nVAL\t0\tnumber\t2");
+    }
+
+    #[test]
+    fn formats_json_and_ndjson_pretty_and_compact() {
+        let raw = r#"{"a":123456789012345678901234567890,"s":"hi\n\"q\"\u0007","empty":[],"obj":{}}"#;
+        let pretty = exec(&format!("FORMAT\npretty\n{raw}"));
+        assert_eq!(
+            pretty,
+            concat!(
+                "OK\tjson\n",
+                "{\n",
+                "  \"a\": 123456789012345678901234567890,\n",
+                "  \"s\": \"hi\\n\\\"q\\\"\\u0007\",\n",
+                "  \"empty\": [],\n",
+                "  \"obj\": {}\n",
+                "}"
+            )
+        );
+        let compact = exec(&format!("FORMAT\ncompact\n{raw}"));
+        assert_eq!(compact, format!("OK\tjson\n{raw}").replace("\\u0007", "\\u0007"));
+
+        let nd = "{\"a\":1}\n{\"a\":2}";
+        assert_eq!(
+            exec(&format!("FORMAT\npretty\n{nd}")),
+            "OK\tndjson\n{\n  \"a\": 1\n}\n\n{\n  \"a\": 2\n}"
+        );
+        assert_eq!(
+            exec(&format!("FORMAT\ncompact\n{nd}")),
+            "OK\tndjson\n{\"a\":1}\n{\"a\":2}"
+        );
+        assert!(exec("FORMAT\npretty\n{\"a\":1}\n{\"a\":2}\nbad").starts_with("ERR\tinvalid_json\t"));
+        assert!(exec("FORMAT\npretty\n{broken").starts_with("ERR\tinvalid_json\t"));
+        let over = vec!["{\"a\":1}"; 501].join("\n");
+        assert!(exec(&format!("FORMAT\ncompact\n{over}")).starts_with("ERR\ttoo_large\t"));
     }
 }

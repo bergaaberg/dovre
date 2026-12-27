@@ -22,27 +22,33 @@ import {
   createParquetEngine,
   createTableEngine,
   encodeDiffPayload,
+  encodeJsonFormatPayload,
   encodeJsonHighlightPayload,
   encodeJsonQueryPayload,
   encodeJsonSchemaPayload,
   encodeLogsPayload,
+  encodeMarkdownFormatPayload,
   encodeMarkdownPayload,
   encodeParquetInspectPayload,
   encodeParquetSamplePayload,
   encodeSqlCompletePayload,
+  encodeSqlFormatPayload,
   encodeSqlGuardPayload,
   encodeSqlHighlightPayload,
   encodeSqlPlanPayload,
   encodeTablePayload,
   parseDiffOutput,
+  parseJsonFormatOutput,
   parseJsonHighlightOutput,
   parseJsonQueryOutput,
   parseJsonSchemaOutput,
   parseLogsOutput,
+  parseMarkdownFormatOutput,
   parseMarkdownOutput,
   parseParquetInspectOutput,
   parseParquetSampleOutput,
   parseSqlCompleteOutput,
+  parseSqlFormatOutput,
   parseSqlGuardOutput,
   parseSqlHighlightOutput,
   parseSqlPlanOutput,
@@ -287,7 +293,7 @@ for (const opts of [
 }
 
 // Core resolve.wasm intentionally excludes extracted plugin modes.
-for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n", "INSPECT\n", "SAMPLE\n", "SCHEMA\n", "QUERY\n"]) {
+for (const mode of ["MARKDOWN\n", "DIFF\n", "LOGS\n", "TABLE\n", "TASKS\n", "GUARD\n", "HIGHLIGHT\n", "PLAN\n", "INSPECT\n", "SAMPLE\n", "SCHEMA\n", "QUERY\n", "FORMAT\n"]) {
   assert.equal(execFileSync(native, { input: mode, encoding: "utf8" }), "ERR\tunknown_command\tUnknown engine mode.", mode);
 }
 
@@ -454,5 +460,22 @@ const jSchNative = execFileSync(jsonNative, { input: encodeJsonSchemaPayload(sam
 assert.deepEqual(jsonEngine.inferSchema(sampleNdjson), parseJsonSchemaOutput(jSchNative), "JSON SCHEMA parity mismatch");
 const jQryNative = execFileSync(jsonNative, { input: encodeJsonQueryPayload("$.items[].name", sampleNdjson), encoding: "utf8" });
 assert.deepEqual(jsonEngine.queryJson("$.items[].name", sampleNdjson), parseJsonQueryOutput(jQryNative), "JSON QUERY parity mismatch");
+
+// FORMAT parity (native vs Wasm across db, json, markdown).
+const fmtSqlRaw = "select t.id, t.order, count(*) as n from tasks t left join events e on e.task_id = t.id where t.status = 'open' and t.age between 1 and 10 group by t.id order by n desc limit 25;";
+const fmtSqlNative = execFileSync(dbNative, { input: encodeSqlFormatPayload(fmtSqlRaw), encoding: "utf8" });
+assert.deepEqual(dbEngine.formatSql(fmtSqlRaw), parseSqlFormatOutput(fmtSqlNative), "DB FORMAT parity mismatch");
+for (const [doc, style] of [
+  ['{"a":1,"b":[2,3],"empty":{}}', "pretty" as const],
+  ['{"a":1,"b":[2,3],"empty":{}}', "compact" as const],
+  [sampleNdjson, "pretty" as const],
+  [sampleNdjson, "compact" as const],
+] as const) {
+  const fmtJsonNative = execFileSync(jsonNative, { input: encodeJsonFormatPayload(doc, style), encoding: "utf8" });
+  assert.deepEqual(jsonEngine.formatJson(doc, style), parseJsonFormatOutput(fmtJsonNative), `JSON FORMAT (${style}) parity mismatch`);
+}
+const fmtMdRaw = "##Title\nIntro   \n* a\n+ [X] b\n```rs\n  fn x() {}\n```\nDone";
+const fmtMdNative = execFileSync(markdownNative, { input: encodeMarkdownFormatPayload(fmtMdRaw), encoding: "utf8" });
+assert.deepEqual(markdownEngine.formatMarkdown(fmtMdRaw), parseMarkdownFormatOutput(fmtMdNative), "MARKDOWN FORMAT parity mismatch");
 
 console.log(`${commands.length} catalog commands + microkernel + 8 standalone Rust/Wasm plugins matched on native Rust and Wasm`);

@@ -13,12 +13,16 @@ import { parquetPlugin } from "./plugins/parquet.ts";
 export { composePlugins, type Plugin, type PluginContext };
 export {
   createMarkdownEngine,
+  createMarkdownFormatHandler,
+  encodeMarkdownFormatPayload,
   encodeMarkdownPayload,
   markdownPlugin,
+  parseMarkdownFormatOutput,
   parseMarkdownOutput,
   renderMarkdownSurface,
   type MarkdownBlock,
   type MarkdownEngine,
+  type MarkdownFormatResult,
   type MarkdownListItem,
   type MarkdownSpan,
   type MarkdownSpanKind,
@@ -60,10 +64,12 @@ export {
 export {
   createDbEngine,
   encodeSqlCompletePayload,
+  encodeSqlFormatPayload,
   encodeSqlGuardPayload,
   encodeSqlHighlightPayload,
   encodeSqlPlanPayload,
   parseSqlCompleteOutput,
+  parseSqlFormatOutput,
   parseSqlGuardOutput,
   parseSqlHighlightOutput,
   parseSqlPlanOutput,
@@ -77,6 +83,7 @@ export {
   type SqlCompletionItem,
   type SqlCompletionKind,
   type SqlCompletionResult,
+  type SqlFormatResult,
   type SqlLine,
   type SqlQueryKind,
   type SqlSchemaCatalog,
@@ -87,6 +94,7 @@ export {
 } from "./plugins/db-engine.ts";
 export {
   createDbAssistHandler,
+  createDbFormatHandler,
   createDbSchemaCache,
   SQL_QUICK_KEYS,
   type DbSchemaCache,
@@ -152,14 +160,18 @@ export {
 
 export {
   createJsonEngine,
+  encodeJsonFormatPayload,
   encodeJsonHighlightPayload,
   encodeJsonQueryPayload,
   encodeJsonSchemaPayload,
+  parseJsonFormatOutput,
   parseJsonHighlightOutput,
   parseJsonQueryOutput,
   parseJsonSchemaOutput,
   renderJsonSurface,
   type JsonEngine,
+  type JsonFormatResult,
+  type JsonFormatStyle,
   type JsonLine,
   type JsonQueryMatch,
   type JsonQueryResult,
@@ -169,6 +181,7 @@ export {
   type JsonTokenKind,
 } from "./plugins/json-engine.ts";
 export {
+  createJsonFormatHandler,
   jsonPack,
   jsonPlugin,
   type JsonDocRef,

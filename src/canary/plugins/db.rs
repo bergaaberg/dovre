@@ -16,6 +16,9 @@ mod wasm_abi;
 //   COMPLETE\n<cursor_utf16>\nTBL\t<name>\t<table|view>...\nCOL\t<table>\t<col>\t<type>...\n---\n<raw_sql>
 //     -> SPAN\t<start_utf16>\t<end_utf16>\t<context>
 //        SUG\t<kind>\t<label>\t<insert>\t<detail>
+//   FORMAT\n<raw_sql>
+//     -> OK\n<formatted_sql>
+//     -> ERR\t<code>\t<message>
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TokKind {
@@ -109,6 +112,479 @@ const RESERVED_NAMES: &[&str] = &[
 const SCHEMA_PRAGMAS: &[&str] = &[
     "TABLE_INFO", "TABLE_XINFO", "INDEX_LIST", "FOREIGN_KEY_LIST",
 ];
+
+const EXTRA_FORMAT_KEYWORDS: &[&str] = &[
+    "CROSS", "NATURAL", "FULL", "USING", "WINDOW", "NULLS", "FIRST", "LAST", "OVER", "PARTITION",
+    "FILTER", "RETURNING", "COLLATE", "ESCAPE",
+];
+
+const SPACE_BEFORE_LPAREN_KEYWORDS: &[&str] = &[
+    "IN", "AND", "OR", "NOT", "WHERE", "ON", "AS", "EXISTS", "VALUES", "SELECT", "FROM", "JOIN",
+    "HAVING", "CASE", "WHEN", "THEN", "ELSE", "FILTER", "OVER", "USING", "BY", "WITH", "SET",
+    "LIKE", "GLOB",
+];
+
+/// Whether a word is a keyword where it stands. An alias keeps the case it was given, since the
+/// result's column is named after it, and words SQLite also takes as plain names (`key`, `text`,
+/// `count`) are keywords only where they can't be a name.
+fn is_format_keyword(tok: &Tok<'_>, prev: Option<&Tok<'_>>, next: Option<&Tok<'_>>) -> bool {
+    let text = tok.text;
+    if tok.kind != TokKind::Word
+        || !(is_keyword_in(text, HIGHLIGHT_KEYWORDS) || is_keyword_in(text, EXTRA_FORMAT_KEYWORDS))
+    {
+        return false;
+    }
+    let after = |u: &str| prev.is_some_and(|p| p.kind == TokKind::Word && eq_upper(p.text, u));
+    if prev.is_some_and(|p| p.kind == TokKind::Dot) || (after("AS") && !eq_upper(text, "NOT")) {
+        return false;
+    }
+    if is_keyword_in(text, &["KEY", "TEXT", "REAL", "INTEGER", "BLOB", "NUMERIC", "VIEW"]) {
+        return false;
+    }
+    if is_keyword_in(text, &["COUNT", "SUM", "AVG", "MIN", "MAX", "COALESCE", "IFNULL", "FILTER", "OVER"]) {
+        return next.is_some_and(|n| n.kind == TokKind::LParen);
+    }
+    for (word, before) in [("FIRST", "NULLS"), ("LAST", "NULLS"), ("QUERY", "EXPLAIN"), ("PLAN", "QUERY"), ("RECURSIVE", "WITH")] {
+        if eq_upper(text, word) {
+            return after(before);
+        }
+    }
+    if eq_upper(text, "PARTITION") {
+        return next.is_some_and(|n| eq_upper(n.text, "BY"));
+    }
+    true
+}
+
+/// Two tokens that mean something else with a space between them: `x'41'`, `0x1F`, `->`, `<<`, `:id`.
+fn must_touch(prev: &Tok<'_>, tok: &Tok<'_>) -> bool {
+    let value = |t: &Tok<'_>| matches!(t.kind, TokKind::Word | TokKind::Num | TokKind::Str | TokKind::QuotedIdent);
+    let op = |t: &Tok<'_>| matches!(t.kind, TokKind::Op | TokKind::Eq);
+    prev.end == tok.start
+        && ((value(prev) && value(tok))
+            || (prev.kind == TokKind::Op && prev.text.starts_with(['?', ':', '@', '$', '#']) && value(tok))
+            || (op(prev) && op(tok) && !matches!(tok.text, "-" | "+" | "~")))
+}
+
+fn is_blank(tok: &Tok<'_>) -> bool {
+    matches!(tok.kind, TokKind::Ws | TokKind::Nl)
+}
+
+/// The formatted query must read as the same tokens as the written one.
+fn same_sql(before: &[&Tok<'_>], formatted: &str) -> bool {
+    let Ok(tokens) = lex_sql(formatted, true) else { return false };
+    let after: Vec<&Tok<'_>> = tokens.iter().filter(|t| !is_blank(t)).collect();
+    before.len() == after.len()
+        && before.iter().zip(&after).all(|(a, b)| {
+            a.kind == b.kind
+                && match a.kind {
+                    TokKind::Word => a.text.eq_ignore_ascii_case(b.text),
+                    TokKind::LineComment => a.text.trim_end() == b.text.trim_end(),
+                    _ => a.text == b.text,
+                }
+        })
+        && before.windows(2).zip(after.windows(2)).all(|(a, b)| !must_touch(a[0], a[1]) || b[0].end == b[1].start)
+}
+
+fn is_major_select_end(tok: &Tok<'_>) -> bool {
+    match tok.kind {
+        TokKind::Semi | TokKind::RParen => true,
+        TokKind::Word => {
+            eq_upper(tok.text, "FROM")
+                || eq_upper(tok.text, "WHERE")
+                || eq_upper(tok.text, "GROUP")
+                || eq_upper(tok.text, "HAVING")
+                || eq_upper(tok.text, "ORDER")
+                || eq_upper(tok.text, "LIMIT")
+                || eq_upper(tok.text, "OFFSET")
+                || eq_upper(tok.text, "UNION")
+                || eq_upper(tok.text, "EXCEPT")
+                || eq_upper(tok.text, "INTERSECT")
+        }
+        _ => false,
+    }
+}
+
+fn has_top_level_comma(sig: &[&Tok<'_>], start: usize) -> bool {
+    let mut depth = 0usize;
+    for tok in &sig[start..] {
+        match tok.kind {
+            TokKind::LParen => depth += 1,
+            TokKind::RParen => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            TokKind::Comma if depth == 0 => return true,
+            _ if depth == 0 && is_major_select_end(tok) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_join_prefix(tok: &Tok<'_>) -> bool {
+    tok.kind == TokKind::Word
+        && (eq_upper(tok.text, "LEFT")
+            || eq_upper(tok.text, "RIGHT")
+            || eq_upper(tok.text, "FULL")
+            || eq_upper(tok.text, "INNER")
+            || eq_upper(tok.text, "CROSS")
+            || eq_upper(tok.text, "NATURAL"))
+}
+
+struct FormatFrame {
+    is_subquery: bool,
+    in_select_list: bool,
+    in_cond: bool,
+    in_between: bool,
+}
+
+fn format_sql(raw: &str) -> String {
+    let tokens = match lex_sql(raw, true) {
+        Ok(t) => t,
+        Err((code, msg)) => return format!("ERR\t{code}\t{msg}"),
+    };
+    let sig: Vec<&Tok<'_>> = tokens
+        .iter()
+        .filter(|t| !is_blank(t))
+        .collect();
+    if sig.is_empty() {
+        return "ERR\tempty\tSQL query is empty.".to_string();
+    }
+
+    let mut out = String::new();
+    let mut frames: Vec<FormatFrame> = vec![FormatFrame {
+        is_subquery: false,
+        in_select_list: false,
+        in_cond: false,
+        in_between: false,
+    }];
+    let mut indent = 0usize;
+    let mut at_line_start = true;
+    let mut prev_tok: Option<&Tok<'_>> = None;
+    let mut prev_was_unary_sign = false;
+    let mut prev_was_dot = false;
+    let mut prev_is_kw = false;
+    let same_line = |a: &Tok<'_>, b: &Tok<'_>| !raw[a.end..b.start].contains(['\n', '\r']);
+    // A `-- note` on the line of the token before it stays there.
+    let note_follows = |i: usize| {
+        sig.get(i + 1).is_some_and(|n| n.kind == TokKind::LineComment && same_line(sig[i], n))
+    };
+    let next_non_comment = |from: usize| -> Option<&Tok<'_>> {
+        sig[from..].iter().copied().find(|t| !matches!(t.kind, TokKind::Comment | TokKind::LineComment))
+    };
+
+    let push_newline = |out: &mut String, depth: usize, at_start: &mut bool| {
+        while out.ends_with(' ') {
+            out.pop();
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        for _ in 0..depth {
+            out.push_str("  ");
+        }
+        *at_start = true;
+    };
+
+    let mut i = 0usize;
+    while i < sig.len() {
+        let tok = sig[i];
+        let next_nc = if i + 1 < sig.len() { next_non_comment(i + 1) } else { None };
+        let after_kw = std::mem::take(&mut prev_is_kw);
+        // Clauses start a line in a query, not inside `OVER (…)` or a function's parentheses.
+        let in_query = frames.len() == 1 || frames.last().is_some_and(|f| f.is_subquery);
+        let prev_upper = |u: &str| prev_tok.is_some_and(|p| p.kind == TokKind::Word && eq_upper(p.text, u));
+
+        match tok.kind {
+            TokKind::LineComment => {
+                let depth = indent + usize::from(frames.last().is_some_and(|f| f.in_select_list));
+                if !at_line_start && prev_tok.is_some_and(|p| !same_line(p, tok)) {
+                    push_newline(&mut out, depth, &mut at_line_start);
+                }
+                if !at_line_start && !out.ends_with(' ') && !out.ends_with('\n') {
+                    out.push(' ');
+                }
+                out.push_str(tok.text);
+                push_newline(&mut out, depth, &mut at_line_start);
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            TokKind::Comment => {
+                if !at_line_start && !out.ends_with(' ') && !out.ends_with('\n') && !out.ends_with('(') {
+                    out.push(' ');
+                }
+                out.push_str(tok.text);
+                at_line_start = false;
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            TokKind::Semi => {
+                while out.ends_with(' ') {
+                    out.pop();
+                }
+                out.push(';');
+                at_line_start = false;
+                if let Some(f) = frames.last_mut() {
+                    f.in_select_list = false;
+                    f.in_cond = false;
+                    f.in_between = false;
+                }
+                if i + 1 < sig.len() {
+                    indent = 0;
+                    frames.truncate(1);
+                    if !note_follows(i) {
+                        out.push_str("\n\n");
+                        at_line_start = true;
+                    }
+                }
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            TokKind::Dot => {
+                // `.5` is a number of its own; any other dot joins two names.
+                let number = sig.get(i + 1).is_some_and(|n| n.kind == TokKind::Num && n.start == tok.end)
+                    && prev_tok.is_some_and(|p| after_kw || !matches!(p.kind, TokKind::Word | TokKind::QuotedIdent));
+                if !number {
+                    while out.ends_with(' ') {
+                        out.pop();
+                    }
+                } else if !at_line_start && !prev_was_unary_sign && !out.ends_with([' ', '\n', '(']) {
+                    out.push(' ');
+                }
+                out.push('.');
+                at_line_start = false;
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = true;
+                i += 1;
+                continue;
+            }
+            TokKind::Comma => {
+                while out.ends_with(' ') {
+                    out.pop();
+                }
+                out.push(',');
+                let break_sel = frames.last().is_some_and(|f| f.in_select_list);
+                if break_sel && !note_follows(i) {
+                    push_newline(&mut out, indent + 1, &mut at_line_start);
+                } else {
+                    at_line_start = false;
+                }
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            TokKind::LParen => {
+                let need_space = !at_line_start
+                    && !prev_was_dot
+                    && prev_tok.is_some_and(|p| match p.kind {
+                        TokKind::Eq | TokKind::Op | TokKind::Comma => true,
+                        TokKind::Word => is_keyword_in(p.text, SPACE_BEFORE_LPAREN_KEYWORDS),
+                        _ => false,
+                    });
+                if need_space && !out.ends_with(' ') && !out.ends_with('\n') {
+                    out.push(' ');
+                }
+                out.push('(');
+                let is_sub = next_nc.is_some_and(|n| {
+                    n.kind == TokKind::Word && (eq_upper(n.text, "SELECT") || eq_upper(n.text, "WITH"))
+                });
+                frames.push(FormatFrame {
+                    is_subquery: is_sub,
+                    in_select_list: false,
+                    in_cond: false,
+                    in_between: false,
+                });
+                if is_sub {
+                    indent += 1;
+                    push_newline(&mut out, indent, &mut at_line_start);
+                } else {
+                    at_line_start = false;
+                }
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            TokKind::RParen => {
+                let popped = if frames.len() > 1 { frames.pop() } else { None };
+                if popped.is_some_and(|f| f.is_subquery) {
+                    indent = indent.saturating_sub(1);
+                    push_newline(&mut out, indent, &mut at_line_start);
+                } else {
+                    while out.ends_with(' ') {
+                        out.pop();
+                    }
+                }
+                out.push(')');
+                at_line_start = false;
+                prev_tok = Some(tok);
+                prev_was_unary_sign = false;
+                prev_was_dot = false;
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+
+        // Words, QuotedIdent, Str, Num, Eq, Op.
+        let is_word_kw = is_format_keyword(tok, prev_tok, sig.get(i + 1).copied());
+        let touches = prev_tok.is_some_and(|p| must_touch(p, tok));
+
+        // Determine if this starts a new line (clause / join / WHERE AND|OR).
+        let mut break_line = false;
+        let mut extra_indent = 0usize;
+
+        if is_word_kw {
+            let u = tok.text;
+            let in_cond_flag = frames.last().is_some_and(|f| f.in_cond);
+            let in_between_flag = frames.last().is_some_and(|f| f.in_between);
+            let after_explain = prev_upper("EXPLAIN") || prev_upper("PLAN");
+            let after_join_mod = prev_upper("LEFT")
+                || prev_upper("RIGHT")
+                || prev_upper("FULL")
+                || prev_upper("INNER")
+                || prev_upper("CROSS")
+                || prev_upper("NATURAL")
+                || prev_upper("OUTER");
+
+            if eq_upper(u, "SELECT") {
+                if !after_explain && !out.is_empty() && !prev_tok.is_some_and(|p| p.kind == TokKind::LParen) {
+                    break_line = true;
+                }
+                if let Some(f) = frames.last_mut() {
+                    f.in_cond = false;
+                    f.in_between = false;
+                    f.in_select_list = has_top_level_comma(&sig, i + 1);
+                }
+            } else if !in_query
+                || (eq_upper(u, "FROM") && prev_upper("DISTINCT"))
+            {
+                // `OVER (… ORDER BY …)` and `IS DISTINCT FROM` stay on their line.
+            } else if eq_upper(u, "FROM")
+                || eq_upper(u, "WHERE")
+                || eq_upper(u, "HAVING")
+                || eq_upper(u, "LIMIT")
+                || eq_upper(u, "OFFSET")
+                || eq_upper(u, "EXCEPT")
+                || eq_upper(u, "INTERSECT")
+                || eq_upper(u, "GROUP")
+                || eq_upper(u, "ORDER")
+                || eq_upper(u, "UNION")
+                || eq_upper(u, "VALUES")
+                || eq_upper(u, "SET")
+                || eq_upper(u, "PRAGMA")
+            {
+                break_line = !out.is_empty();
+                if let Some(f) = frames.last_mut() {
+                    f.in_select_list = false;
+                    f.in_between = false;
+                    f.in_cond = eq_upper(u, "WHERE") || eq_upper(u, "HAVING");
+                }
+            } else if eq_upper(u, "JOIN") {
+                if !after_join_mod && !out.is_empty() {
+                    break_line = true;
+                }
+                if let Some(f) = frames.last_mut() {
+                    f.in_select_list = false;
+                    f.in_cond = false;
+                    f.in_between = false;
+                }
+            } else if is_join_prefix(tok) && !after_join_mod && !out.is_empty() {
+                // Only break if JOIN follows within 1-2 tokens (LEFT JOIN, LEFT OUTER JOIN, NATURAL LEFT JOIN).
+                let look = |k: usize| sig.get(i + k).copied();
+                let is_join_start = look(1).is_some_and(|t| t.kind == TokKind::Word && eq_upper(t.text, "JOIN"))
+                    || (look(1).is_some_and(|t| t.kind == TokKind::Word && (eq_upper(t.text, "OUTER") || eq_upper(t.text, "LEFT") || eq_upper(t.text, "INNER")))
+                        && look(2).is_some_and(|t| t.kind == TokKind::Word && eq_upper(t.text, "JOIN")));
+                if is_join_start {
+                    break_line = true;
+                    if let Some(f) = frames.last_mut() {
+                        f.in_select_list = false;
+                        f.in_cond = false;
+                        f.in_between = false;
+                    }
+                }
+            } else if in_cond_flag && (eq_upper(u, "AND") || eq_upper(u, "OR")) {
+                if eq_upper(u, "AND") && in_between_flag {
+                    if let Some(f) = frames.last_mut() {
+                        f.in_between = false;
+                    }
+                } else {
+                    break_line = true;
+                    extra_indent = 1;
+                }
+            } else if in_cond_flag && eq_upper(u, "BETWEEN") {
+                if let Some(f) = frames.last_mut() {
+                    f.in_between = true;
+                }
+            }
+        }
+
+        if break_line {
+            push_newline(&mut out, indent + extra_indent, &mut at_line_start);
+        } else if !at_line_start
+            && !prev_was_dot
+            && !touches
+            && (!prev_was_unary_sign || matches!(tok.text, "-" | "+"))
+            && !out.ends_with(' ')
+            && !out.ends_with('\n')
+            && !out.ends_with('(')
+        {
+            out.push(' ');
+        }
+
+        let is_unary_sign = matches!(tok.text, "-" | "+")
+            && tok.kind == TokKind::Op
+            && (at_line_start
+                || after_kw
+                || prev_tok.is_some_and(|p| matches!(p.kind, TokKind::LParen | TokKind::Comma | TokKind::Eq | TokKind::Op)));
+
+        if is_word_kw {
+            out.push_str(&tok.text.to_ascii_uppercase());
+        } else {
+            out.push_str(tok.text);
+        }
+        at_line_start = false;
+
+        // Multi-column SELECT: break after SELECT (if next isn't DISTINCT/ALL) or after SELECT DISTINCT/ALL.
+        if is_word_kw && frames.last().is_some_and(|f| f.in_select_list) {
+            let break_after_sel = (eq_upper(tok.text, "SELECT")
+                && !next_nc.is_some_and(|n| n.kind == TokKind::Word && (eq_upper(n.text, "DISTINCT") || eq_upper(n.text, "ALL"))))
+                || ((eq_upper(tok.text, "DISTINCT") || eq_upper(tok.text, "ALL")) && prev_upper("SELECT"));
+            if break_after_sel {
+                push_newline(&mut out, indent + 1, &mut at_line_start);
+            }
+        }
+
+        prev_tok = Some(tok);
+        prev_is_kw = is_word_kw;
+        prev_was_unary_sign = is_unary_sign;
+        prev_was_dot = false;
+        i += 1;
+    }
+
+    while out.ends_with([' ', '\n']) {
+        out.pop();
+    }
+    if !same_sql(&sig, &out) {
+        return "ERR\tunsafe\tThis query can't be formatted without changing it.".to_string();
+    }
+    format!("OK\n{out}")
+}
 
 const SQL_FUNCTIONS: &[(&str, &str)] = &[
     ("COUNT(", "rows"),
@@ -683,11 +1159,11 @@ fn complete_sql(rest: &str) -> String {
 }
 
 fn is_ident_start(b: u8) -> bool {
-    b.is_ascii_alphabetic() || b == b'_'
+    b.is_ascii_alphabetic() || b == b'_' || !b.is_ascii()
 }
 
 fn is_ident_cont(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || !b.is_ascii()
 }
 
 fn lex_sql(sql: &str, strict: bool) -> Result<Vec<Tok<'_>>, (&'static str, &'static str)> {
@@ -1183,6 +1659,8 @@ pub fn exec(input: &str) -> String {
         analyze_plan(rest)
     } else if let Some(rest) = input.strip_prefix("COMPLETE\n") {
         complete_sql(rest)
+    } else if let Some(rest) = input.strip_prefix("FORMAT\n") {
+        format_sql(rest)
     } else {
         "ERR\tunknown_mode\tUnknown db engine mode.".to_string()
     }
@@ -1345,5 +1823,45 @@ mod tests {
         assert!(at("SELECT * FROM tasks a, |").contains("SUG\ttable\tevents\t"));
         assert!(!at("SELECT * FROM tasks LIMIT |").contains("OFFSET"));
         assert!(at("SELECT * FROM tasks LIMIT 25 |").contains("OFFSET"));
+    }
+
+    #[test]
+    fn format_sql_handles_clauses_subqueries_between_comments_and_dotted_keywords() {
+        let multi = exec("FORMAT\nselect t.id, t.order, count(*) as n from tasks t left join events e on e.task_id = t.id where t.status = 'open' and t.age between 1 and 10 and (t.flag = -1 or t.kind = 'a') group by t.id having count(*) > 0 order by n desc limit 25;");
+        assert_eq!(
+            multi,
+            concat!(
+                "OK\n",
+                "SELECT\n",
+                "  t.id,\n",
+                "  t.order,\n",
+                "  COUNT(*) AS n\n",
+                "FROM tasks t\n",
+                "LEFT JOIN events e ON e.task_id = t.id\n",
+                "WHERE t.status = 'open'\n",
+                "  AND t.age BETWEEN 1 AND 10\n",
+                "  AND (t.flag = -1 OR t.kind = 'a')\n",
+                "GROUP BY t.id\n",
+                "HAVING COUNT(*) > 0\n",
+                "ORDER BY n DESC\n",
+                "LIMIT 25;"
+            )
+        );
+        // Single-item SELECT stays on one line.
+        assert_eq!(
+            exec("FORMAT\nselect count(*) from tasks limit 10"),
+            "OK\nSELECT COUNT(*)\nFROM tasks\nLIMIT 10"
+        );
+        // Subquery indents cleanly.
+        assert_eq!(
+            exec("FORMAT\nselect id from tasks where id in (select task_id from events where ok = 1)"),
+            "OK\nSELECT id\nFROM tasks\nWHERE id IN (\n  SELECT task_id\n  FROM events\n  WHERE ok = 1\n)"
+        );
+        // Line comment stays on its line with following clause on next line.
+        assert_eq!(
+            exec("FORMAT\nselect * from tasks -- note\nwhere id = 1"),
+            "OK\nSELECT *\nFROM tasks -- note\nWHERE id = 1"
+        );
+        assert!(exec("FORMAT\n   \n").starts_with("ERR\tempty\t"));
     }
 }
