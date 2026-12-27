@@ -18,6 +18,7 @@ import {
   taskVersion,
   type TaskFilter,
   type TaskRecord,
+  type TaskRunRecord,
 } from "./model.ts";
 
 export const TASKS_OPERATIONS: readonly OperationSpec[] = [
@@ -121,6 +122,7 @@ export function taskDetailActions(
   task: TaskRecord,
   rexEnabled: boolean,
   harnesses: readonly string[],
+  run?: TaskRunRecord,
 ): ActionDescriptor[] {
   const lbl = taskLabel(task.id, task.kind);
   const version = taskVersion(task);
@@ -133,7 +135,8 @@ export function taskDetailActions(
   } else {
     out.push({ id: "reopen", op: "tasks.set_status", label: "Reopen", question: `Reopen ${lbl} to next?`, writeKind: "tasks.status", version, tone: "warn" });
   }
-  if (!task.private && task.repo && rexEnabled && isOpenTask(task)) {
+  const hasActiveRun = run?.status === "starting" || run?.status === "running";
+  if (!task.private && task.repo && rexEnabled && isOpenTask(task) && !hasActiveRun) {
     out.push({
       id: "start-agent",
       op: "tasks.start_agent",

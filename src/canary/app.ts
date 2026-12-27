@@ -57,7 +57,7 @@ export function createCanary(
     app.use("*", contextStorage(), async (c, next) => {
       // no-referrer makes Chromium send Origin: null for form posts. Keep login URLs private.
       if (c.req.path === "/") c.header("Referrer-Policy", "same-origin");
-      const clicks = new Map<string, string>([["agents.rex", "twice"]]);
+      const clicks = new Map<string, string>([["agents.rex", "twice"], ["tasks.start", "twice"]]);
       for (const [k, v] of act?.clicks ?? []) clicks.set(k, v);
       c.set("clicks", clicks);
       await next();

@@ -185,7 +185,7 @@ export function tasksCanaryPack(input: TasksProjectionInput): CanaryPack {
       detail: sanitizeTaskText(t.notes || `${t.kind.toUpperCase()} · ${t.status}`, 240),
       detailNote: t.private ? "Private" : lbl,
       properties,
-      actions: taskDetailActions(t, rexEnabled, harnesses),
+      actions: taskDetailActions(t, rexEnabled, harnesses, run),
     };
   });
 

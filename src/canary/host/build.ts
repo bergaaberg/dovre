@@ -102,6 +102,8 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
       const sessions = (statuses.agents.data as AgentSessionRecord[] | null) ?? [];
       const { pack, contribution } = projectAgentPack(sessions, {
         controlEnabled: opts.rexControlEnabled,
+        harnesses: opts.rexAgents,
+        defaultRepo: activeRepo,
       });
       packs.push(pack);
       contributions.push(contribution);

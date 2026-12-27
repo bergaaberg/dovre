@@ -9,7 +9,7 @@ import { logAction } from "../../actions/deploys.ts";
 import type { InteractiveTask } from "../../bridge/rex.ts";
 import type { D1 } from "../../db.ts";
 import { owns } from "../../owners.ts";
-import type { TableRow } from "../blocks.ts";
+import type { ActionDescriptor, TableRow } from "../blocks.ts";
 import type { CanaryPack, Entry } from "../pack.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
 import {
@@ -104,8 +104,15 @@ export function classifyAgentAction(
 /** Project agent sessions into a composable CanaryPack and Now/Today PackContribution. */
 export function projectAgentPack(
   sessions: readonly AgentSessionRecord[],
-  opts?: { shortcut?: string; controlEnabled?: boolean },
+  opts?: {
+    shortcut?: string;
+    controlEnabled?: boolean;
+    harnesses?: readonly AgentHarness[];
+    defaultRepo?: string;
+  },
 ): { pack: CanaryPack; contribution: PackContribution } {
+  const controlEnabled = opts?.controlEnabled !== false;
+  const harnesses = opts?.harnesses?.length ? opts.harnesses : (["codex", "claude", "agy"] as const);
   const sorted = [...sessions].sort(
     (a, b) =>
       AGENT_STATE_ORDER.indexOf(a.state) - AGENT_STATE_ORDER.indexOf(b.state) ||
@@ -147,6 +154,19 @@ export function projectAgentPack(
                 : "Pane disconnected. Start a new session instead.",
         },
       ],
+      ...(controlEnabled && resumable && s.pane
+        ? {
+            actions: [{
+              id: "resume",
+              op: "agents.resume",
+              label: "Return to pane",
+              question: "Focus this live Rex pane?",
+              writeKind: "agents.rex",
+              version: s.pane,
+              tone: "accent" as const,
+            }],
+          }
+        : {}),
     };
   });
 
@@ -164,6 +184,25 @@ export function projectAgentPack(
     summary: `${s.title} · ${s.repo} · ${AGENT_STATE_LABEL[s.state]}`,
   }));
 
+  const pageActions: ActionDescriptor[] = controlEnabled
+    ? [{
+        id: "start-session",
+        op: "agents.start",
+        label: "Start session",
+        question: `Start an interactive agent session in ${opts?.defaultRepo ?? "this repository"}?`,
+        writeKind: "agents.rex",
+        version: "agents",
+        tone: "accent",
+        fields: [{
+          name: "harness",
+          label: "Harness",
+          kind: "select",
+          defaultValue: harnesses[0] ?? "codex",
+          options: harnesses.map((h) => ({ value: h, label: h })),
+        }],
+      }]
+    : [];
+
   const pack: CanaryPack = {
     id: "agents",
     name: "Agents",
@@ -172,6 +211,7 @@ export function projectAgentPack(
     about: "Interactive Rex sessions with lifecycle state and safe resume guards.",
     entries,
     page: {
+      ...(pageActions.length ? { actions: pageActions } : {}),
       blocks: [
         {
           kind: "metrics",
