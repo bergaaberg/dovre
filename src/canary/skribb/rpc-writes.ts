@@ -4,9 +4,10 @@
  */
 export type WriteMethod =
   | "suspender" | "gjenopprett" | "gjenopprettKonto" | "pakke" | "opphevSperre"
-  | "postboksLes" | "arkiver" | "svar" | "rapport" | "innvilgAdresse" | "avslaAdresse";
+  | "postboksLes" | "arkiver" | "svar" | "rapport" | "innvilgAdresse" | "avslaAdresse"
+  | "nyHendelse" | "oppdaterHendelse" | "losHendelse" | "gjenapneHendelse" | "slettHendelse";
 export type Written = { outcome?: string; detail?: string | null; reached?: unknown; of?: unknown; failed?: unknown };
-export type Write = { method: WriteMethod; query: Record<string, string | boolean>; ok: (done: Written) => string; refused: string };
+export type Write = { method: WriteMethod; query: Record<string, string | boolean | string[]>; ok: (done: Written) => string; refused: string };
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
 const NO_ACCOUNT = "Skribb found no such account. Nothing changed.";
@@ -31,6 +32,12 @@ const WHY: Record<string, string> = {
   "Søknaden var allerede avgjort.": "The application was already decided. Nothing changed.",
   "Adressen var allerede tatt.": "The address is already promised to someone else, so decline this one instead. Nothing changed.",
   "Skriv en begrunnelse for avslaget.": "A decline needs a reason, within Skribb's limit. Nothing changed.",
+  "Ingen hendelse med den iden.": "The incident isn't there any more. Nothing changed.",
+  "Fant ikke hendelsen.": "Skribb couldn't find the incident. Nothing changed.",
+  "KV-navnerommet for hendelser er ikke bundet i dette miljøet.": "Skribb has nowhere to keep incidents: skribb-web lacks its STATUS_INCIDENTS binding. Nothing was published.",
+  "Skriv en overskrift.": "It needs a headline. Nothing was published.",
+  "Velg alvorlighet.": "It needs a severity. Nothing was published.",
+  "Skriv en melding.": "Write the message first. Nothing was published.",
 };
 export const whyNot = (done: Written | null): string | undefined => (done?.detail && Object.hasOwn(WHY, done.detail) ? WHY[done.detail] : undefined);
 
@@ -59,7 +66,31 @@ function mailboxWrite(path: string, body: Readonly<Record<string, unknown>>): Wr
   }
 }
 
+/** Everything here is on status.skribb.no within the minute. */
+function incidentWrite(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
+  const refused = "Skribb refused. Nothing changed.";
+  const { title, severity, services, text } = body;
+  if (path === "/ops/incidents") {
+    if (typeof title !== "string" || !title.trim() || typeof severity !== "string" || !severity || typeof text !== "string") return undefined;
+    if (!Array.isArray(services) || !services.every((s) => typeof s === "string")) return undefined;
+    return { method: "nyHendelse", query: { tittel: title, alvorlighet: severity, tjenester: services, melding: text }, ok: () => "Published. It's on status.skribb.no within the minute.", refused };
+  }
+  const [, id, verb] = /^\/ops\/incidents\/([a-zA-Z0-9_-]{1,64})\/(update|resolve|reopen|delete)$/.exec(path) ?? [];
+  if (!id) return undefined;
+  switch (verb) {
+    case "update":
+      return typeof text === "string" && text.trim() ? { method: "oppdaterHendelse", query: { id, melding: text }, ok: () => "The message is public within the minute.", refused } : undefined;
+    case "resolve":
+      return typeof text === "string" ? { method: "losHendelse", query: { id, melding: text }, ok: () => "Marked as resolved.", refused } : undefined;
+    case "reopen":
+      return { method: "gjenapneHendelse", query: { id }, ok: () => "Running again.", refused };
+    default:
+      return { method: "slettHendelse", query: { id }, ok: () => "Deleted, and gone from the public history.", refused };
+  }
+}
+
 export function writeFor(path: string, body: Readonly<Record<string, unknown>>): Write | undefined {
+  if (path.startsWith("/ops/incidents")) return incidentWrite(path, body);
   if (path === "/ops/email/unblock") {
     const { address } = body;
     return typeof address === "string" && address.length > 0 && address.length <= 320

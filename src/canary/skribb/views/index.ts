@@ -12,10 +12,12 @@ import { type Ctx, failures, safely, tabCommand, table } from "./kit.ts";
 import { unreadBox } from "./mailbox.ts";
 import { overviewBlocks } from "./overview.ts";
 import { revenueBlocks } from "./revenue.ts";
+import { unreadStatus } from "./status.ts";
 
 export { accountEntry, type AccountPick, pickedCommands } from "./accounts.ts";
 export { field, recordActions, recordBlocks, recordFields, standing, unread } from "./customer.ts";
 export { applicationView, boxActions, boxBlocks, boxTabs, messageView, reportView, type RecordView, unreadBox } from "./mailbox.ts";
+export { ANNOUNCE, announceView, incidentView, STATUS_TAB, statusBlocks, unreadStatus } from "./status.ts";
 export type { Ctx } from "./kit.ts";
 
 /** What each tab's count is, when it could be read. */
@@ -60,11 +62,12 @@ export function tabBlocks(ctx: Ctx, tab: SkribbTab, pick?: AccountPick): Block[]
   const body: Record<SkribbTab, () => Block[]> = {
     overview: () => [...failed(ctx), ...overviewBlocks(ctx)],
     health: () => healthBlocks(ctx),
+    // Read when it's opened, in this block's place, like the mailbox.
+    status: () => [unreadStatus("Open this in the hosted workspace to read it.")],
     accounts: () => accountsBlocks(ctx, pick),
     revenue: () => revenueBlocks(ctx),
     growth: () => growthBlocks(ctx),
     domains: () => domainsBlocks(ctx),
-    // Read when it's opened, in this block's place.
     mailbox: () => [unreadBox("Open this in the hosted workspace to read it.")],
   };
   return [tabs(ctx, tab), ...body[tab]()].slice(0, BLOCK_LIMITS.maxBlocks);

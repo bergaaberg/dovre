@@ -9,6 +9,7 @@ import { BOXES } from "./reports/postboks.ts";
 export const SKRIBB_TABS = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
+  { id: "status", label: "Status" },
   { id: "accounts", label: "Accounts" },
   { id: "revenue", label: "Revenue" },
   { id: "growth", label: "Growth" },
@@ -63,6 +64,11 @@ export const SKRIBB_WRITE_KINDS = {
   moveReport: "skribb.report.move",
   grantAddress: "skribb.address.grant",
   declineAddress: "skribb.address.decline",
+  publishIncident: "skribb.incident.publish",
+  updateIncident: "skribb.incident.update",
+  resolveIncident: "skribb.incident.resolve",
+  reopenIncident: "skribb.incident.reopen",
+  deleteIncident: "skribb.incident.delete",
 } as const;
 
 export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> = {
@@ -74,6 +80,12 @@ export const SKRIBB_DEFAULT_CLICKS: Readonly<Record<string, "once" | "twice">> =
   [SKRIBB_WRITE_KINDS.replyMail]: "twice",
   [SKRIBB_WRITE_KINDS.grantAddress]: "twice",
   [SKRIBB_WRITE_KINDS.declineAddress]: "twice",
+  // Everyone can read these on status.skribb.no within the minute.
+  [SKRIBB_WRITE_KINDS.publishIncident]: "twice",
+  [SKRIBB_WRITE_KINDS.updateIncident]: "twice",
+  [SKRIBB_WRITE_KINDS.resolveIncident]: "twice",
+  [SKRIBB_WRITE_KINDS.reopenIncident]: "twice",
+  [SKRIBB_WRITE_KINDS.deleteIncident]: "twice",
 };
 
 export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
@@ -122,6 +134,22 @@ export const SKRIBB_OPERATIONS: readonly OperationSpec[] = [
     pack: "skribb",
     params: [{ name: "id", kind: "token", help: "Its ID, from the mailbox" }],
   })),
+  {
+    id: "skribb.incident",
+    command: "packs skribb incident",
+    title: "Skribb incident",
+    summary: "Open one incident from Skribb's public status page",
+    pack: "skribb",
+    params: [{ name: "id", kind: "token", help: "Its ID, from the Status tab" }],
+  },
+  {
+    id: "skribb.announce",
+    command: "packs skribb announce",
+    title: "New Skribb incident",
+    summary: "Write an incident for Skribb's public status page (browser confirmation)",
+    pack: "skribb",
+    params: [],
+  },
   {
     id: "skribb.toggle-account",
     command: "packs skribb toggle-account",

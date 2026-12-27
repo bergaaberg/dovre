@@ -47,6 +47,8 @@ a.cx-metric, a.cx-card { text-decoration: none; color: inherit; }
 a.cx-metric:hover, a.cx-card:hover { background: var(--cx-accent-wash); }
 .cx-table td a { min-height: 0; padding: 0; display: inline; text-decoration: none; color: var(--cx-accent); }
 .cx-props dd a { min-height: 0; padding: 0; display: inline; }
+/* A fact that opens something looks like a link, unless its colour already says how it stands. */
+.cx-props dd a:not(.cx-tone-ok, .cx-tone-warn, .cx-tone-bad) { color: var(--cx-accent); }
 .cx-bar-legend a { min-height: 0; padding: 0; display: inline; }
 .cx-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; border-radius: var(--cx-radius); background: var(--cx-fill); margin: 10px 0; }
 .cx-table { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -14,7 +14,7 @@ const personCommand = (ctx: Ctx, email: string) => accountCommand(ctx, { email }
 const to = (m: Message) => (m.hub ? "The hub's contact form" : `${m.toLocalPart}@skribb.no`);
 
 /** A letter as it was written, without what could redraw the page around it. */
-function letter(text: string): string {
+export function letter(text: string): string {
   const clean = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "").trim();
   const max = BLOCK_LIMITS.maxThreadText - 100;
   return clean.length > max ? `${clean.slice(0, max)}\n\n(The rest is too long to show here.)` : clean || "(empty)";

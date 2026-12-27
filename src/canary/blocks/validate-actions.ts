@@ -147,7 +147,7 @@ export function validateActions(
           throw new Error(`Invalid required flag at ${fp}.required`);
         }
         const { maxLength } = f;
-        if (maxLength !== undefined && (f.kind !== "textarea" || typeof maxLength !== "number" || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > BLOCK_LIMITS.maxTextarea)) {
+        if (maxLength !== undefined && ((f.kind !== "textarea" && f.kind !== "text") || typeof maxLength !== "number" || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > (f.kind === "text" ? 500 : BLOCK_LIMITS.maxTextarea))) {
           throw new Error(`Invalid maxLength at ${fp}.maxLength`);
         }
         const fieldLabel = assertText(f.label, BLOCK_LIMITS.maxLabel, `${fp}.label`);

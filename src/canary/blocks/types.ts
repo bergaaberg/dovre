@@ -15,7 +15,7 @@ export type ActionField = {
   label: string;
   kind: "select" | "text" | "textarea" | "checkbox";
   options?: ActionOption[];
-  /** Longest a textarea takes; 500 characters otherwise. */
+  /** Longest a text (500 at most) or a textarea takes; 500 characters otherwise. */
   maxLength?: number;
   required?: boolean;
   placeholder?: string;
@@ -240,7 +240,7 @@ export const BLOCK_LIMITS = {
   maxColumnItems: 200,
   maxMetaItems: 6,
   maxActions: 8,
-  maxActionFields: 8,
+  maxActionFields: 24,
   maxActionOptions: 20,
   maxLabel: 120,
   maxText: 500,

@@ -79,7 +79,10 @@ if (!prompt) {
       // A write that was refused gives back what was written.
       if (opts.body && new URL(finalUrl, location.href).searchParams.get("act") === "err") {
         const form = [...document.querySelectorAll('form[action="/act"]')].find(f => f.elements.actionId?.value === opts.body.get("actionId"));
-        form?.querySelectorAll("textarea").forEach(el => { el.value = opts.body.get(el.name) ?? ""; });
+        form?.querySelectorAll("textarea, select, input:not([type=hidden])").forEach(el => {
+          if (el.type === "checkbox") el.checked = opts.body.has(el.name);
+          else el.value = opts.body.get(el.name) ?? "";
+        });
       }
       restoreStreamScroll(streams);
       if (before) ridge.update(before, opts.body, res);

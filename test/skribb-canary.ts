@@ -6,12 +6,12 @@ import { createCanaryHost } from "../src/canary/host.ts";
 import type { View } from "../src/canary/pack.ts";
 import { adaptSkribbRpc, createSkribbActionHandler, createSkribbClient, parseSnapshot, skribbCanaryPack } from "../src/canary/skribb.ts";
 import { openDb } from "../src/db.ts";
-import { at, kunde, NOW, postboks, reports } from "./skribb-ops.ts";
+import { at, kunde, NOW, postboks, reports, statusPage } from "./skribb-ops.ts";
 
 const ORIGIN = "https://dovre.example.com";
 
 /** A hosted canary whose Skribb answers as told, records every write, and is signed in to as Alice. */
-export async function canary(answer: (q: string) => unknown = kunde, box: (vis: string) => unknown = postboks) {
+export async function canary(answer: (q: string) => unknown = kunde, box: (vis: string) => unknown = postboks, status: () => unknown = statusPage) {
   const db = openDb({ path: ":memory:" });
   const writes: unknown[][] = [];
   const asked: string[] = [];
@@ -20,14 +20,15 @@ export async function canary(answer: (q: string) => unknown = kunde, box: (vis: 
   const ops = {
     helse: async () => reports().helse,
     kunde: async ({ q }: { q: string }) => { asked.push(q); return answer(q); },
+    status: async () => status(),
     postboks: async ({ vis }: { vis: string }) => box(vis),
-    ...Object.fromEntries(["suspender", "gjenopprett", "gjenopprettKonto", "pakke", "opphevSperre", "postboksLes", "arkiver", "svar", "rapport", "innvilgAdresse", "avslaAdresse"].map((m) => [m, write(m)])),
+    ...Object.fromEntries(["suspender", "gjenopprett", "gjenopprettKonto", "pakke", "opphevSperre", "postboksLes", "arkiver", "svar", "rapport", "innvilgAdresse", "avslaAdresse", "nyHendelse", "oppdaterHendelse", "losHendelse", "gjenapneHendelse", "slettHendelse"].map((m) => [m, write(m)])),
   };
   const client = createSkribbClient({ binding: adaptSkribbRpc(ops, { now: () => NOW, readMs: 50 }), now: () => NOW });
   const data = parseSnapshot({ generatedAt: at(0), reports: Object.fromEntries(Object.entries(reports()).map(([k, v]) => [k, { data: v }])) }, NOW);
   const host = await createCanaryHost({
     repos: ["owner/skribb"], owners: "owner", now: () => NOW,
-    extraPacks: () => [skribbCanaryPack({ runtime: "hosted", envelope: { state: "ok", data, fetchedAt: NOW }, now: NOW, readCustomer: client.fetchCustomer, readMailbox: client.fetchMailbox })],
+    extraPacks: () => [skribbCanaryPack({ runtime: "hosted", envelope: { state: "ok", data, fetchedAt: NOW }, now: NOW, readCustomer: client.fetchCustomer, readMailbox: client.fetchMailbox, readStatus: client.fetchStatus })],
   });
   const app = createCanary((_, q) => q, hostedAccessAuth(async () => ({ email: "alice@example.com" })), host.current(), undefined, { db: db.DB, handle: createSkribbActionHandler(client) }, host);
   const view = async (command: string) => (await (await app.request(`${ORIGIN}/api/view?q=${encodeURIComponent(command)}`)).json()) as View;
@@ -43,7 +44,7 @@ export async function canary(answer: (q: string) => unknown = kunde, box: (vis: 
         body: new URLSearchParams({ command, actionId: id, op: a?.op ?? "", version: a?.version ?? "", ...over }),
       });
       const to = new URL(res.headers.get("location") ?? "/", ORIGIN).searchParams;
-      return { ok: to.get("act") === "ok", message: to.get("msg") ?? "" };
+      return { ok: to.get("act") === "ok", message: to.get("msg") ?? "", command: to.get("q") ?? "" };
     },
   };
 }

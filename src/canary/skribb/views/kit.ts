@@ -116,8 +116,8 @@ export const tabCommand = (tab: SkribbTab) => (tab === "overview" ? "packs skrib
 export const customerCommand = (email: string): string | undefined =>
   /^[a-zA-Z0-9][a-zA-Z0-9._@+-]{0,127}$/.test(email) ? `packs skribb customer ${email}` : undefined;
 
-/** Something in Skribb's mailbox, when its ID is one a command can carry. */
-export const recordCommand = (what: "message" | "report" | "application", id: string) =>
+/** Something in Skribb's mailbox or on its status page, when its ID is one a command can carry. */
+export const recordCommand = (what: "message" | "report" | "application" | "incident", id: string) =>
   /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id) ? `packs skribb ${what} ${id}` : undefined;
 
 /** An account's own page, when it's one this snapshot lists under an id that can be addressed. */
