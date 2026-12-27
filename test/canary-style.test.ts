@@ -84,6 +84,47 @@ test("editorial, workbench, and dark terminal palettes meet WCAG AA (>= 4.5:1)",
   );
 });
 
+test("text keeps its contrast on Soft's tints, one on another", () => {
+  const mix = (fg: string, bg: string, pct: number) =>
+    "#" + [1, 3, 5].map((i) => Math.round((parseInt(fg.slice(i, i + 2), 16) * pct + parseInt(bg.slice(i, i + 2), 16) * (100 - pct)) / 100).toString(16).padStart(2, "0")).join("");
+  const pct = (token: string) => {
+    const m = new RegExp(`${token}: color-mix\\(in srgb, var\\(--cx-[a-z]+\\) (\\d+)%, transparent\\)`).exec(CANARY_STYLE);
+    assert.ok(m, `missing tint ${token}`);
+    return Number(m[1]);
+  };
+  const palettes = [
+    ["editorial", extractTokens(blockOf(".cx")), ["light", "dark"]],
+    ["workbench", extractTokens(blockOf('.cx[data-skin="workbench"]')), ["light", "dark"]],
+    ["terminal", extractTokens(blockOf('.cx[data-terminal="true"]')), ["dark"]],
+  ] as const;
+  for (const [name, tokens, modes] of palettes) for (const mode of modes) {
+    const c = (k: string) => tokens[`--cx-${k}`][mode];
+    const check = (what: string, fg: string, bg: string) => {
+      const ratio = contrast(fg, bg);
+      assert.ok(ratio >= 4.5, `${name}-${mode} ${what}: ${ratio.toFixed(2)} < 4.5`);
+    };
+    for (const ground of ["bg", "surface", "raised"]) {
+      const fill = mix(c("ink"), c(ground), pct("--cx-fill"));
+      check(`muted on fill on ${ground}`, c("muted"), fill);
+      check(`accent on fill on ${ground}`, c("accent"), fill);
+      check(`ink on a pressed tint on ${ground}`, c("ink"), mix(c("ink"), c(ground), pct("--cx-tint-strong")));
+      check(`muted on a card in a group on ${ground}`, c("muted"), mix(c("ink"), fill, pct("--cx-fill")));
+      for (const tone of ["ok", "warn", "bad"]) check(`${tone} badge in a table on ${ground}`, c(tone), mix(c(tone), fill, pct(`--cx-${tone}-wash`)));
+    }
+  }
+});
+
+test("a button is filled only when it's the main one, and a question takes its button's tone", () => {
+  const rule = (selector: string) => {
+    const at = CANARY_STYLE.indexOf(selector + " {");
+    assert.ok(at >= 0, `missing rule ${selector}`);
+    return CANARY_STYLE.slice(at, CANARY_STYLE.indexOf("}", at));
+  };
+  assert.match(rule(".cx-rex :is(button, summary)"), /background: var\(--cx-tint\)/);
+  assert.match(rule(".cx-rex :is(button.primary, details:has(button.primary) > summary)"), /background: var\(--cx-accent\)/);
+  assert.match(rule(".cx-rex :is(button.danger, details:has(button.danger) > summary)"), /color: var\(--cx-bad\)/);
+});
+
 test("CANARY_STYLE defines semantic tokens, legacy aliases, block primitives, and responsive guards", () => {
   const requiredTokens = [
     "--cx-bg", "--cx-surface", "--cx-raised", "--cx-ink", "--cx-muted",

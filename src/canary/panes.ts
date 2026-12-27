@@ -40,5 +40,13 @@ function showLeftRecord(before) {
   row?.scrollIntoView({ block: "center", behavior: "instant" });
   return Boolean(row);
 }
-if (!prompt) showCurrentRow();
+// On a phone the tabs are one row that scrolls sideways: the open one starts in view.
+function showCurrentTab() {
+  for (const tab of document.querySelectorAll('.cx-tabs-bar [aria-current="page"]')) {
+    const bar = tab.closest(".cx-tabs-bar");
+    const box = bar.getBoundingClientRect(), at = tab.getBoundingClientRect();
+    if (at.left < box.left || at.right > box.right) bar.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
+  }
+}
+if (!prompt) { showCurrentRow(); showCurrentTab(); }
 `;
