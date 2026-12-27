@@ -8,6 +8,7 @@ import {
   type FieldValue,
   type LeafBlock,
   type PackPage,
+  type Tone,
   blocksToSections,
   validateActions,
   validateBlocks,
@@ -23,6 +24,7 @@ import {
 
 export type Row = { title: string; note: string; command?: string; icon?: IconName };
 type Section = { title: string; rows: Row[] };
+export type ViewBadge = { text: string; tone?: Tone };
 export type View = {
   command: string;
   title: string;
@@ -30,6 +32,7 @@ export type View = {
   layout: "overview" | "directory" | PackLayout | "detail";
   sections: Section[];
   pack?: string;
+  badge?: ViewBadge;
   blocks?: Block[];
   actions?: ActionDescriptor[];
   rex?: { kind: "session" | "issue" | "review" | "resume"; repo: string; version: string; agents: string[] };
@@ -61,6 +64,7 @@ export type CanaryPack = {
   replaces?: readonly string[];
   operations?: readonly OperationSpec[];
   resolveView?: PackViewResolver;
+  badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
 };
@@ -127,7 +131,15 @@ export function workspace(label: string, packs: CanaryPack[],
       : p.page ? blocksToSections(p.page.blocks) : [];
     const summary = p.summary || [...groups].map(([label, items]) => items.length + " " + label.toLowerCase()).join(" · ") || "No activity";
     directory.push({ title: p.name, note: summary, command: "packs info " + p.id, icon: p.icon });
-    const packView: View = { command, title: p.name, summary, layout: p.layout ?? "list", pack: p.id, sections };
+    const packView: View = {
+      command,
+      title: p.name,
+      summary,
+      layout: p.layout ?? "list",
+      pack: p.id,
+      sections,
+      ...(p.badge ? { badge: p.badge } : {}),
+    };
     if (p.page) pendingValidation.push({ view: packView, page: p.page });
     add(packView);
     add({ command: "packs info " + p.id, title: p.name, summary: p.about, layout: "directory", pack: p.id,

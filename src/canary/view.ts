@@ -248,9 +248,24 @@ export function canaryPage(
         ${link("now", html`${icon("health")} Now`, v.command === "now")}
         ${link("today", html`${icon("home")} Today`, v.command === "today")}
         ${link("packs", html`${icon("layers")} Packs`, v.layout === "directory")}
+        ${views.has("status")
+          ? (() => {
+              const sv = views.get("status")!;
+              const tone = /error/i.test(sv.summary) ? "bad" : /stale/i.test(sv.summary) ? "warn" : "ok";
+              return link("status", html`${icon("shield")}<span>Status</span><span class="cx-status-pill" data-tone="${tone}">${tone === "ok" ? "OK" : tone === "warn" ? "Stale" : "Err"}</span>`, v.command === "status");
+            })()
+          : ""}
         ${repoMenu()}
         <small>Workspace</small>
-        ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
+        ${packs.map((p, i) => {
+          const entryCount = p.sections.reduce((n, s) => n + s.rows.filter((r) => r.command && views.get(r.command)?.layout === "detail").length, 0);
+          const badge = p.badge ?? (entryCount > 0 ? { text: String(entryCount), tone: "neutral" as const } : undefined);
+          return link(
+            p.command,
+            html`${icon(directory[i].icon!)}<span>${p.title}</span>${badge ? html`<span class="cx-nav-count" data-tone="${badge.tone ?? "neutral"}">${badge.text}</span>` : ""}`,
+            v.pack === p.pack && v.layout !== "directory",
+          );
+        })}
       </nav></aside>
       <main>${inspect ? controls() : html`<div class="cx-hero" data-view="${v.command}"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : label}</small>
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
