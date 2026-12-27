@@ -252,7 +252,7 @@ export function canaryPage(
         <small>Workspace</small>
         ${packs.map((p, i) => link(p.command, html`${icon(directory[i].icon!)}${p.title}`, v.pack === p.pack && v.layout !== "directory"))}
       </nav></aside>
-      <main>${inspect ? controls() : html`<div class="cx-hero"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : label}</small>
+      <main>${inspect ? controls() : html`<div class="cx-hero" data-view="${v.command}"><small>${v.pack ? html`${link("packs", "Packs")} / ${link("packs info " + v.pack, views.get("packs " + v.pack)?.title)}` : label}</small>
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}

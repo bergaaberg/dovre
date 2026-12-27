@@ -32,7 +32,7 @@ export function renderStream(block: StreamBlock): Child {
     <div class="cx-stream-log" data-stream-id="${block.id}" role="log" aria-live="polite" tabindex="0">
       ${block.entries.length === 0
         ? html`<div class="cx-empty">${block.empty ?? "No output yet."}</div>`
-        : block.entries.map((entry) => html`<article class="cx-stream-entry" data-role="${entry.role}">
+        : block.entries.map((entry) => html`<article class="cx-stream-entry" data-role="${entry.role}" data-turn="${entry.id}">
             <div class="cx-stream-meta">
               <strong class="${toneClass(entry.tone)}">${entry.label ?? entry.role}</strong>
               ${entry.timestamp ? html`<small>${entry.timestamp}</small>` : ""}

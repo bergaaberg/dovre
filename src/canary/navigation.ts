@@ -1,3 +1,4 @@
+import { motionScript } from "./motion.ts";
 import { liveScript } from "./live-client.ts";
 import { partialNavScript } from "./partial-nav.ts";
 import { surfaceScript } from "./surface-client.ts";
@@ -82,6 +83,7 @@ function updateModes(page) {
   document.querySelectorAll(selector).forEach((a,i) => a.href = links[i].getAttribute("href"));
 }
 
+${motionScript}
 ${terminalScript}
 ${liveScript}
 ${surfaceScript}

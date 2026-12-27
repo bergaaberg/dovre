@@ -47,3 +47,22 @@ Every text, link, accent-button, and status pair meets WCAG AA (>= 4.5:1) in lig
 ## Preserved Navigation & Behavior
 
 Desktop sidebar, `g` jump shortcuts, `⌘/Ctrl K` command search, mobile bottom tabs, Jump dialog, dismissible `#cx-sheet` record sheets, and Terminal prompt/completions remain intact.
+
+## Ink & Ridge
+
+The canary shell owns motion. Packs continue to provide structured blocks with stable IDs.
+Both skins use the same transitions, with colors resolved from the active skin.
+
+| Cue | Trigger | Behavior |
+| --- | --- | --- |
+| Ink | New transcript turn or appended text | Only the new tail settles into ink. Earlier text stays still. |
+| Current | Changed metric in the same view | A current travels toward the changed digits when space permits. |
+| Breath | Live connection opens, drops or retries | Contours around the header mark converge or separate. They imply no percentage. |
+| Trail | New turn, changed task stage or PR checks | A checkpoint joins the transcript rail or a short path traces the badge. |
+| Beacon | A new or changed request on Now or Needs | One ripple per batch, with the badge left readable. |
+| Summit | Successful Mark done response in Workspace | A flag rises in the task confirmation. Loading a previous confirmation or losing sight of a PR never triggers it. |
+
+The server renders all meaningful text. Motion follows live swaps and confirmed actions,
+without new timers for polling, stored transcripts, or pack scripts. Reduced motion skips
+the effects. Hidden pages stop animating. Keep confirmation and focus handling independent
+of every cue.
