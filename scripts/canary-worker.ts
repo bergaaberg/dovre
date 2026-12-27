@@ -8,7 +8,14 @@ await build({
     contents: `
       import wasm from "./resolve.wasm";
       import { canaryWorker } from "./src/canary/worker.ts";
+      import { hostedAccessAuth } from "./src/canary/auth.ts";
       const app = canaryWorker(wasm, "fixture");
+      const closed = canaryWorker(wasm, hostedAccessAuth(undefined));
+      const hosted = canaryWorker(wasm, hostedAccessAuth(async (req) => {
+        const user = req.headers.get("x-test-user");
+        if (user === "svc") return { service: "bridge-1", machine: true };
+        return user ? { email: user } : undefined;
+      }));
       export default {
         async test() {
           for (const path of ["/", "/api/view?q=dovre+packs+tasks+show+FJ-82", "/api/view?q=packs+tasks+list+--limit+1", "/?q=packs&mode=terminal"]) {
@@ -21,6 +28,10 @@ await build({
           if (comp.status !== 200 || !(await comp.json()).completions.includes("packs tasks list --limit ")) throw Error("complete");
           const bad = await app.fetch(new Request("http://localhost/api/view?q=packs+tasks+list+--limit+0", { headers: { cookie: "dovre_canary=fixture" } }));
           if (bad.status !== 400 || (await bad.json()).code !== "invalid_arg") throw Error("bad limit");
+          if ((await closed.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("closed");
+          if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
+          if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");
+          if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "alice@example.com" } }))).status !== 200) throw Error("hosted user");
         }
       };
     `,

@@ -50,6 +50,7 @@ export type CanaryHost = {
   activeCheckout(): CheckoutTarget | undefined;
   selectCheckout(repo: string): Promise<boolean>;
   current(): Workspace;
+  forViewer(viewer?: string): Workspace;
   statuses(): Record<string, SourceStatus>;
   refresh(id?: string): Promise<void>;
   start(): void;

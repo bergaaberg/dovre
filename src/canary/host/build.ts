@@ -47,9 +47,14 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
     : undefined;
 
   const label = opts.label ?? (repos.length === 1 ? repos[0] : `${repos.length} repositories`);
+  const defaultViewer = opts.viewer?.trim().toLowerCase() || undefined;
+  const viewerCache = new Map<string, Workspace>();
 
-  function build(statuses: Record<string, SourceStatus>): Workspace {
+  function build(statuses: Record<string, SourceStatus>, viewerOverride?: string): Workspace {
     const at = now();
+    const isDefault = viewerOverride === undefined;
+    if (isDefault) viewerCache.clear();
+    const activeViewer = (isDefault ? defaultViewer : viewerOverride)?.trim().toLowerCase() || undefined;
     const packs: CanaryPack[] = [];
     const contributions: PackContribution[] = [];
 
@@ -68,7 +73,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
       packs.push(
         tasksCanaryPack({
           ...payload,
-          viewer: opts.viewer ?? "",
+          viewer: activeViewer ?? "",
           rexEnabled: opts.rexControlEnabled !== false,
           harnesses: opts.rexAgents,
           now: at,
@@ -109,10 +114,19 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
       contributions.push(contribution);
     }
 
-    if (opts.extraPacks) packs.push(...opts.extraPacks());
+    if (opts.extraPacks) {
+      for (const p of opts.extraPacks()) {
+        packs.push(p);
+        if (p.contributions) contributions.push(p.contributions);
+      }
+    }
 
     return workspace(label, packs, () => {
-      const home = projectHomeViews(contributions, { now: at, timeZone });
+      const home = projectHomeViews(contributions, {
+        now: at,
+        timeZone,
+        ...(activeViewer ? { viewer: activeViewer } : {}),
+      });
       return [home.now, home.today, home.needs];
     });
   }
@@ -173,7 +187,7 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
         isEmpty: (data) => (data as AgentSessionRecord[]).length === 0,
       },
     ],
-    build,
+    build: (statuses) => build(statuses),
   });
 
   await store.refresh();
@@ -187,12 +201,24 @@ export async function createCanaryHost(opts: CanaryHostOptions): Promise<CanaryH
     return true;
   }
 
+  function forViewer(viewer?: string): Workspace {
+    const clean = viewer?.trim().toLowerCase() || undefined;
+    if (clean === defaultViewer) return store.current();
+    const key = clean ?? "";
+    const cached = viewerCache.get(key);
+    if (cached) return cached;
+    const built = build(store.statuses(), key);
+    viewerCache.set(key, built);
+    return built;
+  }
+
   return {
     scope: (): WorkspaceScope => ({ repos: [...repos], activeRepo, activeCwd: getActiveCheckout()?.cwd }),
     checkouts: () => [...checkouts],
     activeCheckout: getActiveCheckout,
     selectCheckout,
     current: () => store.current(),
+    forViewer,
     statuses: () => store.statuses(),
     refresh: (id?: string) => store.refresh(id),
     start: () => store.start(),
