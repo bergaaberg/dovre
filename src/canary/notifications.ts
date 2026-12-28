@@ -63,7 +63,8 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   return a.item.id.localeCompare(b.item.id);
 }
 
-function tagFor(packId: string, item: AttentionItem): string {
+/** What makes an item the same one next time. */
+export function tagFor(packId: string, item: AttentionItem): string {
   const explicit = item.dedupeKey?.trim();
   return (explicit || `${packId}:${item.kind}:${item.id}`).slice(0, 120);
 }

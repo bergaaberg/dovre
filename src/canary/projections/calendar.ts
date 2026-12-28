@@ -3,6 +3,8 @@
  * Distinguishes local calendar day boundaries (including 23h/25h DST days)
  * from a rolling 24-hour window.
  */
+import { dtf } from "../../when.ts";
+
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function dayFormatter(timeZone: string): Intl.DateTimeFormat {
@@ -50,4 +52,29 @@ export function classifyDueBucket(
   if (dueDay < todayDay) return "overdue";
   if (dueDay === todayDay) return "today";
   return "upcoming";
+}
+
+/** The hour of the day in `timeZone`, 0 to 23. */
+export function localHour(ms: number, timeZone: string): number {
+  return Number(dtf("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(ms));
+}
+
+/** A `YYYY-MM-DD` moved by whole days. */
+export function addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** When a `YYYY-MM-DD` starts in `timeZone`: midnight, or the first moment after it where clocks skip midnight. */
+export function localDayStart(day: string, timeZone: string): number {
+  // Every zone is within 14 hours of UTC, and their offsets are whole quarters of an hour.
+  const QUARTER = 900_000;
+  const from = Date.parse(`${day}T00:00:00Z`) - 14 * 3_600_000;
+  let lo = 0;
+  let hi = (28 * 3_600_000) / QUARTER;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (localDayKey(from + mid * QUARTER, timeZone) >= day) hi = mid;
+    else lo = mid + 1;
+  }
+  return from + lo * QUARTER;
 }

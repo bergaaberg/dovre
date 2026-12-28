@@ -29,7 +29,9 @@
     "./canary/worker.ts": "./src/canary/worker.ts",
     "./canary/plugins.ts": "./src/canary/plugins.ts",
     "./canary/sdk.ts": "./src/canary/sdk.ts",
-    "./canary/sdk-testing.ts": "./src/canary/sdk-testing.ts"
+    "./canary/sdk-testing.ts": "./src/canary/sdk-testing.ts",
+    "./canary/health.ts": "./src/canary/health.ts",
+    "./canary/signals-entrypoint.ts": "./src/canary/signals-entrypoint.ts"
   },
   "description": "Dovre: the view from the top. A cockpit over your repos, your apps and your coding agents.",
   "engines": {

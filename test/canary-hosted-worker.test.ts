@@ -178,10 +178,10 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   assert.equal(actions[1]!.kind, "tasks.create");
   assert.equal(actions[1]!.actor, "alice@example.com");
 
-  // Cron first look suppresses standing alerts; newly appeared failure notifies once.
+  // Cron rings once for each standing failure, also from a Worker copy that has never seen it.
   const tick1 = await worker.scheduled({}, env);
   assert.equal(tick1.refreshed, true);
-  assert.equal(tick1.notified, 0);
+  assert.equal(tick1.notified, 1);
 
   shop.broken.push("scale");
   const tick2 = await worker.scheduled({}, env);
@@ -189,6 +189,32 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   assert.equal(tick2.notified, 1);
   const tick3 = await worker.scheduled({}, env);
   assert.equal(tick3.notified, 0);
+  const copy = createHostedWorker({ wasm, packs: [shopPack], authOverrides: { fetchFn: jwksFetch } });
+  assert.equal((await copy.scheduled({}, env)).notified, 0);
+
+  // Signals lists them; a muted one leaves Now and stays on its own pack.
+  type Answer = { blocks: { rows?: { command: string; cells: { title: string } }[] }[]; actions?: { id: string; version: string }[] };
+  const view = async (q: string) => (await worker.fetch(new Request(`https://dovre.example.com/api/view?q=${encodeURIComponent(q)}`, { headers: authHeaders }), env)).json() as Promise<Answer>;
+  const rows = (await view("packs signals")).blocks[1]!.rows!;
+  assert.equal(rows.length, 2);
+  const { command, cells } = rows[0]!;
+  assert.ok(JSON.stringify(await view("now")).includes(cells.title));
+  const mute = (await view(command)).actions!.find((x) => x.id === "mute")!;
+  const muted = await worker.fetch(
+    new Request("https://dovre.example.com/act", {
+      method: "POST",
+      headers: { ...authHeaders, origin: "https://dovre.example.com", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ command, actionId: "mute", op: "signals.mute", version: mute.version }),
+    }),
+    env,
+  );
+  assert.match(muted.headers.get("location") ?? "", /act=ok/);
+  const now = JSON.stringify(await view("now"));
+  assert.ok(!now.includes(cells.title) && now.includes(rows[1]!.cells.title));
+
+  shop.broken.length = 0;
+  await worker.scheduled({}, env);
+  assert.equal((await view("packs signals")).blocks[1]!.rows!.length, 0);
 });
 
 test("hosted SQL runner reads this instance's DB only when db.wasm is given, and never writes", async (t) => {
