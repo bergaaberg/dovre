@@ -305,3 +305,33 @@ test("a failed start answers 503 and the next request starts afresh", async (t) 
   fail = false;
   assert.equal((await get()).status, 404);
 });
+
+test("Logs shows up once Cloudflare is set, and its search box opens a page any Worker copy can answer", async (t) => {
+  const wasmPath = "dist/canary/resolve.wasm";
+  if (!existsSync(wasmPath)) return t.skip("dist/canary/resolve.wasm not built (run pnpm canary:build first)");
+  const { jwksFetch, sign } = await makeJwtSigner("wk-logs", "https://team.cloudflareaccess.com", "logs-aud");
+  const headers = { "cf-access-jwt-assertion": await sign({ email: "alice@example.com" }) };
+  const asked: string[] = [];
+  const start = async () => createHostedWorker({
+    wasm: await WebAssembly.compile(readFileSync(wasmPath)),
+    authOverrides: { fetchFn: jwksFetch },
+    fetchFn: async (url, init) => {
+      asked.push(String(init?.body));
+      return Response.json({ success: true, result: { calculations: [], events: { count: 1, events: [{ timestamp: Date.now(), $metadata: { service: "shop-web", message: "D1_ERROR: gone" } }] } } });
+    },
+  });
+  const plain: HostedBindings = { CF_ACCESS_TEAM: "team", CF_ACCESS_AUD: "logs-aud", ALLOWED_EMAILS: "alice@example.com", CANARY_REPOS: "owner/app" };
+  const env = { ...plain, CF_ACCOUNT_ID: "acct", CF_API_TOKEN: "tok" };
+  assert.equal((await (await start()).fetch(new Request("https://dovre.example.com/api/view?q=packs+logs", { headers }), plain)).status, 400);
+
+  const search = await (await start()).fetch(new Request("https://dovre.example.com/act", {
+    method: "POST",
+    headers: { ...headers, origin: "https://dovre.example.com", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ command: "packs logs worker shop-web", actionId: "search", op: "logs.search", version: "read-only", field_text: "D1_ERROR: gone" }),
+  }), env);
+  assert.equal(search.status, 303);
+  const other = await (await start()).fetch(new Request(new URL(search.headers.get("location")!, "https://dovre.example.com"), { headers }), env);
+  assert.equal(other.status, 200);
+  assert.match(await other.text(), /1 line/);
+  assert.match(asked.at(-1)!, /"needle":\{"value":"D1_ERROR: gone"/);
+});
