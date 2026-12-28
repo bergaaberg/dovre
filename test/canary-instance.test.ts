@@ -27,13 +27,14 @@ test("a pack that can't read, hangs or can't be built leaves the others standing
   assert.equal(built[2]!.summary, "Unavailable");
   assert.equal(built[3]!.summary, "Unavailable");
   assert.doesNotMatch(JSON.stringify(built), /SECRET/);
-  assert.deepEqual(packs.contributions(), [{ packId: "good" }]);
+  // One that couldn't be built is unread, so what it flagged before still stands.
+  assert.deepEqual(packs.contributions().map((c) => [c.packId, c.stale]), [["odd", true], ["other-name", true], ["good", undefined]]);
   assert.ok(logged.mock.callCount() >= 4);
 });
 
 test("two packs can't share a name, and none can take core's actions", () => {
   assert.throws(() => createInstancePacks([make("a"), make("a")], ctx), /Two instance packs/);
-  for (const id of ["tasks", "deploys", "db", "system", "Shop", "a.b", ""]) assert.throws(() => createInstancePacks([make(id)], ctx), /can't be called/, id);
+  for (const id of ["tasks", "deploys", "db", "system", "signals", "Shop", "a.b", ""]) assert.throws(() => createInstancePacks([make(id)], ctx), /can't be called/, id);
 });
 
 test("an action goes to the pack it's named after, and everything is read again only when it worked", async () => {

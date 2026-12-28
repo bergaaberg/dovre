@@ -41,6 +41,8 @@ export function renderWorkspacePage(
   checkout?: CheckoutSwitcher,
   engine?: CommandEngine,
   extraSurfaces?: SurfaceRegistry,
+  /** Whether a phone can keep this as an app, which an iPhone wants before it shows notifications. */
+  installable = false,
 ) {
   const { jumps, label } = views;
   const surfaces = views.surfaceRenderers?.size || extraSurfaces
@@ -296,7 +298,7 @@ export function renderWorkspacePage(
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,
-    head: html`<script type="module" src="/canary.js"></script>` });
+    head: html`${installable ? html`<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/assets/icon-192.png">` : ""}<script type="module" src="/canary.js"></script>` });
 }
 
 /** @deprecated Use `renderWorkspacePage`. */

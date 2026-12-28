@@ -41,6 +41,8 @@ export type WorkspaceHostOptions = {
   loadTasks?: () => Promise<TasksPayload>;
   loadSessions?: () => Promise<AgentSessionRecord[]>;
   extraPacks?: () => readonly Pack[];
+  /** What `tagFor` calls the attention items someone muted: they stay on their pack's page and leave Now. */
+  muted?: () => ReadonlySet<string>;
   /** The apps Launchpad shows; without it there's no Launchpad. */
   apps?: AppsReader;
   rexAgents?: readonly AgentHarness[];

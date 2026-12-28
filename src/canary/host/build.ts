@@ -13,6 +13,7 @@ import { deploysPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
 import { launchpadPack, type AppStatus } from "../launchpad.ts";
 import { workspace, type Pack, type Workspace } from "../pack.ts";
+import { tagFor } from "../notifications.ts";
 import { composePlugins } from "../plugin.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
@@ -29,6 +30,11 @@ function normalizeRepo(repo: string, owners: string): string {
     throw new Error(`Repository outside REPO_OWNERS: ${repo}`);
   }
   return clean;
+}
+
+function unmuted(contributions: readonly PackContribution[], muted?: ReadonlySet<string>): readonly PackContribution[] {
+  if (!muted?.size) return contributions;
+  return contributions.map((c) => (c.attention ? { ...c, attention: c.attention.filter((item) => !muted.has(tagFor(c.packId, item))) } : c));
 }
 
 export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<WorkspaceHost> {
@@ -145,7 +151,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     }
 
     return workspace(label, packs, () => {
-      const home = projectHomeViews(contributions, {
+      const home = projectHomeViews(unmuted(contributions, opts.muted?.()), {
         now: at,
         timeZone,
         ...(activeViewer ? { viewer: activeViewer } : {}),

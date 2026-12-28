@@ -65,7 +65,47 @@ export default createHostedWorker({ wasm, packs });
 
 Each app is one service binding named `APP_<NAME>`. See [LAUNCHPAD.md](LAUNCHPAD.md).
 
-## 7. Develop locally and deploy
+## 7. Watch your apps with Health
+
+Health reads each app's requests, errors, deploys and D1 sizes from Cloudflare. Name your apps in `packs`:
+
+```ts
+import { health } from "dovre/canary/health.ts";
+
+const watched = health({
+  apps: [
+    { id: "shop", name: "Shop", site: "https://shop.example.com", workers: ["shop-web", "shop-*"], databases: ["shop"] },
+    // A Worker that only serves files never runs, so it's counted by its hostnames.
+    { id: "site", name: "Site", workers: ["site"], hosts: { site: ["www.example.com"] } },
+  ],
+});
+
+export default createHostedWorker({ wasm, packs: [watched] });
+```
+
+It needs `DB`, `CF_ACCOUNT_ID` in `vars`, and the secret `CF_API_TOKEN` with *Account Analytics: Read*, *Workers Scripts: Read* and *D1: Read*. A name ending in `*` takes every Worker or database that isn't named elsewhere in the app.
+
+One Worker copy reads every five minutes and shares the answer through D1. A failed read keeps the last numbers and says so, and after a rate limit nobody asks for 15 minutes. An app needs a look when at least 1 % of its requests fail or it has 100 errors in 24 hours, or when its traffic is five times a usual day. "Usual" needs three kept days, so that starts after three days.
+
+## 8. Signals and phone notifications
+
+Signals is on whenever there's a `DB`. It keeps what your packs and Launchpad flag as failing, blocked or waiting for a decision:
+
+- Each one rings once, again if it turns red, and again after a day if it still stands. It clears by itself.
+- Amber ones wait between 22:00 and 07:00 (`TZ_NAME`), and the digest at 07:00 says them. Red ones always ring.
+- **Mute for a day** takes one off Now and keeps it quiet.
+
+To get them on a phone, set the VAPID keys, open Signals → Phone there and press **Notify this device**. On an iPhone, add Dovre to the Home Screen first and open it from there.
+
+Another Worker can raise its own over RPC. Export the entrypoint from your `worker.ts`:
+
+```ts
+export { Signals } from "dovre/canary/signals-entrypoint.ts";
+```
+
+Bind it there as `{ "binding": "SIGNALS", "service": "<this Worker>", "entrypoint": "Signals" }`, then call `env.SIGNALS.raise({ source, app, tone, title, href, dedupeKey })` and `env.SIGNALS.resolve(dedupeKey)`. Raising the same `dedupeKey` counts up instead of adding another.
+
+## 9. Develop locally and deploy
 
 ```bash
 pnpm typecheck
@@ -73,4 +113,4 @@ pnpm dev        # runs wrangler build (builds resolve.wasm) + local dev server
 pnpm deploy     # applies remote D1 migrations, then deploys (run only when ready)
 ```
 
-Cron (`*/5 * * * *`) refreshes every source and pack, and runs `createCanaryNotifier()` so standing alerts are suppressed on the first tick and only newly appeared alerts deliver via Web Push when VAPID keys are set.
+Cron (`*/5 * * * *`) refreshes every source and pack, then raises, clears and rings Signals. Without a `DB` it only refreshes.

@@ -29,7 +29,7 @@ export type InstancePack = {
 export type InstancePackFactory = (ctx: InstanceContext) => InstancePack;
 
 /** What core's own actions start with (`hosted-actions.ts`). */
-const RESERVED = new Set(["tasks", "deploys", "db", "system"]);
+const RESERVED = new Set(["tasks", "deploys", "db", "system", "signals"]);
 /** A pack that hasn't read by now is shown as it stands, and its read goes on. */
 const REFRESH_MS = 15_000;
 
@@ -80,6 +80,7 @@ export function createInstancePacks(
       return {
         ...hostedOnlyPack({ id: p.id, name: p.id, icon: "alert", about: "This pack couldn't be shown.", reason: "This pack couldn't be shown. The Worker's log says why." }),
         summary: "Unavailable",
+        contributions: { packId: p.id, stale: true, staleNote: "This pack couldn't be shown." },
       };
     }
   };
