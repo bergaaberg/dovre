@@ -27,6 +27,8 @@ export type PackRuntimeOptions = {
   services?: Partial<HostServices>;
   /** Ids no pack may have, besides those of the packs beside it. */
   reserved?: ReadonlySet<string>;
+  /** Where sign-ins come back to; a pack's own is this and its id. Packs can't have any without it. */
+  callbackBase?: string;
   /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
   sourceMs?: number;
   now?: () => number;
@@ -46,6 +48,8 @@ export type PackRuntime = {
    * can't be shown is stale here, so nothing takes its silence for good news.
    */
   shared(statuses: Record<string, SourceStatus>, now: number): PackContribution[];
+  /** Gives a pack the sign-in that came back to its address. Undefined when no pack waits for one there. */
+  callback(id: string, params: Record<string, string>, refresh: (sourceId: string) => Promise<void>): Promise<{ ok: boolean; message: string } | undefined>;
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
@@ -136,6 +140,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       get db(): D1 {
         if (!def.migrations?.length) throw new Error("A pack needs migrations to use the database.");
         return opts.db!;
+      },
+      get callbackUrl(): string {
+        if (!def.signIn || !opts.callbackBase) throw new Error("This Dovre has nowhere for a sign-in to come back to.");
+        return `${opts.callbackBase}/${def.id}`;
       },
       kv: scopedKv(kv, def.id),
       now,
@@ -291,6 +299,21 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
           return silent;
         }
       }),
+
+    async callback(id, params, refresh) {
+      const pack = loaded.get(id);
+      if (!pack?.def.signIn || pack.blocked || hidden.has(id) || !opts.callbackBase) return undefined;
+      const given = Object.fromEntries(Object.entries(params).slice(0, 20).map(([k, v]) => [k, v.slice(0, 4000)]));
+      try {
+        const res = await pack.def.signIn.finish(pack.ctx, given);
+        if (res.ok) await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(id, key))));
+        return { ok: res.ok, message: res.message };
+      } catch (err) {
+        // Whoever came may be nobody we know, so the reason goes to the log.
+        log(`Pack ${id}: a sign-in failed: ${messageOf(err)}`);
+        return { ok: false, message: "The sign-in couldn't be finished. Dovre's log says why." };
+      }
+    },
 
     handler: (refresh, others) => async (input, descriptor, view) => {
       const dot = descriptor.op.indexOf(".");

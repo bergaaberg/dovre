@@ -55,7 +55,7 @@ function leafToText(block: LeafBlock, out: string[]): void {
       if (block.title) out.push(block.title.toUpperCase());
       for (const f of block.fields) {
         out.push(`  ${f.label}: ${f.value}`);
-        if (f.command) out.push(`    → ${f.command}`);
+        if (f.command ?? f.url) out.push(`    → ${f.command ?? f.url}`);
       }
       return;
     case "columns":

@@ -1,0 +1,224 @@
+/**
+ * Dovre 2.0 on your own machine, for an instance: its packs, its checkouts and its code host, with
+ * nothing made up. (`scripts/canary-live.ts` is the harness for trying core itself, with samples.)
+ *
+ * What isn't set up isn't shown: no token, no pull requests or deploys. Agents aren't here yet.
+ */
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { serve } from "@hono/node-server";
+import { isLocal } from "../access.ts";
+import { recentActions } from "../actions/deploys.ts";
+import { checkouts as checkoutsIn } from "../checkouts.ts";
+import { type D1, openDb } from "../db.ts";
+import { html } from "../html.ts";
+import { createGhe, type Deploy, loadDeploys, viewer as whoIs } from "../sources/ghe.ts";
+import { createWorkspaceApp } from "./app.ts";
+import { gitCommitDiff, gitLog } from "./checkout-git.ts";
+import type { AnyPack } from "./contract.ts";
+import { type CheckoutTarget, createWorkspaceHost } from "./host.ts";
+import { createHostedActionHandler } from "./hosted-actions.ts";
+import { RESERVED } from "./instance.ts";
+import { createPackRuntime } from "./pack-runtime.ts";
+import { d1Kv } from "./persistence.ts";
+import { defaultSurfacePlugins } from "./plugins.ts";
+import { createShellPrefs } from "./prefs.ts";
+import { type CommandEngine, resolver } from "./resolve.ts";
+import { createForgeService } from "./services.ts";
+import { createTasksEngine, createTasksStore, type TasksEngine } from "./tasks.ts";
+
+export type LocalOptions = {
+  packs: readonly AnyPack[];
+  /** Whose repos it follows, separated by commas. */
+  owners: string;
+  /** The code host: github.com, or a GitHub Enterprise one. */
+  forgeHost?: string;
+  /** Without one, nothing is read from the code host. It's sent to `forgeHost` only. */
+  forgeToken?: string;
+  /** The folder with the checkouts. */
+  codeDir: string;
+  /** The repos to read pull requests, issues and deploys from; the checkouts used last otherwise. */
+  repos?: readonly string[];
+  /** The packs' settings. */
+  env?: Record<string, string | undefined>;
+  /** Its own database file; in memory without one. Never one an older Dovre uses. */
+  dbPath?: string;
+  /** What /login takes, for the cookie. */
+  token: string;
+  /** The address it's served at, for a sign-in that has to come back. */
+  port: number;
+  label?: string;
+  timeZone?: string;
+  refreshMs?: number;
+  fetchFn?: typeof fetch;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** For tests, instead of the Rust-built one. */
+  engine?: CommandEngine;
+};
+
+/** Reading a repo takes a few calls, and one more for each open pull request. */
+const MAX_REPOS = 12;
+const WASM = join(import.meta.dirname, "..", "..", "dist", "canary");
+/** Who the person at the machine is, as `auth.ts` calls them. */
+const ME = "local";
+
+const wasm = (name: string) => {
+  const file = join(WASM, `${name}.wasm`);
+  return existsSync(file) ? new WebAssembly.Module(readFileSync(file)) : undefined;
+};
+
+function engines(): { engine: CommandEngine; tasksEngine?: TasksEngine } {
+  const resolve = wasm("resolve");
+  if (!resolve) throw new Error("Dovre 2.0 isn't built. Run `pnpm canary:build` in its checkout (it needs Rust).");
+  const tasks = wasm("tasks");
+  return { engine: resolver(resolve), ...(tasks ? { tasksEngine: createTasksEngine(tasks) } : {}) };
+}
+
+/** When Git last changed something in a checkout: a commit, a switch, a staged file. */
+function usedAt(cwd: string): number {
+  try {
+    return statSync(join(cwd, ".git", "index")).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** One checkout a repo: its main one, under the folder's name for it. The one used last comes first. */
+function checkoutTargets(opts: LocalOptions, host: string): CheckoutTarget[] {
+  const byRepo = new Map<string, CheckoutTarget>();
+  for (const c of checkoutsIn(opts.codeDir, host, opts.owners)) {
+    const repo = c.repo.toLowerCase();
+    if (!byRepo.has(repo)) byRepo.set(repo, { repo, cwd: join(opts.codeDir, c.dir), label: c.dir });
+  }
+  return [...byRepo.values()].map((c) => ({ c, at: usedAt(c.cwd) })).sort((a, b) => b.at - a.at).map(({ c }) => c);
+}
+
+const page = (title: string, text: string, command?: string) => html`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} · Dovre</title><link rel="stylesheet" href="/canary.css"></head><body class="cx"><main><section class="cx-section"><h1>${title}</h1><p>${text}</p>${command ? html`<p><a href="/?q=${encodeURIComponent(command)}">Back to Dovre</a></p>` : ""}</section></main></body></html>`;
+
+export async function createLocalWorkspace(opts: LocalOptions) {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => console.error(line));
+  const forgeHost = opts.forgeHost || "github.com";
+  const { engine, tasksEngine } = opts.engine ? { engine: opts.engine, tasksEngine: undefined } : engines();
+  const checkouts = checkoutTargets(opts, forgeHost);
+  const all = opts.repos?.length ? opts.repos.map((r) => r.toLowerCase()) : checkouts.map((c) => c.repo);
+  if (!all.length) throw new Error(`No checkouts of ${opts.owners || "(no owners set)"} on ${forgeHost} in ${opts.codeDir}.`);
+  const repos = all.slice(0, MAX_REPOS);
+  if (repos.length < all.length) log(`Following ${repos.length} of ${all.length} repos: ${repos.join(", ")}.`);
+
+  if (opts.dbPath) mkdirSync(dirname(opts.dbPath), { recursive: true });
+  const db: D1 = openDb({ path: opts.dbPath ?? ":memory:" }).DB;
+  const kv = d1Kv(db, { now });
+  const tasks = createTasksStore(db, { kv, now });
+  await tasks.migrate();
+
+  const fetchFn: typeof fetch = opts.fetchFn ?? ((url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(8000) }));
+  const ghe = opts.forgeToken ? createGhe({ host: forgeHost, token: opts.forgeToken, fetchFn, now }) : undefined;
+  const login = ghe
+    ? await whoIs(ghe).then((u) => u.login, (err: Error) => void log(`${forgeHost} didn't say who you are: ${err.message}`))
+    : undefined;
+  const origin = `http://127.0.0.1:${opts.port}`;
+
+  const packs = await createPackRuntime({
+    packs: opts.packs,
+    runtime: "local",
+    env: opts.env,
+    db,
+    kv,
+    services: {
+      ...(ghe ? { forge: createForgeService({ github: ghe, host: forgeHost, owners: opts.owners }) } : {}),
+      checkouts: { list: async () => checkouts.map((c) => ({ repo: c.repo, label: c.label ?? c.repo })) },
+    },
+    reserved: RESERVED,
+    callbackBase: `${origin}/callback`,
+    now,
+    log,
+  });
+
+  const host = await createWorkspaceHost({
+    packs,
+    repos,
+    owners: opts.owners,
+    checkouts: checkouts.filter((c) => repos.includes(c.repo)),
+    viewer: ME,
+    ...(login ? { viewerLogin: login } : {}),
+    loadGit: (c) => gitLog(c.cwd),
+    loadCommitDiff: async (repo, sha) => {
+      const at = checkouts.find((c) => c.repo === repo);
+      return at ? gitCommitDiff(at.cwd, sha) : undefined;
+    },
+    github: ghe,
+    loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
+    loadDeployLog: () => recentActions(db, 20).catch(() => []),
+    approveDeploys: Boolean(ghe),
+    loadTasks: () => tasks.list(ME),
+    refreshActionEnabled: true,
+    rexControlEnabled: false,
+    refreshMs: opts.refreshMs ?? 0,
+    timeZone: opts.timeZone,
+    label: opts.label,
+    engine,
+    tasksEngine,
+    now,
+  });
+
+  const handle = packs.handler((id) => host.refresh(id), createHostedActionHandler({
+    owners: opts.owners,
+    tasks,
+    deploys: ghe
+      ? { ghe, db, list: () => (host.statuses().deploys?.data as { deploys?: Deploy[] } | null)?.deploys ?? [] }
+      : undefined,
+    onMutate: () => host.refresh(),
+    now,
+  }));
+  const plugins = opts.engine
+    ? []
+    : defaultSurfacePlugins({ markdown: wasm("markdown"), diff: wasm("diff"), logs: wasm("logs"), db: wasm("db"), json: wasm("json") });
+  const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle }, host, createShellPrefs(kv), undefined, plugins);
+
+  /**
+   * A sign-in coming back from another site. The browser leaves Dovre's cookie out of that request,
+   * so nobody is signed in here: what it carries is the pack's to check, and the answer says no more
+   * than whether it went well.
+   */
+  async function callback(request: Request, id: string): Promise<Response> {
+    const url = new URL(request.url);
+    const res = await packs.callback(id, Object.fromEntries(url.searchParams), (source) => host.refresh(source));
+    const headers = {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    };
+    if (!res) return new Response("Not found", { status: 404 });
+    return new Response(String(page(res.ok ? "Signed in" : "That didn't work", res.message, `packs ${id}`)), { status: res.ok ? 200 : 400, headers });
+  }
+
+  return {
+    host,
+    db,
+    login: `${origin}/login?tk=${opts.token}`,
+    async fetch(request: Request): Promise<Response> {
+      const id = /^\/callback\/([a-z][a-z0-9-]*)$/.exec(new URL(request.url).pathname)?.[1];
+      if (id && request.method === "GET" && isLocal(request)) return callback(request, id);
+      return app.fetch(request);
+    },
+  };
+}
+
+/** Serves it on 127.0.0.1 only, reading again every other minute. */
+export async function startLocal(opts: LocalOptions) {
+  const local = await createLocalWorkspace({ refreshMs: 120_000, ...opts });
+  const server = serve({ fetch: local.fetch, hostname: "127.0.0.1", port: opts.port });
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  local.host.start();
+  return {
+    ...local,
+    close: () => {
+      local.host.stop();
+      server.close();
+    },
+  };
+}

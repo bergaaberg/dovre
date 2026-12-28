@@ -37,7 +37,8 @@ export type Column<T> = {
   minor?: boolean;
 };
 
-export type Fact = { label: string; value: Cell; mono?: boolean } & Opens;
+/** `url` leads out of Dovre. One that isn't https is left out, and the value stays. */
+export type Fact = { label: string; value: Cell; mono?: boolean; url?: string | null } & Opens;
 
 export type RecordInput = {
   id: string | number;
@@ -102,6 +103,8 @@ function cell(value: Cell): { text: string; tone?: Tone } {
   return { text: plain(c.text), ...("tone" in c && c.tone ? { tone: c.tone } : {}) };
 }
 
+const outside = (url: string | null | undefined) => (url && url.length <= 2000 && URL.canParse(url) && /^https:\/\/[^@/]+(?:[/?#]|$)/i.test(url) ? { url } : {});
+
 /** The first `max`, and a title that says when there were more. */
 function limit<T>(heading: string | undefined, items: readonly T[], max: number, last = false): { items: readonly T[]; title?: string } {
   const title = plain(heading, L.maxLabel);
@@ -128,7 +131,7 @@ export function createPackUi(packId: string) {
       ...(kept.title ? { title: kept.title } : {}),
       fields: kept.items.map((f): FieldValue => {
         const { text, tone } = cell(f.value);
-        return { label: label(f.label), value: text || "—", ...toned(tone), ...(f.mono ? { mono: true } : {}), ...opens(f) };
+        return { label: label(f.label), value: text || "—", ...toned(tone), ...(f.mono ? { mono: true } : {}), ...(f.opens === undefined ? outside(f.url) : opens(f)) };
       }),
     };
   };

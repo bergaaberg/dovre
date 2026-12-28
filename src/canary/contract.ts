@@ -35,8 +35,22 @@ export type PackContext = HostServices & {
   readonly db: D1;
   /** Small state under the pack's own keys. */
   readonly kv: KvStore;
+  /** Where a sign-in on another site comes back to, for a pack with `signIn`. Reading it throws for any other, and hosted. */
+  readonly callbackUrl: string;
   now(): number;
   log(line: string): void;
+};
+
+/**
+ * A sign-in on another site, such as OAuth, that ends with the browser sent to `ctx.callbackUrl`.
+ * An action starts it: it makes the address to go to, and the page shows that as a link (`url`).
+ */
+export type SignInDefinition = {
+  /**
+   * Anyone can call this address, and nobody is known to be signed in. Take it only when `params` has
+   * a one-time state that this pack made, not long ago. The message is shown to whoever came.
+   */
+  finish(ctx: PackContext, params: Readonly<Record<string, string>>): Promise<{ ok: boolean; message: string }>;
 };
 
 export type SourceDefinition<T> = {
@@ -120,6 +134,7 @@ export type PackDefinition<S extends Record<string, unknown> = Record<string, un
   /** Wrap it in `details()`. Without it, a record shows only what `show` gave it. */
   details?: DetailsDefinition<any>;
   actions?: Readonly<Record<string, ActionDefinition>>;
+  signIn?: SignInDefinition;
   /**
    * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
    * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view

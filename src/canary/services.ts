@@ -20,6 +20,8 @@ export type ForgeIssue = {
 /** The code host, for repos of the owners this Dovre follows and no others. */
 export type ForgeService = {
   readonly host: string;
+  /** Who this Dovre is signed in as there. */
+  me(): Promise<string>;
   /** Open issues, the last updated first. 100 at most. */
   issues(repo: string): Promise<ForgeIssue[]>;
   issue(repo: string, number: number): Promise<ForgeIssue & { body: string }>;
@@ -63,8 +65,15 @@ export function createForgeService(opts: { github: Pick<Ghe, "rest">; host: stri
       body: typeof r.body === "string" ? r.body : "",
     };
   };
+  let me: string | undefined;
   return {
     host: opts.host,
+    async me() {
+      if (me) return me;
+      const user = await opts.github.rest<{ login?: unknown } | null>("/user");
+      if (typeof user?.login !== "string" || !user.login) throw new Error("The code host didn't say who you are.");
+      return (me = user.login);
+    },
     async issues(repo) {
       const clean = repoOf(repo);
       const rows = await opts.github.rest<unknown>(`/repos/${clean}/issues?state=open&sort=updated&direction=desc&per_page=100`);

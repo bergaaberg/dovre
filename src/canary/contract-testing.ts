@@ -22,6 +22,7 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
   const db = openDb({ path: ":memory:" }).DB;
   const runtime = await createPackRuntime({
     packs, runtime: "local", env: opts.env, services: opts.services, now, log: (line) => lines.push(line),
+    callbackBase: `${ORIGIN}/callback`,
     ...(opts.noDb ? {} : { db }),
   });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
@@ -33,6 +34,8 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     /** What was logged. */
     lines,
     get: (command: string) => app.request(`${ORIGIN}/?q=${encodeURIComponent(command)}`, { headers }),
+    /** A sign-in that comes back from another site. */
+    callback: (id: string, params: Record<string, string>) => runtime.callback(id, params, host.refresh),
     /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. */
     async act(form: Record<string, string>): Promise<URLSearchParams> {
       const res = await app.request(`${ORIGIN}/act`, {
