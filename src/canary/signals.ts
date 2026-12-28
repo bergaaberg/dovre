@@ -29,7 +29,7 @@ export type Signals = {
   /** The keys of what's muted now, as `tagFor` gives them. */
   muted(): ReadonlySet<string>;
   act: ActionHandler;
-  /** On cron: raises, clears and rings, then the digest when it's due. */
+  /** On cron: raises, clears and rings, then the digest when it's due. `notified` counts the signals that rang. */
   run(contributions: readonly PackContribution[], openTasks: () => Promise<number | undefined>): Promise<{ notified: number; delivered: number }>;
 };
 
@@ -61,7 +61,7 @@ export function createSignals(opts: SignalsOptions): Signals {
         return report;
       };
       const { told } = await evaluate(store, contributions, { send, now: now(), timeZone });
-      const digest = await morningDigest(
+      await morningDigest(
         store,
         async () => ({ signals: await store.open(), contributions, openTasks: await openTasks() }),
         send,
@@ -69,7 +69,7 @@ export function createSignals(opts: SignalsOptions): Signals {
         timeZone,
       );
       await load();
-      return { notified: told + (digest ? 1 : 0), delivered };
+      return { notified: told, delivered };
     },
   };
 }
