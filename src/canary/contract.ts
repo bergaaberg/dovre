@@ -45,7 +45,7 @@ export type SourceDefinition<T> = {
   /** Throw when the read fails. The last good data stays, marked stale. Never answer empty instead. */
   load(ctx: PackContext): Promise<T>;
   isEmpty?(data: T): boolean;
-  /** Milliseconds between reads; the host's own interval otherwise. */
+  /** Milliseconds between reads; the host's own interval otherwise. Hosted there's no timer: every refresh reads. */
   everyMs?: number;
   staleMs?: number;
 };
@@ -122,8 +122,9 @@ export type PackDefinition<S extends Record<string, unknown> = Record<string, un
   actions?: Readonly<Record<string, ActionDefinition>>;
   /**
    * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
-   * and once per viewer, so leave out what `viewer` may not see. Draw with `ui`: it makes text, ids
-   * and long lists fit what a page takes.
+   * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view
+   * everyone shares: hosted, Signals keeps what that one flags and rings everyone for it.
+   * Draw with `ui`: it makes text, ids and long lists fit what a page takes.
    */
   show(input: { sources: { [K in keyof S]: SourceView<S[K]> }; viewer?: string; now: number; ui: PackUi }): PackShown;
 };

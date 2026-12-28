@@ -25,6 +25,10 @@ export type PackRuntimeOptions = {
   kv?: KvStore;
   /** What the host does for packs. One that's missing throws when a pack uses it. */
   services?: Partial<HostServices>;
+  /** Ids no pack may have, besides those of the packs beside it. */
+  reserved?: ReadonlySet<string>;
+  /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
+  sourceMs?: number;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -37,6 +41,11 @@ export type PackRuntime = {
     statuses: Record<string, SourceStatus>,
     at: { viewer?: string; now: number; taken: readonly Pack[] },
   ): { packs: Pack[]; contributions: PackContribution[] };
+  /**
+   * What the packs flag for everyone, for a list that's shared and kept (`signals.ts`). A pack that
+   * can't be shown is stale here, so nothing takes its silence for good news.
+   */
+  shared(statuses: Record<string, SourceStatus>, now: number): PackContribution[];
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
@@ -45,6 +54,21 @@ type Loaded = { def: AnyPack; ctx: PackContext; blocked?: string };
 
 /** Longest an opened record waits for its details. */
 const DETAILS_MS = 10_000;
+/** Before tables that couldn't be set up are tried once more. */
+const RETRY_MS = 250;
+
+/** Gives up on `work` after `ms`. What it answers later is lost. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("It took too long to answer.")), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 /** Core calls the person at their own machine "local" in some places and nobody in others. A pack hears nobody. */
@@ -97,6 +121,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
   const loaded = new Map<string, Loaded>();
   // `show` runs often, so a failure is logged when it starts or changes, not every time.
   const said = new Map<string, string>();
+  // Packs left out because one of Dovre's own has the id. Their actions mustn't answer on its pages.
+  const hidden = new Set<string>();
   const report = (id: string, why: string) => {
     if (said.get(id) === why) return;
     said.set(id, why);
@@ -125,8 +151,13 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       if (!settings.ok) return `It needs settings: ${settings.missing.join(", ")}.`;
       if (!def.migrations?.length) return undefined;
       if (!opts.db) return "It needs a database.";
+      const migrate = () => applyPackMigrations(opts.db!, def.id, def.migrations!, { now });
       try {
-        await applyPackMigrations(opts.db, def.id, def.migrations, { now });
+        // Two copies of a Worker can start at once, and the one that comes second finds the table there.
+        await migrate().catch(async () => {
+          await new Promise((done) => setTimeout(done, RETRY_MS));
+          await migrate();
+        });
         return undefined;
       } catch (err) {
         return `Its tables couldn't be set up: ${messageOf(err)}`;
@@ -139,8 +170,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
 
   for (const def of opts.packs) {
     // Without an id of its own a pack has no page to say anything on.
-    if (!PACK_ID_RE.test(def.id) || loaded.has(def.id)) {
-      log(`Pack ${JSON.stringify(def.id)} is left out: its id is ${loaded.has(def.id) ? "taken" : "invalid"}.`);
+    if (!PACK_ID_RE.test(def.id) || loaded.has(def.id) || opts.reserved?.has(def.id)) {
+      log(`Pack ${JSON.stringify(def.id)} is left out: its id is ${PACK_ID_RE.test(def.id) ? "taken" : "invalid"}.`);
       continue;
     }
     loaded.set(def.id, await load(def));
@@ -152,12 +183,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
     return async (command, base) => {
       const id = command.startsWith(`${page} show `) ? command.slice(page.length + 6) : "";
       if (!id || id.includes(" ")) return undefined;
-      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const late = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("It took too long to answer.")), DETAILS_MS);
-        });
-        const data = await Promise.race([def.details!.load(ctx, { id, ...personOf(viewer) }), late]);
+        const data = await within(def.details!.load(ctx, { id, ...personOf(viewer) }), DETAILS_MS);
         const ui = createPackUi(def.id);
         const shown = def.details!.show({ data, id, now: now(), ui });
         const facts = (shown.facts ?? []).filter(Boolean);
@@ -174,8 +201,6 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         const problem = "The latest details couldn't be read.";
         const note = validateBlocks([{ kind: "properties", title: "Not up to date", fields: [{ label: "Latest", value: problem, tone: "bad" }] }]);
         return { view: { ...base, blocks: [...note, ...(base.blocks ?? [])] }, problem };
-      } finally {
-        clearTimeout(timer);
       }
     };
   }
@@ -216,7 +241,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
           enabled: !blocked,
           intervalMs: everyMs > 0 ? (source.everyMs ?? everyMs) : 0,
           ...(source.staleMs !== undefined ? { staleMs: source.staleMs } : {}),
-          load: async () => source.load(ctx),
+          load: async () => (opts.sourceMs ? within(source.load(ctx), opts.sourceMs) : source.load(ctx)),
           ...(source.isEmpty ? { isEmpty: (data: unknown) => source.isEmpty!(data) } : {}),
         })),
       ),
@@ -229,9 +254,11 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       for (const pack of loaded.values()) {
         const { def } = pack;
         if (ids.has(def.id)) {
+          hidden.add(def.id);
           report(def.id, "left out, because Dovre has a pack with that id.");
           continue;
         }
+        hidden.delete(def.id);
         if (pack.blocked) {
           packs.push(standIn(def, "Not running", pack.blocked));
           continue;
@@ -252,11 +279,24 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       return { packs, contributions };
     },
 
+    shared: (statuses, now) =>
+      [...loaded.values()].filter(({ def }) => !hidden.has(def.id)).map((pack) => {
+        const { def } = pack;
+        const silent: PackContribution = { packId: def.id, packName: def.name, stale: true };
+        if (pack.blocked) return silent;
+        try {
+          return showOne(pack, statuses, { now }).contribution;
+        } catch {
+          // `show` has already logged why.
+          return silent;
+        }
+      }),
+
     handler: (refresh, others) => async (input, descriptor, view) => {
       const dot = descriptor.op.indexOf(".");
       const pack = loaded.get(descriptor.op.slice(0, dot));
       const name = descriptor.op.slice(dot + 1);
-      if (!pack || view.pack !== pack.def.id) {
+      if (!pack || hidden.has(pack.def.id) || view.pack !== pack.def.id) {
         return others ? others(input, descriptor, view) : { ok: false, message: `Unsupported action: ${descriptor.op}` };
       }
       const action = pack.def.actions && Object.hasOwn(pack.def.actions, name) ? pack.def.actions[name] : undefined;

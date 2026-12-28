@@ -29,7 +29,7 @@ export type InstancePack = {
 export type InstancePackFactory = (ctx: InstanceContext) => InstancePack;
 
 /** What core's own actions start with (`hosted-actions.ts`). */
-const RESERVED = new Set(["tasks", "deploys", "db", "system", "signals"]);
+export const RESERVED: ReadonlySet<string> = new Set(["tasks", "deploys", "db", "system", "signals"]);
 /** A pack that hasn't read by now is shown as it stands, and its read goes on. */
 const REFRESH_MS = 15_000;
 
