@@ -24,7 +24,8 @@
     "CANARY_LABEL": "{{name}}"
   },
   // Secrets (wrangler secret put): GITHUB_TOKEN,
-  // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optional, for cron Web Push).
+  // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optional, for cron Web Push),
+  // CF_ACCOUNT_ID and CF_API_TOKEN (optional, for Logs; the token needs Workers Observability: Read).
   "d1_databases": [
     // `wrangler d1 create {{db}}` prints the database_id to paste here.
     {

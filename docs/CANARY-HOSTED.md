@@ -65,7 +65,18 @@ export default createHostedWorker({ wasm, packs });
 
 Each app is one service binding named `APP_<NAME>`. See [LAUNCHPAD.md](LAUNCHPAD.md).
 
-## 7. Watch your apps with Health
+## 7. Connect the Workers' logs
+
+Logs reads Cloudflare's Workers Observability: which Workers logged errors, one Worker's errors grouped by message or its newest lines, lines holding a text, and everything one request logged. It appears once either of these is set:
+
+```bash
+wrangler secret put CF_ACCOUNT_ID   # or under vars: the account whose Workers to read
+wrangler secret put CF_API_TOKEN    # an API token with one account permission, Workers Observability: Read
+```
+
+Each page asks Cloudflare when it's opened, 7 days back at most, and nothing is stored. Addresses, tokens and query strings are blanked before a line is shown. The search text is part of the page's address, as in `packs logs search D1_ERROR --window 7d`, so a search can be kept or shared.
+
+## 8. Watch your apps with Health
 
 Health reads each app's requests, errors, deploys and D1 sizes from Cloudflare. Name your apps in `packs`:
 
@@ -83,11 +94,11 @@ const watched = health({
 export default createHostedWorker({ wasm, packs: [watched] });
 ```
 
-It needs `DB`, `CF_ACCOUNT_ID` in `vars`, and the secret `CF_API_TOKEN` with *Account Analytics: Read*, *Workers Scripts: Read* and *D1: Read*. A name ending in `*` takes every Worker or database that isn't named elsewhere in the app.
+It needs `DB`, `CF_ACCOUNT_ID` in `vars`, and the secret `CF_API_TOKEN` with *Account Analytics: Read*, *Workers Scripts: Read* and *D1: Read*. Logs can use the same token when it also has its own permission. A name ending in `*` takes every Worker or database that isn't named elsewhere in the app.
 
 One Worker copy reads every five minutes and shares the answer through D1. A failed read keeps the last numbers and says so, and after a rate limit nobody asks for 15 minutes. An app needs a look when at least 1 % of its requests fail or it has 100 errors in 24 hours, or when its traffic is five times a usual day. "Usual" needs three kept days, so that starts after three days.
 
-## 8. Signals and phone notifications
+## 9. Signals and phone notifications
 
 Signals is on whenever there's a `DB`. It keeps what your packs and Launchpad flag as failing, blocked or waiting for a decision:
 
@@ -105,7 +116,7 @@ export { Signals } from "dovre/canary/signals-entrypoint.ts";
 
 Bind it there as `{ "binding": "SIGNALS", "service": "<this Worker>", "entrypoint": "Signals" }`, then call `env.SIGNALS.raise({ source, app, tone, title, href, dedupeKey })` and `env.SIGNALS.resolve(dedupeKey)`. Raising the same `dedupeKey` counts up instead of adding another.
 
-## 9. Develop locally and deploy
+## 10. Develop locally and deploy
 
 ```bash
 pnpm typecheck

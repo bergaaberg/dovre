@@ -1,6 +1,6 @@
 /**
  * Unified 1C write-action dispatcher for the hosted canary Worker (#695, #704, #708).
- * Routes `tasks.*` (without local Rex control), `deploys.*`, `db.query`, `system.refresh`,
+ * Routes `tasks.*` (without local Rex control), `deploys.*`, `db.query`, `logs.search`, `system.refresh`,
  * and whatever the instance's own packs do.
  */
 import type { D1 } from "../db.ts";
@@ -18,6 +18,8 @@ export type HostedActionDeps = {
   signals?: ActionHandler;
   /** The read-only SQL runner (`db.query`). */
   database?: ActionHandler;
+  /** The search box on Logs (`logs.search`), which only opens a page. */
+  logs?: ActionHandler;
   deploys?: {
     ghe: Ghe;
     db: D1;
@@ -81,6 +83,11 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
     if (input.op === "db.query" || input.op === "db.filter") {
       if (!deps.database) return { ok: false, message: "The database plugin is not enabled." };
       return deps.database(input, descriptor, view);
+    }
+
+    if (input.op === "logs.search") {
+      if (!deps.logs) return { ok: false, message: "Logs aren't connected." };
+      return deps.logs(input, descriptor, view);
     }
 
     const act = input.op.startsWith("signals.") ? deps.signals : deps.instance?.(input.op);
