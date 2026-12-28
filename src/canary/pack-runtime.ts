@@ -4,12 +4,14 @@
  */
 import type { D1 } from "../db.ts";
 import type { ActionHandler } from "./actions.ts";
-import { type ActionDescriptor, validateBlocks } from "./blocks.ts";
+import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
 import type { ActionUse, AnyPack, PackContext, PackShown } from "./contract.ts";
+import { createPackUi } from "./pack-ui.ts";
 import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
-import { type Pack, workspace } from "./pack.ts";
+import { type Pack, type PackViewLoader, workspace } from "./pack.ts";
 import { type KvStore, applyPackMigrations, createMemoryKv, scopedKv } from "./persistence.ts";
 import { type PackContribution, projectHomeViews } from "./projections.ts";
+import { type HostServices, serviceGetters } from "./services.ts";
 import type { SnapshotSource, SourceStatus } from "./snapshot.ts";
 
 const PACK_ID_RE = /^[a-z][a-z0-9-]*$/;
@@ -21,6 +23,8 @@ export type PackRuntimeOptions = {
   env?: Record<string, string | undefined>;
   db?: D1;
   kv?: KvStore;
+  /** What the host does for packs. One that's missing throws when a pack uses it. */
+  services?: Partial<HostServices>;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -38,6 +42,9 @@ export type PackRuntime = {
 };
 
 type Loaded = { def: AnyPack; ctx: PackContext; blocked?: string };
+
+/** Longest an opened record waits for its details. */
+const DETAILS_MS = 10_000;
 
 const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 /** Core calls the person at their own machine "local" in some places and nobody in others. A pack hears nobody. */
@@ -98,7 +105,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
 
   async function load(def: AnyPack): Promise<Loaded> {
     const settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
-    const ctx: PackContext = {
+    const ctx: PackContext = Object.defineProperties({
       settings: Object.freeze(settings.values),
       get db(): D1 {
         if (!def.migrations?.length) throw new Error("A pack needs migrations to use the database.");
@@ -106,8 +113,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       },
       kv: scopedKv(kv, def.id),
       now,
-      log: (line) => log(`Pack ${def.id}: ${line}`),
-    };
+      log: (line: string) => log(`Pack ${def.id}: ${line}`),
+    }, Object.getOwnPropertyDescriptors(serviceGetters(opts.services))) as PackContext;
     const blocked = async (): Promise<string | undefined> => {
       if (!isExecutionAllowed(def.execution, opts.runtime)) {
         return def.execution === "local-only" ? "It only runs on your own machine." : "It only runs hosted.";
@@ -139,6 +146,40 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
     loaded.set(def.id, await load(def));
   }
 
+  /** Adds what a record reads when it's opened. A read that fails leaves the record, and says so on it. */
+  function detailsLoader({ def, ctx }: Loaded, viewer: string | undefined): PackViewLoader {
+    const page = `packs ${def.id}`;
+    return async (command, base) => {
+      const id = command.startsWith(`${page} show `) ? command.slice(page.length + 6) : "";
+      if (!id || id.includes(" ")) return undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("It took too long to answer.")), DETAILS_MS);
+        });
+        const data = await Promise.race([def.details!.load(ctx, { id, ...personOf(viewer) }), late]);
+        const ui = createPackUi(def.id);
+        const shown = def.details!.show({ data, id, now: now(), ui });
+        const facts = (shown.facts ?? []).filter(Boolean);
+        const own = (cmd: string) => cmd === page || cmd.startsWith(`${page} `);
+        const more = validateBlocks([...(facts.length ? [ui.facts(undefined, facts)] : []), ...(shown.blocks ?? []).filter(Boolean)], { isValidCommand: own });
+        const uses = (shown.actions ?? []).filter((a): a is ActionUse => Boolean(a));
+        const actions = [...(base.actions ?? []), ...(describe(def, uses) ?? [])];
+        said.delete(command);
+        return { view: { ...base, ...(more.length ? { blocks: [...(base.blocks ?? []), ...more] } : {}), ...(actions.length ? { actions: validateActions(actions) } : {}) } };
+      } catch (err) {
+        const why = messageOf(err);
+        if (said.get(command) !== why) log(`Pack ${def.id}: details couldn't be read: ${why}`);
+        said.set(command, why);
+        const problem = "The latest details couldn't be read.";
+        const note = validateBlocks([{ kind: "properties", title: "Not up to date", fields: [{ label: "Latest", value: problem, tone: "bad" }] }]);
+        return { view: { ...base, blocks: [...note, ...(base.blocks ?? [])] }, problem };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+  }
+
   function showOne(pack: Loaded, statuses: Record<string, SourceStatus>, at: { viewer?: string; now: number }) {
     const { def } = pack;
     const sources = Object.fromEntries(
@@ -147,7 +188,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         return [key, { state: s?.state ?? "idle", data: s?.data ?? null, error: s?.error ?? null, updatedAt: s?.updatedAt ?? null }];
       }),
     );
-    const shown = def.show({ sources, now: at.now, ...personOf(at.viewer) });
+    const shown = def.show({ sources, now: at.now, ui: createPackUi(def.id), ...personOf(at.viewer) });
     const failing = Object.values(sources).find((s) => s.state === "stale" || s.state === "error");
     const contribution: PackContribution = {
       ...shown.home,
@@ -157,6 +198,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
     };
     const built = toPack(def, shown);
+    if (def.details) built.loadView = detailsLoader(pack, at.viewer);
     // A workspace of its own: whatever the real one would refuse, it refuses here first.
     workspace(def.name, [built], () => {
       const home = projectHomeViews([contribution], { now: at.now, timeZone: "UTC" });

@@ -113,10 +113,13 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 | Stage | Hook | What it can reach |
 | --- | --- | --- |
 | Read | `sources.<name>.load(ctx)` | Its settings, tables and small state. Runs on the host's schedule. |
-| Show | `show({ sources, viewer, now })` | Nothing but its arguments. Synchronous, and called once per viewer. |
+| Read | `details.load(ctx, { id, viewer })` | The same. Runs when a record is opened, and again before a write from its page. |
+| Show | `show({ sources, viewer, now, ui })` | Nothing but its arguments. Synchronous, and called once per viewer. |
 | Write | `actions.<name>.run(ctx, input)` | The same as a read. Runs only after a confirmed `POST /act`. |
 
-- Wrap each source in `source()`, so `show` knows its type.
+- Wrap each source in `source()`, and what a record reads in `details()`, so `show` knows its type.
+- Draw with `ui` (`src/canary/pack-ui.ts`): `ui.record`, `ui.table`, `ui.board`, `ui.facts`, `ui.metrics`, `ui.chart`, `ui.stream`, `ui.markdown`, `ui.act` and `ui.field`. It makes text safe, makes ids a command can carry, cuts long lists and says so, and skips what's `false` or missing. Clean text you place yourself, such as `summary`, with `ui.text`.
+- A pack never runs programs. `ctx.forge` reads issues from the code host and `ctx.checkouts` lists what's checked out (`src/canary/services.ts`). A missing one throws when it's used.
 - A source throws when it fails. Its last data stays, marked stale.
 - A page or record offers a write with `do: "<name>"`. The host names the operation, asks twice unless the action says `clicks: "once"`, logs the outcome and reads the pack's sources again.
 - `input.target` comes from the page the server built. Check it against the real thing before writing.

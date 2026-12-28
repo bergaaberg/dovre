@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorkspaceApp } from "../src/canary/app.ts";
-import { type AnyPack, definePack, source } from "../src/canary/contract.ts";
+import { type AnyPack, definePack, details, source } from "../src/canary/contract.ts";
 import { createWorkspaceHost } from "../src/canary/host.ts";
 import { createPackRuntime } from "../src/canary/pack-runtime.ts";
+import { createForgeService, type HostServices } from "../src/canary/services.ts";
 import { openDb } from "../src/db.ts";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
 type Note = { id: number; title: string; done: number; owner: string };
 
 /** A pack as someone outside core would write one: a table, a source, a list, two writes. */
-function notesPack(o: { broken?: () => boolean } = {}) {
+function notesPack(o: { broken?: () => boolean; closed?: () => boolean } = {}) {
   return definePack({
     id: "notes",
     name: "Notes",
@@ -29,6 +30,17 @@ function notesPack(o: { broken?: () => boolean } = {}) {
       }),
       label: source({ load: async (ctx) => ctx.settings.NOTES_LABEL }),
     },
+    details: details({
+      load: async (ctx, { id }) => {
+        if (o.closed?.()) throw new Error("the notes are closed");
+        const row = await ctx.db.prepare("SELECT title FROM notes_items WHERE id = ?").bind(Number(id.slice(2))).first<{ title: string }>();
+        return { letters: row?.title.length ?? 0 };
+      },
+      show: ({ data, ui }) => ({
+        facts: [{ label: "Letters", value: data.letters }],
+        actions: [ui.act("done", { id: "done-now", label: "Finish now", target: { id: "1" } })],
+      }),
+    }),
     actions: {
       add: {
         about: "Add a note",
@@ -46,19 +58,19 @@ function notesPack(o: { broken?: () => boolean } = {}) {
         },
       },
     },
-    show: ({ sources, viewer, now }) => {
+    show: ({ sources, viewer, now, ui }) => {
       const open = (sources.items.data ?? []).filter((n) => !n.done && (!n.owner || n.owner === viewer));
       return {
         summary: `${open.length} open`,
-        entries: open.map((n) => ({
-          id: `N-${n.id}`, title: n.title, note: "Open", detail: n.title, group: sources.label.data ?? "Open",
-          actions: [{ do: "done", id: "done", label: "Finish", question: "Finish this note?", version: "open", target: { id: String(n.id) } }],
+        entries: open.map((n) => ui.record({
+          id: `N-${n.id}`, title: n.title, note: "Open", group: sources.label.data ?? "Open",
+          actions: [ui.act("done", { label: "Finish", question: "Finish this note?", version: "open", target: { id: n.id } })],
         })),
         page: {
-          blocks: [{ kind: "metrics", items: [{ label: "Open", value: String(open.length) }] }],
-          actions: [{ do: "add", id: "add", label: "Add", question: "Add this note?", version: "1", fields: [{ name: "title", label: "Title", kind: "text", required: true }] }],
+          blocks: [ui.table({ items: open, id: (n) => n.id, opens: (n) => `N-${n.id}`, columns: [{ label: "Note", value: (n) => n.title }] })],
+          actions: [ui.act("add", { label: "Add", question: "Add this note?", fields: [ui.field.text("title", { label: "Title", required: true })] })],
         },
-        home: { attention: open.filter((n) => !n.owner).map((n) => ({ id: `N-${n.id}`, kind: "pending_decision", title: n.title, timestamp: now, command: `packs notes show N-${n.id}` })) },
+        home: { attention: open.filter((n) => !n.owner).map((n) => ({ id: `N-${n.id}`, kind: "pending_decision", title: ui.text(n.title), timestamp: now, command: ui.link(`N-${n.id}`) })) },
       };
     },
   });
@@ -67,10 +79,10 @@ function notesPack(o: { broken?: () => boolean } = {}) {
 const simple = (id: string, more: Partial<AnyPack> = {}): AnyPack =>
   definePack({ id, name: id, icon: "pen", about: "A pack.", show: () => ({ summary: "fine" }), ...more });
 
-async function start(packs: AnyPack[], more: { env?: Record<string, string>; noDb?: boolean } = {}) {
+async function start(packs: AnyPack[], more: { env?: Record<string, string>; noDb?: boolean; services?: Partial<HostServices> } = {}) {
   const lines: string[] = [];
   const db = openDb({ path: ":memory:" });
-  const runtime = await createPackRuntime({ packs, runtime: "local", env: more.env, ...(more.noDb ? {} : { db: db.DB }), now: () => NOW, log: (l) => lines.push(l) });
+  const runtime = await createPackRuntime({ packs, runtime: "local", env: more.env, services: more.services, ...(more.noDb ? {} : { db: db.DB }), now: () => NOW, log: (l) => lines.push(l) });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now: () => NOW, packs: runtime });
   const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db: db.DB, handle: runtime.handler(host.refresh) }, host);
   const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
@@ -189,4 +201,64 @@ test("a pack without migrations can't reach the database, and gets only its own 
   const t = await start([simple("nosy", { sources: { a: { load: async (ctx) => { seen = { ...ctx.settings }; return ctx.db; } } } })], { env: { GITHUB_TOKEN: "t" } });
   assert.deepEqual(seen, {});
   assert.match(t.host.statuses()["nosy:a"].error ?? "", /needs migrations/);
+});
+
+test("a record reads its details when it's opened, and says so when it can't", async () => {
+  let closed = false;
+  const t = await start([notesPack({ closed: () => closed })]);
+  await t.act(add("Buy milk"));
+  assert.doesNotMatch(await (await t.get("packs notes")).text(), /Letters/);
+  assert.match(await (await t.get("packs notes show N-1")).text(), /Letters<\/dt><dd>8/);
+
+  closed = true;
+  const page = await (await t.get("packs notes show N-1")).text();
+  assert.match(page, /Buy milk/);
+  assert.match(page, /details couldn/);
+  assert.doesNotMatch(page, /notes are closed/, "the reason is in the log only");
+  await t.get("packs notes show N-1");
+  assert.equal(t.lines.filter((l) => /notes are closed/.test(l)).length, 1);
+
+  const late = { command: "packs notes show N-1", actionId: "done-now", op: "notes.done", version: "1" };
+  assert.equal((await t.act(late)).get("act"), "err", "a write from the details needs them read");
+  closed = false;
+  assert.equal((await t.act(late)).get("act"), "ok");
+});
+
+test("details can't link out of the pack or put up an unknown action", async () => {
+  const record = { entries: [{ id: "A", title: "A", note: "", detail: "A", group: "All" }] };
+  const t = await start([
+    simple("out", { show: () => record, details: { load: async () => 1, show: () => ({ blocks: [{ kind: "metrics", items: [{ label: "Elsewhere", value: "1", command: "packs commits" }] }] }) } }),
+    simple("odd", { show: () => record, details: { load: async () => 1, show: ({ ui }) => ({ actions: [ui.act("nope", { label: "Nope" })] }) } }),
+  ]);
+  for (const id of ["out", "odd"]) {
+    const page = await (await t.get(`packs ${id} show A`)).text();
+    assert.match(page, /details couldn/, id);
+    assert.doesNotMatch(page, /Elsewhere|Nope/, id);
+  }
+});
+
+test("the host's services reach a pack's sources, and one that's missing says so", async () => {
+  const calls: string[] = [];
+  const github = {
+    rest: async (path: string) => {
+      calls.push(path);
+      const row = { number: 7, title: "Fix <Button>", state: "open", html_url: "javascript:x", labels: [{ name: "bug" }, null], assignees: null, updated_at: "2026-12-01T00:00:00Z", body: "Why" };
+      return (path.includes("?") ? [row, { ...row, number: 8, pull_request: {} }, null, "x"] : row) as never;
+    },
+  };
+  const forge = createForgeService({ github, host: "ghe.example", owners: "o" });
+  const pack = simple("issues", {
+    sources: { open: { load: (ctx) => ctx.forge.issues("O/a") }, out: { load: (ctx) => ctx.checkouts.list() } },
+    show: ({ sources, ui }) => ({ entries: ((sources.open as { data: { number: number; title: string }[] | null }).data ?? []).map((i) => ui.record({ id: i.number, title: i.title, group: "Open" })) }),
+  });
+  const t = await start([pack], { services: { forge } });
+  assert.deepEqual([...t.host.current().keys()].filter((k) => k.startsWith("packs issues show")), ["packs issues show 7"]);
+  assert.match(await (await t.get("packs issues")).text(), /Fix ‹Button›/);
+  assert.match(t.host.statuses()["issues:out"].error ?? "", /no checkouts/);
+
+  assert.equal((await forge.issue("o/a", 7)).url, "https://ghe.example/o/a/issues/7", "the link is built, not taken from the answer");
+  await assert.rejects(forge.issue("o/a", 9), /no such issue/);
+  const before = calls.length;
+  for (const repo of ["x/a", "o/..", "o/a/../../user", "o", "o/a?x=1"]) await assert.rejects(forge.issues(repo), /isn't one/, repo);
+  assert.equal(calls.length, before, "a repo that isn't ours is never asked for");
 });
