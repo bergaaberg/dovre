@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { loadOutsidePacks, packPaths } from "../scripts/canary-packs.ts";
 import { createWorkspaceApp } from "../src/canary/app.ts";
 import { type AnyPack, definePack, details, source } from "../src/canary/contract.ts";
 import { createWorkspaceHost } from "../src/canary/host.ts";
@@ -261,4 +265,20 @@ test("the host's services reach a pack's sources, and one that's missing says so
   const before = calls.length;
   for (const repo of ["x/a", "o/..", "o/a/../../user", "o", "o/a?x=1"]) await assert.rejects(forge.issues(repo), /isn't one/, repo);
   assert.equal(calls.length, before, "a repo that isn't ours is never asked for");
+});
+
+test("packs are loaded from the modules named, and a bad one doesn't stop the rest", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dovre-packs-"));
+  try {
+    writeFileSync(join(dir, "good.mjs"), 'export const packs = [{ id: "good", name: "Good", icon: "pen", about: "Fine.", show: () => ({ summary: "all well" }) }];');
+    writeFileSync(join(dir, "none.mjs"), "export default 1;");
+    writeFileSync(join(dir, "breaks.mjs"), 'throw new Error("no luck");');
+    const { packs, problems } = await loadOutsidePacks(packPaths(" none.mjs, breaks.mjs,, gone.mjs,good.mjs"), dir);
+    assert.deepEqual(packs.map((p) => p.id), ["good"]);
+    assert.equal(problems.length, 3);
+    const t = await start(packs);
+    assert.equal(t.host.current().get("packs good")!.summary, "all well");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

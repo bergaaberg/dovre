@@ -17,12 +17,15 @@ import { appsFromEnv, createAppsReader } from "../src/canary/launchpad.ts";
 import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { Pack } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
+import { createPackRuntime } from "../src/canary/pack-runtime.ts";
+import { createForgeService } from "../src/canary/services.ts";
 import { createDbPluginBundle, parquetPlugin, type Plugin } from "../src/canary/plugins.ts";
 import { dirParquetSource } from "../src/canary/plugins/parquet-fs.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
 import { createTasksStore, executeTaskAction, type TasksEngine } from "../src/canary/tasks.ts";
 import { openDb } from "../src/db.ts";
 import { createGhe } from "../src/sources/ghe.ts";
+import { loadOutsidePacks, packPaths } from "./canary-packs.ts";
 import { decideLiveDeploy, loadLiveDeploys, loadLiveSessions, sampleSessions } from "./canary-live-sources.ts";
 
 const GITHUB_ORIGIN_RE = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i;
@@ -127,6 +130,8 @@ export async function localLive(
     tableWasm?: WebAssembly.Module;
     parquetWasm?: WebAssembly.Module;
     parquetDir?: string;
+    /** Modules of packs from outside core; `DOVRE_CANARY_PACKS` otherwise. */
+    packs?: readonly string[];
   },
 ) {
   const { checkouts, owner } = discoverCheckouts();
@@ -164,7 +169,23 @@ export async function localLive(
     ? createGhe({ host: "github.com", token, fetchFn: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(8000) }) })
     : undefined;
 
+  const kv = createMemoryKv();
+  const outside = await loadOutsidePacks(opts?.packs ?? packPaths(process.env.DOVRE_CANARY_PACKS));
+  for (const problem of outside.problems) console.error(problem);
+  const packs = await createPackRuntime({
+    packs: outside.packs,
+    runtime: "local",
+    env: process.env,
+    db: db.DB,
+    kv,
+    services: {
+      ...(github ? { forge: createForgeService({ github, host: "github.com", owners: owner }) } : {}),
+      checkouts: { list: async () => checkouts.map((c) => ({ repo: c.repo, label: c.label ?? c.repo })) },
+    },
+  });
+
   const host = await createWorkspaceHost({
+    packs,
     repos,
     owners: owner,
     checkouts,
@@ -193,7 +214,7 @@ export async function localLive(
 
   const act: ActionConfig = {
     db: db.DB,
-    handle: async (input, descriptor, view) => {
+    handle: packs.handler((id) => host.refresh(id), async (input, descriptor, view) => {
       if ((input.op === "db.query" || input.op === "db.filter") && dbBundle) {
         return dbBundle.handleAction(input, descriptor, view);
       }
@@ -236,7 +257,7 @@ export async function localLive(
         return res;
       }
       return { ok: false, message: `Unsupported action ${input.op}.` };
-    },
+    }),
   };
 
   if (serve) host.start();
