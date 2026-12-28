@@ -4,12 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadOutsidePacks, packPaths } from "../scripts/canary-packs.ts";
-import { createWorkspaceApp } from "../src/canary/app.ts";
 import { type AnyPack, definePack, details, source } from "../src/canary/contract.ts";
-import { createWorkspaceHost } from "../src/canary/host.ts";
-import { createPackRuntime } from "../src/canary/pack-runtime.ts";
-import { createForgeService, type HostServices } from "../src/canary/services.ts";
-import { openDb } from "../src/db.ts";
+import { startPacks, type TestPacksOptions } from "../src/canary/contract-testing.ts";
+import { createForgeService } from "../src/canary/services.ts";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
 type Note = { id: number; title: string; done: number; owner: string };
@@ -83,24 +80,7 @@ function notesPack(o: { broken?: () => boolean; closed?: () => boolean } = {}) {
 const simple = (id: string, more: Partial<AnyPack> = {}): AnyPack =>
   definePack({ id, name: id, icon: "pen", about: "A pack.", show: () => ({ summary: "fine" }), ...more });
 
-async function start(packs: AnyPack[], more: { env?: Record<string, string>; noDb?: boolean; services?: Partial<HostServices> } = {}) {
-  const lines: string[] = [];
-  const db = openDb({ path: ":memory:" });
-  const runtime = await createPackRuntime({ packs, runtime: "local", env: more.env, services: more.services, ...(more.noDb ? {} : { db: db.DB }), now: () => NOW, log: (l) => lines.push(l) });
-  const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now: () => NOW, packs: runtime });
-  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db: db.DB, handle: runtime.handler(host.refresh) }, host);
-  const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
-  const get = (q: string) => app.request(`http://127.0.0.1:4849/?q=${encodeURIComponent(q)}`, { headers });
-  const act = async (body: Record<string, string>) => {
-    const res = await app.request("http://127.0.0.1:4849/act", {
-      method: "POST",
-      headers: { ...headers, origin: "http://127.0.0.1:4849", "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(body),
-    });
-    return new URL(res.headers.get("location") ?? "/", "http://x").searchParams;
-  };
-  return { host, db: db.DB, lines, get, act };
-}
+const start = (packs: AnyPack[], more: TestPacksOptions = {}) => startPacks(packs, { now: () => NOW, ...more });
 
 const add = (title: string) => ({ command: "packs notes", actionId: "add", op: "notes.add", version: "1", field_title: title });
 

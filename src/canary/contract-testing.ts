@@ -1,0 +1,46 @@
+/** Runs packs written to `contract.ts` in the real app, on a database in memory: for a pack's own tests. */
+import { openDb } from "../db.ts";
+import { createWorkspaceApp } from "./app.ts";
+import type { AnyPack } from "./contract.ts";
+import { createWorkspaceHost } from "./host.ts";
+import { createPackRuntime } from "./pack-runtime.ts";
+import type { HostServices } from "./services.ts";
+
+export type TestPacksOptions = {
+  now?: () => number;
+  env?: Record<string, string>;
+  /** A Dovre without a database. */
+  noDb?: boolean;
+  services?: Partial<HostServices>;
+};
+
+const ORIGIN = "http://127.0.0.1:4849";
+
+export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptions = {}) {
+  const now = opts.now ?? Date.now;
+  const lines: string[] = [];
+  const db = openDb({ path: ":memory:" }).DB;
+  const runtime = await createPackRuntime({
+    packs, runtime: "local", env: opts.env, services: opts.services, now, log: (line) => lines.push(line),
+    ...(opts.noDb ? {} : { db }),
+  });
+  const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
+  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh) }, host);
+  const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
+  return {
+    host,
+    db,
+    /** What was logged. */
+    lines,
+    get: (command: string) => app.request(`${ORIGIN}/?q=${encodeURIComponent(command)}`, { headers }),
+    /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. */
+    async act(form: Record<string, string>): Promise<URLSearchParams> {
+      const res = await app.request(`${ORIGIN}/act`, {
+        method: "POST",
+        headers: { ...headers, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(form),
+      });
+      return new URL(res.headers.get("location") ?? "/", ORIGIN).searchParams;
+    },
+  };
+}

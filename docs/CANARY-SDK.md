@@ -108,7 +108,7 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 
 ## Packs from outside core (draft)
 
-`src/canary/contract.ts` is the contract for a pack that core doesn't know about. It's private and will change. `src/canary/pack-runtime.ts` runs such packs, and `test/canary-contract.test.ts` has a whole one.
+`src/canary/contract.ts` is another way to write such a pack, exported from `dovre/canary/sdk.ts` too. An `InstancePackFactory` keeps its own state, builds core's `Pack` itself and runs hosted. With this one the host does the reading, storage, isolation and refreshing, and the pack is a definition; it runs in local live mode. It's a draft and will change. `src/canary/pack-runtime.ts` runs such packs, and `test/canary-contract.test.ts` has a whole one.
 
 | Stage | Hook | What it can reach |
 | --- | --- | --- |

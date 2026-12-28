@@ -4,6 +4,10 @@
  */
 export type { InstanceContext, InstancePack, InstancePackFactory } from "./instance.ts";
 export type { ActionHandler, ActionInput, ActionResult } from "./actions.ts";
+/** The draft contract: a pack as sources, a pure `show` and actions, run by `pack-runtime.ts`. */
+export * from "./contract.ts";
+export type { Cell, Column, Fact, PackUi } from "./pack-ui.ts";
+export type { Checkout, ForgeIssue, HostServices } from "./services.ts";
 export * from "./blocks.ts";
 export {
   createServiceClient,

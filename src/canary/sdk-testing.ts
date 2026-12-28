@@ -10,6 +10,7 @@ export { actingAs } from "../actor.ts";
 export { openDb } from "../db.ts";
 export { createWorkspaceApp } from "./app.ts";
 export { hostedAccessAuth } from "./auth.ts";
+export { startPacks, type TestPacksOptions } from "./contract-testing.ts";
 export { createWorkspaceHost } from "./host.ts";
 export { createHostedWorker, type HostedBindings } from "./hosted-worker.ts";
 export { createInstancePacks } from "./instance.ts";
