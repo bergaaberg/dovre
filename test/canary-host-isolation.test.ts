@@ -105,7 +105,7 @@ test("the server log says why a pack failed, once per reason and again when it c
   let label = "<b>one</b>";
   let down = true;
   const host = await createWorkspaceHost({
-    ...base, extraPacks: () => [metrics(label), pack("healthy")],
+    ...base, loadCommits: async () => "", extraPacks: () => [metrics(label), pack("healthy")],
     plugins: [{ id: "source", packs: () => { if (down) throw new Error("no answer"); return []; } }],
   });
   const lines = () => log.mock.calls.map((c) => `${c.arguments[0]} ${(c.arguments[1] as Error).message}`);
