@@ -20,12 +20,11 @@ This Worker runs the Dovre 2.0 canary on Cloudflare Workers using `createHostedW
 4. Set optional secrets:
    ```bash
    wrangler secret put GITHUB_TOKEN
-   wrangler secret put SKRIBB_OPS_SECRET
    wrangler secret put VAPID_PUBLIC_KEY
    wrangler secret put VAPID_PRIVATE_KEY
    wrangler secret put VAPID_SUBJECT
    ```
-5. Optionally enable the `SKRIBB` service binding in `wrangler.jsonc` (see `../dovre/docs/CANARY-HOSTED.md` for what it may answer).
+5. Optionally pass your own packs to `createHostedWorker` in `worker.ts` (see `../dovre/docs/CANARY-HOSTED.md`).
 6. Run locally:
    ```bash
    pnpm dev

@@ -1,18 +1,19 @@
 /**
  * Unified 1C write-action dispatcher for the hosted canary Worker (#695, #704, #708).
- * Routes `tasks.*` (without local Rex control), `deploys.*`, `skribb.*`, `db.query`, and `system.refresh`.
+ * Routes `tasks.*` (without local Rex control), `deploys.*`, `db.query`, `system.refresh`,
+ * and whatever the instance's own packs do.
  */
 import type { D1 } from "../db.ts";
 import type { Deploy, Ghe } from "../sources/ghe.ts";
 import type { ActionHandler } from "./actions.ts";
 import { decideHostedDeploy, executeDeployAction, rejectHostedSuperseded, type DeployActionOp } from "./deploys.ts";
-import { createSkribbActionHandler, type SkribbClient } from "./skribb.ts";
 import { executeTaskAction, type TasksStore } from "./tasks.ts";
 
 export type HostedActionDeps = {
   owners: string;
   tasks?: TasksStore;
-  skribb?: SkribbClient;
+  /** The instance's pack that does an op, when one does (`instance.ts`). */
+  instance?: (op: string) => ActionHandler | undefined;
   /** The read-only SQL runner (`db.query`). */
   database?: ActionHandler;
   deploys?: {
@@ -27,8 +28,6 @@ export type HostedActionDeps = {
 const DEPLOY_OPS = new Set<string>(["deploys.approve", "deploys.reject", "deploys.reject_superseded"]);
 
 export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler {
-  const skribbHandler = deps.skribb ? createSkribbActionHandler(deps.skribb, deps.onMutate) : undefined;
-
   return async (input, descriptor, view) => {
     if (input.op.startsWith("tasks.")) {
       if (!deps.tasks) return { ok: false, message: "Tasks storage is not configured." };
@@ -82,9 +81,11 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
       return deps.database(input, descriptor, view);
     }
 
-    if (input.op.startsWith("skribb.")) {
-      if (!skribbHandler) return { ok: false, message: "Skribb service binding is not configured." };
-      return skribbHandler(input, descriptor, view);
+    const act = deps.instance?.(input.op);
+    if (act) {
+      const res = await act(input, descriptor, view);
+      if (res.ok) await deps.onMutate?.();
+      return res;
     }
 
     return { ok: false, message: `Unsupported action: ${input.op}` };

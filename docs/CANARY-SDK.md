@@ -7,9 +7,9 @@ This private contract lets canary pack authors compose pages from typed, seriali
 Existing `Entry[]` packs keep working unchanged:
 
 ```ts
-import { workspace, type CanaryPack } from "./pack.ts";
+import { workspace, type Pack } from "./pack.ts";
 
-const notes: CanaryPack = {
+const notes: Pack = {
   id: "notes",
   name: "Notes",
   icon: "pen",
@@ -23,7 +23,7 @@ const notes: CanaryPack = {
 
 ## Composable page and record fields
 
-Attach optional `page` to a `CanaryPack`, and optional `properties`, `blocks`, or `actions` to an `Entry`:
+Attach optional `page` to a `Pack`, and optional `properties`, `blocks`, or `actions` to an `Entry`:
 
 - **`metrics`**: KPI strip (`{ label, value, note?, tone?, command? }[]`).
 - **`bar`**: horizontal distribution bar (`{ label, value, tone?, command? }[]`, non-negative finite numbers).
@@ -80,3 +80,27 @@ Reads never execute actions. The host renders a confirmation card using the desc
 - **For `#642` (command engine)**: register `ActionDescriptor.op` entries with `mutates: true` in the unified operation schema.
 - **For `#644` (renderers)**: render `view.blocks` and `view.actions` natively in Workspace, mobile sheets, Terminal, and CLI while preserving `view.sections` fallback.
 - **For `#645` (Now/Today projections)**: consume stable record IDs, tones, and command references directly from packs.
+
+## A pack in your own repository
+
+A pack for one instance's app lives in that instance's repository and reaches the hosted Worker as an `InstancePackFactory` (`src/canary/instance.ts`). It imports core only as `dovre/canary/sdk.ts`, and `dovre/canary/sdk-testing.ts` in its tests.
+
+```ts
+import type { InstancePackFactory } from "dovre/canary/sdk.ts";
+
+export const shop: InstancePackFactory = ({ env, now }) => {
+  let open = false;
+  return {
+    id: "shop",
+    async refresh() { open = await (env.SHOP as ShopOps).isOpen(); },
+    pack: () => ({ id: "shop", name: "Shop", icon: "chart", about: "The shop.", summary: open ? "Open" : "Closed", entries: [] }),
+    async act(input) { /* one of its confirmed actions */ return { ok: true, message: "Done." }; },
+  };
+};
+```
+
+- The factory runs once per Worker copy, so what the pack keeps lives in the closure. `env` is the Worker's bindings, vars and secrets.
+- `refresh()` reads: before the first page, on every background refresh, on cron and after a successful write. One that throws, or takes over 15 seconds, is logged and the pack is shown as it stands.
+- `pack()` only builds, from what `refresh()` kept. If it throws, the pack says it's unavailable and the others stay. What it puts in `contributions` shows on Now, and cron pushes what's new there.
+- `act()` gets the pack's actions, the ops that start with `<id>.`, after core has checked the view, the version and the fields. Core logs them and refreshes everything after one that worked. `currentActor()` is who's signed in.
+- The IDs `tasks`, `deploys`, `db` and `system` are core's.

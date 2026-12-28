@@ -113,9 +113,6 @@ export type Pack = {
   surfaces?: Readonly<Record<string, SurfaceRenderer>>;
 };
 
-/** @deprecated Use `Pack`. Kept temporarily for untouched Skribb pack files. */
-export type CanaryPack = Pack;
-
 export function workspace(label: string, packs: Pack[],
   home: (views: ReadonlyMap<string, View>) => View[]) {
   if (!packs.length) throw new Error("A workspace needs a pack");

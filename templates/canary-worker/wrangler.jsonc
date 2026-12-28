@@ -23,7 +23,7 @@
     "TZ_NAME": "UTC",
     "CANARY_LABEL": "{{name}}"
   },
-  // Secrets (wrangler secret put): GITHUB_TOKEN, SKRIBB_OPS_SECRET (optional),
+  // Secrets (wrangler secret put): GITHUB_TOKEN,
   // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optional, for cron Web Push).
   "d1_databases": [
     // `wrangler d1 create {{db}}` prints the database_id to paste here.
@@ -34,10 +34,10 @@
       "migrations_dir": "../dovre/migrations"
     }
   ],
-  // Optional service bindings: Skribb's ops pack, and one APP_<NAME> for each app on Launchpad
+  // Optional service bindings: one for each app your own packs read, and one APP_<NAME> for each app on Launchpad
   // (`pnpm launchpad new ../my-app` in ../dovre starts one).
   // "services": [
-  //   { "binding": "SKRIBB", "service": "skribb-web", "entrypoint": "Ops" },
+  //   { "binding": "SHOP", "service": "my-shop", "entrypoint": "Ops" },
   //   { "binding": "APP_MY_APP", "service": "my-app", "entrypoint": "Ops" }
   // ],
   "triggers": { "crons": ["*/5 * * * *"] },
