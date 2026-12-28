@@ -140,3 +140,18 @@ test("host publishes once per changed or added commit on the same checkout", asy
   await host.refresh("git");
   assert.equal(events, 2);
 });
+
+test("refreshing unchanged data as time passes publishes nothing", async () => {
+  let now = 1_766_900_000_000;
+  const host = await createWorkspaceHost({
+    repos: ["owner/web"], owners: "owner", now: () => now, loadCommits: async () => makeLog(sha1, "First"),
+    loadTasks: async () => ({ tasks: [], runs: [] }), loadSessions: async () => [], loadDeploys: async () => [],
+  });
+  let events = 0;
+  host.hub.subscribe(() => events++);
+  for (let i = 0; i < 5; i++) {
+    now += 60_000;
+    await host.refresh();
+  }
+  assert.equal(events, 0);
+});

@@ -70,6 +70,9 @@ function messageOf(err: unknown): string {
   return String(err || "Source unavailable");
 }
 
+// "3m ago", "12 min ago", "just now": they move on their own, so they aren't a change.
+const RELATIVE_AGE = /\b(?:just now|\d+ ?(?:min|[mhd]) ago)\b/g;
+
 export function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
   const hash = createHash("sha1");
   const statusSummary = Object.values(statuses).map((s) => ({
@@ -78,9 +81,10 @@ export function defaultSignature(view: unknown, statuses: Record<string, SourceS
     error: s.error,
   }));
   // A workspace is a Map with additional own properties. Preserve both.
-  hash.update(JSON.stringify({ statuses: statusSummary, view }, (_, value) =>
-    value instanceof Map ? { properties: { ...value }, entries: [...value] } : value,
-  ));
+  hash.update(JSON.stringify({ statuses: statusSummary, view }, (_, value) => {
+    if (typeof value === "string") return value.replace(RELATIVE_AGE, "ago");
+    return value instanceof Map ? { properties: { ...value }, entries: [...value] } : value;
+  }));
   return hash.digest("base64url");
 }
 

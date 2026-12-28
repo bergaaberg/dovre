@@ -145,3 +145,23 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
   assert.equal(store.statuses().src.data, "v2");
   assert.equal(lateStore.statuses().slow.data, null);
 });
+
+test("a text that only grows older is not a change, but anything else in it is", async () => {
+  let at = 0;
+  let note = "Ada";
+  const store = createSnapshotStore({
+    scope: { repos: ["owner/web"], activeRepo: "owner/web" },
+    sources: [{ id: "data", label: "Data", load: async () => 1 }],
+    build: () => new Map([["status", `${note}, ${["just now", "3m ago", "12 min ago", "2h ago", "3 h ago", "4 d ago"][at]}`]]),
+  });
+  await store.refresh();
+  let events = 0;
+  store.hub.subscribe(() => events++);
+  for (at = 1; at < 6; at++) await store.refresh();
+  at = 5;
+  assert.equal(events, 0);
+  assert.equal(store.current().get("status"), "Ada, 4 d ago");
+  note = "Bo";
+  await store.refresh();
+  assert.equal(events, 1);
+});
