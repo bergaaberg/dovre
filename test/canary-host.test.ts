@@ -123,3 +123,43 @@ test("missing providers stay offline without breaking host, and skin toggle pres
   assert.match(workbench, /class="cx-skin-toggle"[^>]*mode=terminal[^>]*>Editorial<\/a>/);
   assert.doesNotMatch(workbench, /skin=editorial/);
 });
+
+test("switching checkout discards in-flight history and waits for the new read", async () => {
+  const old = Promise.withResolvers<string>();
+  const next = Promise.withResolvers<string>();
+  let initial = true;
+  const host = await createWorkspaceHost({
+    repos: ["owner/a", "owner/b"], owners: "owner",
+    checkouts: [{ repo: "owner/a", cwd: "a" }, { repo: "owner/b", cwd: "b" }],
+    loadGit: async ({ repo }) => {
+      if (repo === "owner/b") return next.promise;
+      return initial ? makeLog(sha1, "Original A") : old.promise;
+    },
+  });
+  initial = false;
+  const reading = host.refresh("git");
+  const switching = host.selectCheckout("owner/b");
+  const commits = () => JSON.stringify(host.current().get("packs commits"));
+  assert.doesNotMatch(commits(), /Original A/);
+  old.resolve(makeLog(sha1, "Late A"));
+  await reading;
+  assert.doesNotMatch(commits(), /Late A/);
+  next.resolve(makeLog(sha2, "New B"));
+  assert.equal(await switching, true);
+  assert.match(commits(), /New B/);
+});
+
+test("failed checkout read cannot fall back to another checkout's commits", async () => {
+  const host = await createWorkspaceHost({
+    repos: ["owner/a", "owner/b"], owners: "owner",
+    checkouts: [{ repo: "owner/a", cwd: "a" }, { repo: "owner/b", cwd: "b" }],
+    loadGit: async ({ repo }) => {
+      if (repo === "owner/b") throw new Error("read failed");
+      return makeLog(sha1, "Original A");
+    },
+  });
+  await host.selectCheckout("owner/b");
+  assert.equal(host.statuses().git.state, "error");
+  assert.equal(host.statuses().git.data, null);
+  assert.doesNotMatch(JSON.stringify([...host.current()]), /Original A/);
+});
