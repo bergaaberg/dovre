@@ -12,13 +12,13 @@ import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
 import { deploysPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
 import { launchpadPack, type AppStatus } from "../launchpad.ts";
-import { workspace, type Pack, type Workspace } from "../pack.ts";
+import type { Pack, Workspace } from "../pack.ts";
 import { tagFor } from "../notifications.ts";
-import { composePlugins } from "../plugin.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
 import { tasksPack, tasksContributions } from "../tasks.ts";
 import { commitsPack } from "./commits.ts";
+import { addPacks, buildWorkspace } from "./isolation.ts";
 import { statusView } from "./status.ts";
 import type { WorkspaceHost, WorkspaceHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
 
@@ -65,7 +65,6 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     if (isDefault) viewerCache.clear();
     const activeViewer = (isDefault ? defaultViewer : viewerOverride)?.trim().toLowerCase() || undefined;
     const packs: Pack[] = [];
-    const contributions: PackContribution[] = [];
 
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
     const active = getActiveCheckout();
@@ -78,15 +77,24 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     );
 
     if (statuses.github?.data) {
-      const ghSnap = statuses.github.data as GitHubSnapshot;
-      packs.push(...githubPacks(ghSnap));
-      contributions.push(...githubContributions(ghSnap));
+      addPacks(packs, "github", () => {
+        const ghSnap = statuses.github.data as GitHubSnapshot;
+        // Only issues contribute agenda rows. PRs supply attention and activity.
+        // Keep the shared stale warning on one pack.
+        const [shared] = githubContributions(ghSnap);
+        return githubPacks(ghSnap).map((pack) => ({
+          ...pack,
+          contributions: pack.id === "issues"
+            ? { ...shared, attention: [], activity: [] }
+            : { ...shared, agenda: [], stale: false },
+        }));
+      });
     }
 
     if (statuses.tasks && statuses.tasks.state !== "offline") {
       const payload = (statuses.tasks.data as TasksPayload | null) ?? { tasks: [], runs: [] };
-      packs.push(
-        tasksPack({
+      addPacks(packs, "tasks", () => [{
+        ...tasksPack({
           ...payload,
           viewer: activeViewer ?? "",
           rexEnabled: opts.rexControlEnabled !== false,
@@ -94,63 +102,51 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           now: at,
           tasksEngine: opts.tasksEngine,
         }),
-      );
-      contributions.push(
-        tasksContributions({
+        contributions: tasksContributions({
           ...payload,
           now: at,
           stale: statuses.tasks.state === "stale",
           error: statuses.tasks.error,
         }),
-      );
+      }]);
     }
 
     if (statuses.deploys && statuses.deploys.state !== "offline") {
-      const payload = (statuses.deploys.data as { deploys: Deploy[]; log: Logged[] } | null) ?? { deploys: [], log: [] };
-      const deployInput = {
-        deploys: payload.deploys,
-        log: payload.log,
-        approve: opts.approveDeploys,
-        stale: statuses.deploys.state === "stale",
-        error: statuses.deploys.error,
-        now: at,
-      };
-      packs.push(deploysPack(deployInput));
-      contributions.push(deploysContributions(deployInput));
+      addPacks(packs, "deploys", () => {
+        const payload = (statuses.deploys.data as { deploys: Deploy[]; log: Logged[] } | null) ?? { deploys: [], log: [] };
+        const input = {
+          deploys: payload.deploys,
+          log: payload.log,
+          approve: opts.approveDeploys,
+          stale: statuses.deploys.state === "stale",
+          error: statuses.deploys.error,
+          now: at,
+        };
+        return [{ ...deploysPack(input), contributions: deploysContributions(input) }];
+      });
     }
 
     if (statuses.agents && statuses.agents.state !== "offline") {
-      const sessions = (statuses.agents.data as AgentSessionRecord[] | null) ?? [];
-      const { pack, contribution } = projectAgentPack(sessions, {
-        controlEnabled: opts.rexControlEnabled,
-        harnesses: opts.rexAgents,
-        defaultRepo: activeRepo,
+      addPacks(packs, "agents", () => {
+        const sessions = (statuses.agents.data as AgentSessionRecord[] | null) ?? [];
+        const { pack, contribution } = projectAgentPack(sessions, {
+          controlEnabled: opts.rexControlEnabled,
+          harnesses: opts.rexAgents,
+          defaultRepo: activeRepo,
+        });
+        return [{ ...pack, contributions: contribution }];
       });
-      packs.push(pack);
-      contributions.push(contribution);
     }
 
     if (opts.apps) {
-      const pack = launchpadPack((statuses.apps?.data as AppStatus[] | null) ?? [], at);
-      packs.push(pack);
-      contributions.push(pack.contributions!);
+      addPacks(packs, "launchpad", () => [launchpadPack((statuses.apps?.data as AppStatus[] | null) ?? [], at)]);
+    }
+    if (opts.extraPacks) addPacks(packs, "extra", opts.extraPacks);
+    for (const plugin of opts.plugins ?? []) {
+      if (plugin.packs) addPacks(packs, plugin.id, () => plugin.packs!({ viewer: activeViewer, now: at }));
     }
 
-    if (opts.extraPacks) {
-      for (const p of opts.extraPacks()) {
-        packs.push(p);
-        if (p.contributions) contributions.push(p.contributions);
-      }
-    }
-
-    if (opts.plugins?.length) {
-      for (const p of composePlugins(opts.plugins).packsFor({ viewer: activeViewer, now: at })) {
-        packs.push(p);
-        if (p.contributions) contributions.push(p.contributions);
-      }
-    }
-
-    return workspace(label, packs, () => {
+    return buildWorkspace(label, packs, (contributions) => {
       const home = projectHomeViews(unmuted(contributions, opts.muted?.()), {
         now: at,
         timeZone,
