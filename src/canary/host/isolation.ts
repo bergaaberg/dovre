@@ -10,26 +10,48 @@ function unavailable(id: string, original = id): Pack {
   };
 }
 
-export function addPacks(packs: Pack[], source: string, factory: () => readonly Pack[]) {
+export type FailureLog = { failed(what: string, err: unknown): void; ok(what: string): void };
+
+/** Says why a pack failed in the server log: once per reason, not on every rebuild, and again if it comes back. */
+export function failureLog(): FailureLog {
+  const said = new Map<string, string>();
+  return {
+    failed(what, err) {
+      const why = err instanceof Error ? err.message : String(err);
+      if (said.get(what) === why) return;
+      said.set(what, why);
+      console.error(`${what} could not be loaded:`, err);
+    },
+    ok: (what) => void said.delete(what),
+  };
+}
+
+export function addPacks(packs: Pack[], source: string, factory: () => readonly Pack[], log: FailureLog) {
+  const what = `Pack source ${source}`;
   try {
     packs.push(...factory());
-  } catch {
+    log.ok(what);
+  } catch (err) {
+    log.failed(what, err);
     packs.push(unavailable(source));
   }
 }
 
-export function buildWorkspace(label: string, packs: Pack[], home: (contributions: PackContribution[]) => View[]): Workspace {
+export function buildWorkspace(label: string, packs: Pack[], home: (contributions: PackContribution[]) => View[], log: FailureLog): Workspace {
   function assemble(group: Pack[]) {
     return workspace(label, group, () => home(group.flatMap((p) => p.contributions ?? [])));
   }
   try {
-    return assemble(packs);
+    const whole = assemble(packs);
+    for (const pack of packs) log.ok(`Pack ${pack.id}`);
+    return whole;
   } catch {
     // Only pay for repeated validation on a broken build. Reassemble from
     // scratch so no partial registration survives a failed validation.
   }
 
   const accepted: Pack[] = [];
+  const reasons = new Map<Pack, unknown>();
   let pending = packs;
   while (pending.length) {
     const failed: Pack[] = [];
@@ -37,7 +59,8 @@ export function buildWorkspace(label: string, packs: Pack[], home: (contribution
       try {
         assemble([...accepted, pack]);
         accepted.push(pack);
-      } catch {
+      } catch (err) {
+        reasons.set(pack, err);
         failed.push(pack);
       }
     }
@@ -63,6 +86,7 @@ export function buildWorkspace(label: string, packs: Pack[], home: (contribution
   function withErrors(accepted: Pack[], pending: Pack[]): Workspace {
     let serial = 0;
     const used = new Set(accepted.map((p) => p.id));
+    for (const pack of accepted) log.ok(`Pack ${pack.id}`);
     for (const pack of pending) {
       let original = "";
       try {
@@ -73,6 +97,7 @@ export function buildWorkspace(label: string, packs: Pack[], home: (contribution
       }
       let id = original;
       while (!id || used.has(id)) id = `unavailable-${++serial}`;
+      log.failed(`Pack ${id}`, reasons.get(pack));
       const error = unavailable(id, original || id);
       try {
         assemble([...accepted, error]);

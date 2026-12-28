@@ -99,3 +99,27 @@ test("healthy packs can still link to each other when another pack fails", async
   for (const id of ["one", "two"]) assert.equal(host.current().get("packs " + id)!.title, id);
   assert.match(host.current().get("packs metrics")!.summary, /could not be loaded/);
 });
+
+test("the server log says why a pack failed, once per reason and again when it comes back", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  let label = "<b>one</b>";
+  let down = true;
+  const host = await createWorkspaceHost({
+    ...base, extraPacks: () => [metrics(label), pack("healthy")],
+    plugins: [{ id: "source", packs: () => { if (down) throw new Error("no answer"); return []; } }],
+  });
+  const lines = () => log.mock.calls.map((c) => `${c.arguments[0]} ${(c.arguments[1] as Error).message}`);
+  await host.refresh();
+  await host.refresh();
+  assert.equal(lines().length, 2, lines().join("\n"));
+  assert.match(lines()[0], /^Pack source source could not be loaded: no answer$/);
+  assert.match(lines()[1], /^Pack metrics could not be loaded: .+/);
+  label = "Fine";
+  down = false;
+  await host.refresh();
+  assert.equal(lines().length, 2);
+  label = "<b>one</b>";
+  await host.refresh();
+  assert.equal(lines().length, 3);
+  assert.match(lines()[2], /^Pack metrics /);
+});

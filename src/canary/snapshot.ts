@@ -160,7 +160,7 @@ export function createSnapshotStore<TView>(opts: {
       // A projection failure is independent of the source read. Keep the last
       // complete view on background refresh, and retry on the next rebuild.
       if (!lastSig) throw err;
-      console.error("Workspace rebuild failed. Keeping the previous snapshot.");
+      console.error("Workspace rebuild failed. Keeping the previous snapshot:", err);
       return;
     }
     if (nextSig !== lastSig) {

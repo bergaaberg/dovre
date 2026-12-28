@@ -18,7 +18,7 @@ import { projectHomeViews, type PackContribution } from "../projections.ts";
 import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
 import { tasksPack, tasksContributions } from "../tasks.ts";
 import { commitsPack } from "./commits.ts";
-import { addPacks, buildWorkspace } from "./isolation.ts";
+import { addPacks, buildWorkspace, failureLog } from "./isolation.ts";
 import { statusView } from "./status.ts";
 import type { WorkspaceHost, WorkspaceHostOptions, CheckoutTarget, TasksPayload } from "./types.ts";
 
@@ -58,6 +58,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
   const label = opts.label ?? (repos.length === 1 ? repos[0] : `${repos.length} repositories`);
   const defaultViewer = opts.viewer?.trim().toLowerCase() || undefined;
   const viewerCache = new Map<string, Workspace>();
+  const failures = failureLog();
 
   function build(statuses: Record<string, SourceStatus>, viewerOverride?: string): Workspace {
     const at = now();
@@ -88,7 +89,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
             ? { ...shared, attention: [], activity: [] }
             : { ...shared, agenda: [], stale: false },
         }));
-      });
+      }, failures);
     }
 
     if (statuses.tasks && statuses.tasks.state !== "offline") {
@@ -108,7 +109,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           stale: statuses.tasks.state === "stale",
           error: statuses.tasks.error,
         }),
-      }]);
+      }], failures);
     }
 
     if (statuses.deploys && statuses.deploys.state !== "offline") {
@@ -123,7 +124,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           now: at,
         };
         return [{ ...deploysPack(input), contributions: deploysContributions(input) }];
-      });
+      }, failures);
     }
 
     if (statuses.agents && statuses.agents.state !== "offline") {
@@ -135,15 +136,15 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           defaultRepo: activeRepo,
         });
         return [{ ...pack, contributions: contribution }];
-      });
+      }, failures);
     }
 
     if (opts.apps) {
-      addPacks(packs, "launchpad", () => [launchpadPack((statuses.apps?.data as AppStatus[] | null) ?? [], at)]);
+      addPacks(packs, "launchpad", () => [launchpadPack((statuses.apps?.data as AppStatus[] | null) ?? [], at)], failures);
     }
-    if (opts.extraPacks) addPacks(packs, "extra", opts.extraPacks);
+    if (opts.extraPacks) addPacks(packs, "extra", opts.extraPacks, failures);
     for (const plugin of opts.plugins ?? []) {
-      if (plugin.packs) addPacks(packs, plugin.id, () => plugin.packs!({ viewer: activeViewer, now: at }));
+      if (plugin.packs) addPacks(packs, plugin.id, () => plugin.packs!({ viewer: activeViewer, now: at }), failures);
     }
 
     return buildWorkspace(label, packs, (contributions) => {
@@ -159,7 +160,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
         home.needs,
         statusView(statuses, { now: at, refreshEnabled: opts.refreshActionEnabled }),
       ];
-    });
+    }, failures);
   }
 
   const refreshMs = opts.refreshMs ?? 0;
