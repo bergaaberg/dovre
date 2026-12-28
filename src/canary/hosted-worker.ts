@@ -23,6 +23,7 @@ import { r2ParquetSource, type R2Bucket } from "./plugins/parquet-sources.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
 import { createTasksEngine, createTasksStore } from "./tasks.ts";
+import { createLogsReader, searchLogs, workerLogsPlugin } from "./worker-logs.ts";
 
 export type HostedBindings = {
   DB?: D1;
@@ -43,6 +44,9 @@ export type HostedBindings = {
   /** Optional R2 bucket exposed read-only through `parquetPlugin` when `parquetWasm` is set. */
   PARQUET_BUCKET?: R2Bucket;
   PARQUET_PREFIX?: string;
+  /** Logs: the Cloudflare account whose Workers to read, and a token with Workers Observability: Read. */
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -171,6 +175,10 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     const extraPlugins: Plugin[] = [...(opts.plugins ?? [])];
     if (dbBundle) extraPlugins.push(dbBundle.plugin);
     if (parquetPlg) extraPlugins.push(parquetPlg);
+    const logs = env.CF_ACCOUNT_ID || env.CF_API_TOKEN
+      ? createLogsReader({ account: env.CF_ACCOUNT_ID, token: env.CF_API_TOKEN, fetchFn: opts.fetchFn, now })
+      : undefined;
+    if (logs) extraPlugins.push(workerLogsPlugin(logs, { timeZone: opts.timeZone ?? env.TZ_NAME }));
     const plugins = extraPlugins.length > 0 ? extraPlugins : undefined;
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
@@ -236,6 +244,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       tasks: tasksStore,
       instance: instance.handlerFor,
       database: dbBundle?.handleAction,
+      logs: logs ? searchLogs : undefined,
       deploys: ghe && env.DB
         ? {
             ghe,

@@ -65,7 +65,18 @@ export default createHostedWorker({ wasm, packs });
 
 Each app is one service binding named `APP_<NAME>`. See [LAUNCHPAD.md](LAUNCHPAD.md).
 
-## 7. Develop locally and deploy
+## 7. Connect the Workers' logs
+
+Logs reads Cloudflare's Workers Observability: which Workers logged errors, one Worker's errors grouped by message or its newest lines, lines holding a text, and everything one request logged. It appears once either of these is set:
+
+```bash
+wrangler secret put CF_ACCOUNT_ID   # or under vars: the account whose Workers to read
+wrangler secret put CF_API_TOKEN    # an API token with one account permission, Workers Observability: Read
+```
+
+Each page asks Cloudflare when it's opened, 7 days back at most, and nothing is stored. Addresses, tokens and query strings are blanked before a line is shown. The search text is part of the page's address, as in `packs logs search D1_ERROR --window 7d`, so a search can be kept or shared.
+
+## 8. Develop locally and deploy
 
 ```bash
 pnpm typecheck
