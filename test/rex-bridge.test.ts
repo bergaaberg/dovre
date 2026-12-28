@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { rexBridge } from "../src/bridge/rex.ts";
+import { installedAgents, rexBridge } from "../src/bridge/rex.ts";
 
 test("the Rex bridge only launches a fixed agent in an approved, registered worktree and resumes that pane", async (t) => {
   const parent = await realpath(await mkdtemp(join(tmpdir(), "dovre-rex-")));
@@ -151,4 +151,68 @@ test("canary launches normal interactive programs and reuses only a live matchin
   await bridge.interactive(repo, cwd, { kind: "review", number: 4, head, agent: "codex" });
   assert.equal(launches[2][0], "codex");
   assert.ok(launches[2][1].includes("owner/repo/pull/4 at head " + head));
+});
+
+test("the bridge works for another code host, and with Windows programs", async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "dovre-rex-host-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, "shop");
+  await mkdir(join(cwd, ".git"), { recursive: true });
+  let origin = "https://acme.ghe.com/ACME/shop.git";
+  await writeFile(join(cwd, ".git/config"), '[remote "origin"]\n url = ' + origin + '\n');
+  const repo = "acme/shop";
+  const pane = "block:12345678-1234-1234-1234-123456789abc";
+  const session = "session:12345678-1234-1234-1234-123456789abc";
+  const client = "client:12345678-1234-1234-1234-123456789abc";
+  const block = { block_id: pane, label: "", creator_name: "com.superlogical.terminal", placement: "placed" };
+  let selected = "";
+  const launches: string[][] = [];
+  const run = async (bin: "git" | "rex", args: string[]) => {
+    if (bin === "git") return args[0] === "config" ? origin + "\n" : "worktree " + cwd + "\0branch refs/heads/main\0\0";
+    if (args[5] === "ls") return JSON.stringify({ sessions: [{ session_id: session, label: "work" }] });
+    if (args[5] === "client") return JSON.stringify({ clients: [{ client_id: client, connection_state: "connected", info: { kind: "app", platform: "windows" } }] });
+    if (args[5] === `--client=${client}`) { selected = args.at(-1)!; return ""; }
+    if (args[6] === "ls") return JSON.stringify({ blocks: block.label ? [block] : [] });
+    if (args[6] === "inspect") return JSON.stringify({ block, session_id: session });
+    if (args.at(-1) === "process") return JSON.stringify({ foreground: { name: "claude.exe", cwd, pid: 17 }, last_exit: null });
+    if (args.at(-1) === "program_status") return JSON.stringify({ records: [{ app: "claude", state: "working", owner: { pid: 17, name: "claude.exe" } }] });
+    if (args[5] === "run") {
+      block.label = args[args.indexOf("--label") + 1]!;
+      launches.push(args.slice(args.indexOf("--") + 1));
+      return JSON.stringify({ block_ids: [pane] });
+    }
+    return "{}";
+  };
+  const bridge = rexBridge({ codeDir: dir, owners: "ACME", host: "acme.ghe.com", session: "work", run });
+  await bridge.interactive(repo, cwd, { kind: "issue", number: 3, agent: "claude" });
+  assert.match(launches[0]![1]!, /https:\/\/acme\.ghe\.com\/acme\/shop\/issues\/3\b/);
+  assert.equal(selected, `session_id=${session}`, "the Windows app comes to the front");
+  const [seen] = await bridge.sessions();
+  assert.deepEqual([seen?.harness, seen?.repo, seen?.status, seen?.rexLabel], ["claude", repo, "busy", block.label]);
+
+  block.label = "";
+  await bridge.interactive(repo, cwd, { kind: "task", id: "T-3", prompt: "Fix \"it\" & more", agent: "claude" });
+  assert.deepEqual(launches[1], ["claude", "Fix \"it\" & more"]);
+  assert.match(block.label, /^Dovre shop · task-T-3 · claude \[/);
+  await bridge.interactive(repo, cwd, { kind: "task", id: "T-3", prompt: "again", agent: "claude" });
+  assert.equal(launches.length, 2, "one pane a task");
+  for (const bad of [{ id: "T 3; x", prompt: "a" }, { id: "T-3", prompt: "a\0b" }, { id: "T-3", prompt: "a".repeat(12_001) }]) {
+    await assert.rejects(bridge.interactive(repo, cwd, { kind: "task", agent: "claude", ...bad }), /handed over/);
+  }
+
+  const github = rexBridge({ codeDir: dir, owners: "ACME", session: "work", run });
+  await assert.rejects(github.interactive(repo, cwd, { kind: "session", agent: "claude" }), /no approved checkout/);
+  assert.deepEqual(await github.sessions(), []);
+  for (origin of ["https://acme.ghe.com.evil.example/ACME/shop", "https://acmexghe.com/ACME/shop", "https://evil.example/acme.ghe.com/ACME/shop"]) {
+    await assert.rejects(bridge.interactive(repo, cwd, { kind: "session", agent: "claude" }), /origin changed/, origin);
+  }
+});
+
+test("only agents that can be started safely are offered", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "dovre-agents-path-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await Promise.all([writeFile(join(dir, "claude.exe"), ""), writeFile(join(dir, "codex.cmd"), ""), writeFile(join(dir, "codex"), ""), mkdir(join(dir, "agy.exe"))]);
+  assert.deepEqual(installedAgents(`Z:\\nowhere;${dir}`, "win32"), ["claude"], "a .cmd shim would run its text through cmd.exe");
+  assert.deepEqual(installedAgents("", "win32"), []);
+  if (process.platform !== "win32") assert.deepEqual(installedAgents(`/nowhere:${dir}`), ["codex"]);
 });

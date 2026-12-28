@@ -5,15 +5,21 @@ import { ownersOf } from "./owners.ts";
 import { repoIn } from "./actions/deploys.ts";
 import { listRepos } from "./sources/claude.ts";
 
+/** The `owner/name` a Git remote's address names on that host: https or ssh, `.git` or not. */
+export function repoOfUrl(url: string, host: string): string | undefined {
+  const h = host.replace(/[.]/g, "\\.");
+  const m = url.trim().match(new RegExp(`^(?:https://(?:[^@/]+@)?${h}/|git@${h}:|ssh://git@${h}/)([\\w.-]+)/([\\w.-]+?)(?:\\.git)?/?$`, "i"));
+  return m ? `${m[1]}/${m[2]}` : undefined;
+}
+
 /** The repo `origin` points at when one of the owners has it, from a `.git/config`: https or ssh, `.git` or not. */
 export function remoteRepo(config: string, host: string, org: string): string | null {
   const section = config.split(/^\[/m).find((s) => /^remote\s+"origin"\]/.test(s));
   const url = section?.match(/^\s*url\s*=\s*(.+?)\s*$/m)?.[1];
   if (!url) return null;
-  const h = host.replace(/[.]/g, "\\.");
-  const m = url.match(new RegExp(`^(?:https://(?:[^@/]+@)?${h}/|git@${h}:|ssh://git@${h}/)([\\w.-]+)/([\\w.-]+?)(?:\\.git)?/?$`, "i"));
-  const owner = m ? ownersOf(org).find((o) => o.toLowerCase() === m[1]!.toLowerCase()) : undefined;
-  return owner ? repoIn(org, `${owner}/${m![2]}`) : null;
+  const [who, name] = repoOfUrl(url, host)?.split("/") ?? [];
+  const owner = who ? ownersOf(org).find((o) => o.toLowerCase() === who.toLowerCase()) : undefined;
+  return owner ? repoIn(org, `${owner}/${name}`) : null;
 }
 
 export type Checkout = { dir: string; repo: string };

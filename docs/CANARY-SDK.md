@@ -140,4 +140,6 @@ import { startLocal } from "dovre/canary/local.ts";
 await startLocal({ packs, owners: "acme", forgeHost: "acme.ghe.com", forgeToken, codeDir, dbPath: "data/2.0/dovre.sqlite", token, port: 4850 });
 ```
 
-Run `pnpm canary:build` in core first. Give it a database of its own, never one an older Dovre uses. It follows the twelve checkouts used last, unless `repos` names others. Without `forgeToken` there are no pull requests, issues or deploys. Agents aren't in it yet: `src/bridge/rex.ts` only takes checkouts from github.com.
+Run `pnpm canary:build` in core first. Give it a database of its own, never one an older Dovre uses. It follows the twelve checkouts used last, unless `repos` names others. Without `forgeToken` there are no pull requests, issues or deploys.
+
+With `rex: { session: "work" }` it shows the agents running in that Rex session, by its name or id, starts one in the repo in front, and hands one a task with its own words; without it there are no agents. It offers those of `claude`, `codex` and `agy` that are on the PATH, on Windows only as an `.exe`: a `.cmd` shim runs through cmd.exe, which would read a task's text as commands. An agent works in the repo's main checkout. A task whose pane is gone can be started again. `src/bridge/rex.ts` picks every command and folder.

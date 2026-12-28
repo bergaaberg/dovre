@@ -1,5 +1,6 @@
-import { basename, relative, sep } from "node:path";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import { realpath } from "node:fs/promises";
+import { repoOfUrl } from "../checkouts.ts";
 import { owns } from "../owners.ts";
 import type { Session } from "../sources/claude.ts";
 
@@ -11,14 +12,14 @@ type Record = { id?: string; state?: string; effective_app?: string; app?: strin
 type Block = { block_id: string; label?: string; creator_name?: string; placement?: string };
 
 const harnessOf = (p: Proc) => {
-  const names = [p.name, p.path, p.argv0].flatMap((name) => typeof name === "string" ? [basename(name)] : []);
-  if (names.some((name) => /^codex(?:-aarch64-apple-darwin|-x86_64-apple-darwin)?$/.test(name))) return "codex" as const;
+  const names = [p.name, p.path, p.argv0].flatMap((name) => typeof name === "string" ? [basename(name).replace(/\.exe$/i, "")] : []);
+  if (names.some((name) => /^codex(?:-(?:aarch64|x86_64)-(?:apple-darwin|pc-windows-msvc))?$/.test(name))) return "codex" as const;
   if (names.some((name) => /^(?:agy|antigravity)(?:-cli|-binary)?$/.test(name))) return "agy" as const;
   if (names.includes("claude")) return "claude" as const;
   return undefined;
 };
 
-export function rexActivity(root: string, owners: string, rex: Rex, origin: Git, includeClaude = false) {
+export function rexActivity(root: string, owners: string, rex: Rex, origin: Git, includeClaude = false, host = "github.com") {
   const read = async <T>(...args: string[]) => JSON.parse(await rex(root, ...args)) as T;
   const pane = async (id: string, label?: string): Promise<Session | undefined> => {
     if (!REX_PANE.test(id)) return undefined;
@@ -36,9 +37,8 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git,
     const cwd = await realpath(dir).catch(() => undefined);
     if (!cwd) return undefined;
     const rel = relative(root, cwd);
-    if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) return undefined;
-    const remote = await origin(cwd);
-    const repo = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i.exec(remote.trim())?.[1]?.replace(/\.git$/i, "").toLowerCase();
+    if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined;
+    const repo = repoOfUrl(await origin(cwd), host)?.toLowerCase();
     if (!repo || !owns(owners, repo.split("/")[0]!)) return undefined;
     const app = harness === "agy" ? /^(?:agy|antigravity|antigravity-cli)$/i : harness === "claude" ? /^(?:claude|claude-code)$/i : /^codex$/i;
     const signal = status?.records?.find((r) => !r.id && app.test(r.effective_app ?? r.app ?? "") &&
@@ -48,7 +48,7 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git,
     const title = signal?.title || (label && label !== "shell" ? label : harness === "codex" ? "Codex session" : harness === "claude" ? "Claude session" : "Antigravity session");
     const at = Date.parse(signal?.updated_at ?? "");
     return {
-      sessionId: id.slice("block:".length).toLowerCase(), rexPane: id, kind: "rex", live: true, harness,
+      sessionId: id.slice("block:".length).toLowerCase(), rexPane: id, ...(label ? { rexLabel: label } : {}), kind: "rex", live: true, harness,
       repo, status: activity, title: title?.replace(/[\r\n]/g, " ").slice(0, 140),
       statusSince: Number.isFinite(at) ? at : undefined, prs: [], subagentsRunning: 0,
     };

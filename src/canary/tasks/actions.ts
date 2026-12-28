@@ -14,6 +14,7 @@ import {
   type TaskRecord,
   type TaskStatus,
 } from "./model.ts";
+import { NO_REPO } from "./operations.ts";
 import type { TasksStore } from "./store.ts";
 
 const FENCE = "--- task ---";
@@ -31,10 +32,12 @@ export type TaskActionDeps = {
   owners: string;
   harnesses?: readonly string[];
   now?: () => number;
+  /** Whether the agent has Dovre's `tasks_*` tools; it's told to use them unless this is false. */
+  taskTools?: boolean;
   launchRex?: (req: RexLaunchRequest) => Promise<{ ok: boolean; message?: string }>;
 };
 
-export function taskStartPrompt(task: TaskRecord): string {
+export function taskStartPrompt(task: TaskRecord, tools = true): string {
   const id = taskLabel(task.id, task.kind);
   const fenced = (s: string) => s.replaceAll(FENCE, "- - - task - - -");
   const title = fenced(sanitizeTaskText(task.title, 200, id));
@@ -46,9 +49,17 @@ export function taskStartPrompt(task: TaskRecord): string {
     `${title}${notes}`,
     FENCE,
     "",
-    `1. Call tasks_claim with id "${id}" before editing.`,
-    "2. Make the smallest clean change and run tests.",
-    `3. Call tasks_handoff with id "${id}", a summary, and any PR URL when done.`,
+    ...(tools
+      ? [
+          `1. Call tasks_claim with id "${id}" before editing.`,
+          "2. Make the smallest clean change and run tests.",
+          `3. Call tasks_handoff with id "${id}", a summary, and any PR URL when done.`,
+        ]
+      : [
+          "1. Follow the repository's instructions.",
+          "2. Make the smallest clean change and run tests.",
+          "3. Say here what you did when you're done.",
+        ]),
   ].join("\n");
 }
 
@@ -86,6 +97,9 @@ export async function executeTaskAction(
       .slice(0, 6000);
     const kind = isTaskKind(input.fields.kind) ? input.fields.kind : "task";
     const priority = isTaskPriority(input.fields.priority) ? input.fields.priority : "normal";
+    const wanted = input.fields.repo && input.fields.repo !== NO_REPO ? input.fields.repo : "";
+    const repo = wanted ? repoIn(deps.owners, wanted) : "";
+    if (repo === null || repo === undefined) return { ok: false, message: "Task repository is outside REPO_OWNERS." };
     const isPrivate = input.fields.private === "true";
     const created = await deps.store.create(
       {
@@ -94,6 +108,7 @@ export async function executeTaskAction(
         priority,
         private: isPrivate,
         ...(dueRaw ? { due: dueRaw } : {}),
+        ...(repo ? { repo } : {}),
         ...(notesRaw ? { notes: notesRaw } : {}),
       },
       deps.viewer,
@@ -163,7 +178,7 @@ export async function executeTaskAction(
     const harness = (input.fields.harness ?? harnesses[0]).trim();
     if (!harnesses.includes(harness)) return { ok: false, message: "Unsupported agent harness." };
     if (!deps.launchRex) return { ok: false, message: "Rex launcher is unavailable." };
-    const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task) });
+    const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task, deps.taskTools) });
     if (!launched.ok) return { ok: false, message: launched.message ?? "Could not launch Rex agent." };
     const at = now();
     await deps.store.upsertRun({

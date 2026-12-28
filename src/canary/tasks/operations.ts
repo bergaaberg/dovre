@@ -1,7 +1,7 @@
 /**
  * Operation specs, action descriptors, and flag parsing for the canary Tasks pilot (#666).
  */
-import type { ActionDescriptor } from "../blocks.ts";
+import { BLOCK_LIMITS, type ActionDescriptor } from "../blocks.ts";
 import type { OperationSpec } from "../operations.ts";
 import {
   TASK_KINDS,
@@ -74,7 +74,12 @@ export const TASKS_OPERATIONS: readonly OperationSpec[] = [
   },
 ];
 
-export function taskPageActions(): ActionDescriptor[] {
+/** What the form's repo field says for a task without one. */
+export const NO_REPO = "none";
+
+/** `repos`: the ones a task can be for. Without any, the form doesn't ask. */
+export function taskPageActions(repos: readonly string[] = []): ActionDescriptor[] {
+  const offered = repos.slice(0, BLOCK_LIMITS.maxActionOptions - 1);
   return [
     {
       id: "create",
@@ -88,6 +93,9 @@ export function taskPageActions(): ActionDescriptor[] {
         { name: "title", label: "Title", kind: "text", required: true, placeholder: "Describe the task" },
         { name: "kind", label: "Kind", kind: "select", defaultValue: "task", options: TASK_KINDS.map((k) => ({ value: k, label: k.toUpperCase() })) },
         { name: "priority", label: "Priority", kind: "select", defaultValue: "normal", options: TASK_PRIORITIES.map((p) => ({ value: p, label: p })) },
+        ...(offered.length
+          ? [{ name: "repo", label: "Repository", kind: "select" as const, defaultValue: NO_REPO, options: [{ value: NO_REPO, label: "None" }, ...offered.map((r) => ({ value: r, label: r }))] }]
+          : []),
         { name: "due", label: "Due", kind: "text", placeholder: "YYYY-MM-DD" },
         { name: "notes", label: "Notes", kind: "text", placeholder: "Context or acceptance criteria" },
         { name: "private", label: "Private", kind: "checkbox" },

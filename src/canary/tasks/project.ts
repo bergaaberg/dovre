@@ -32,6 +32,8 @@ export type TasksProjectionInput = {
   shortcut?: string;
   rexEnabled?: boolean;
   harnesses?: readonly string[];
+  /** The repos a new task can be for; the form doesn't ask without any. */
+  repos?: readonly string[];
   now?: number;
   /** Optional standalone `tasks.wasm` attachment for privacy, filtering, sorting, and stage counts. */
   tasksEngine?: TasksEngine;
@@ -207,7 +209,7 @@ export function tasksPack(input: TasksProjectionInput): Pack {
       pack: "tasks",
       sections: columns.map((c) => ({ title: c.title, rows: c.items.map((i) => ({ title: i.title, note: i.note ?? "", command: i.command, icon: "tasks" as const })) })),
       blocks: [taskTabsBlock("board", filter.stage), ...summaryBlocks(visible, runMap, blockedIds), { kind: "columns", title: "Workflow stages", columns }],
-      actions: taskPageActions(),
+      actions: taskPageActions(input.repos),
     };
   };
 
@@ -271,7 +273,7 @@ export function tasksPack(input: TasksProjectionInput): Pack {
         pack: "tasks",
         sections: [{ title: "Tasks", rows: items.map((t) => ({ title: sanitizeTaskText(t.title, 120), note: `${taskLabel(t.id, t.kind)} · ${t.status}`, command: `packs tasks show ${taskLabel(t.id, t.kind)}`, icon: "tasks" as const })) }],
         blocks: buildListBlocks(items),
-        actions: taskPageActions(),
+        actions: taskPageActions(input.repos),
       };
     }
     if (words[2] === "board") {
@@ -298,6 +300,6 @@ export function tasksPack(input: TasksProjectionInput): Pack {
     resolveView,
     layout: "list",
     entries,
-    page: { blocks: buildListBlocks(openSorted), actions: taskPageActions() },
+    page: { blocks: buildListBlocks(openSorted), actions: taskPageActions(input.repos) },
   };
 }
