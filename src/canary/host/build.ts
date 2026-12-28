@@ -15,7 +15,7 @@ import { launchpadPack, type AppStatus } from "../launchpad.ts";
 import type { Pack, Workspace } from "../pack.ts";
 import { tagFor } from "../notifications.ts";
 import { projectHomeViews, type PackContribution } from "../projections.ts";
-import { createSnapshotStore, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
+import { createSnapshotStore, defaultSignature, type SourceStatus, type WorkspaceScope } from "../snapshot.ts";
 import { tasksPack, tasksContributions } from "../tasks.ts";
 import { commitsPack } from "./commits.ts";
 import { addPacks, buildWorkspace, failureLog } from "./isolation.ts";
@@ -232,6 +232,9 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
         : []),
     ],
     build: (statuses) => build(statuses),
+    // Private tasks and runs can change without appearing in the default view.
+    // Only the digest stays in the store. The hub sends source topics alone.
+    signature: (view, statuses) => defaultSignature({ view, tasks: statuses.tasks?.data }, statuses),
   });
 
   await store.refresh();
