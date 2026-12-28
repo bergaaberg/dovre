@@ -1,7 +1,7 @@
 /**
  * Deployable hosted Cloudflare Worker entrypoint for the Dovre 2.0 canary (#695).
- * Wires Access auth, D1 persistence, GitHub/deploys reads, SKRIBB service binding,
- * unified 1C actions, and scheduled cron Web Push delivery.
+ * Wires Access auth, D1 persistence, GitHub/deploys reads, the instance's
+ * own packs, unified 1C actions, and scheduled cron Web Push delivery.
  */
 import { recentActions } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
@@ -11,7 +11,7 @@ import { createWorkspaceApp } from "./app.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
 import { createWorkspaceHost, type WorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
-import type { ServiceBinding, ServiceEnvelope } from "./hosted.ts";
+import { createInstancePacks, type InstancePackFactory, type InstancePacks } from "./instance.ts";
 import { type AppOps, appsFromEnv, createAppsReader, launchpadContributions, type AppStatus } from "./launchpad.ts";
 import { createNotifier } from "./notifications.ts";
 import type { Pack } from "./pack.ts";
@@ -22,14 +22,6 @@ import { parquetPlugin } from "./plugins/parquet.ts";
 import { r2ParquetSource, type R2Bucket } from "./plugins/parquet-sources.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
-import {
-  adaptSkribbRpc,
-  createSkribbClient,
-  skribbCanaryPack,
-  skribbContributions,
-  type SkribbRpc,
-  type SkribbSnapshot,
-} from "./skribb.ts";
 import { createTasksEngine, createTasksStore } from "./tasks.ts";
 
 export type HostedBindings = {
@@ -48,13 +40,9 @@ export type HostedBindings = {
   GITHUB_TOKEN?: string;
   REPO_OWNERS?: string;
   CANARY_REPOS?: string;
-  /** Skribb's RPC `Ops` entrypoint, or anything that answers `/ops/*` over HTTP. */
-  SKRIBB?: ServiceBinding | SkribbRpc;
   /** Optional R2 bucket exposed read-only through `parquetPlugin` when `parquetWasm` is set. */
   PARQUET_BUCKET?: R2Bucket;
   PARQUET_PREFIX?: string;
-  OPS_JOBS?: string;
-  SKRIBB_OPS_SECRET?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -84,6 +72,9 @@ export type HostedWorkerOptions = {
   repos?: readonly string[];
   label?: string;
   timeZone?: string;
+  /** The instance's own packs, with their reads, actions and what they push (docs/CANARY-SDK.md). */
+  packs?: readonly InstancePackFactory[];
+  /** Read-only packs, built anew on every refresh. */
   extraPacks?: (env: HostedBindings) => Promise<readonly Pack[]> | readonly Pack[];
   authOverrides?: Pick<NonNullable<Parameters<typeof hostedAccessAuthFromEnv>[1]>, "fetchFn" | "now" | "waitMs">;
   fetchFn?: typeof fetch;
@@ -97,7 +88,7 @@ type Runtime = {
   notifier: ReturnType<typeof createNotifier>;
   refreshAll: () => Promise<void>;
   maybeRevalidate: (ctx?: unknown) => void;
-  skribbState: () => { envelope: ServiceEnvelope<SkribbSnapshot>; env: Record<string, string | undefined> };
+  instance: InstancePacks;
 };
 
 const DEFAULT_REFRESH_TTL_MS = 60_000;
@@ -147,9 +138,6 @@ async function loadGitHubCommits(ghe: Ghe, repo: string): Promise<string> {
   return parts.length > 0 ? parts.join("\0") + "\0" : "";
 }
 
-const stringsOf = (env: HostedBindings): Record<string, string | undefined> =>
-  Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string")) as Record<string, string | undefined>;
-
 function parseRepos(env: HostedBindings, fallback?: readonly string[]): { repos: string[]; owners: string } {
   const fromEnv = (env.CANARY_REPOS ?? "")
     .split(",")
@@ -184,7 +172,6 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     if (dbBundle) extraPlugins.push(dbBundle.plugin);
     if (parquetPlg) extraPlugins.push(parquetPlg);
     const plugins = extraPlugins.length > 0 ? extraPlugins : undefined;
-    const envStrings = stringsOf(env);
     const { repos, owners } = parseRepos(env, opts.repos);
     const auth = hostedAccessAuthFromEnv(env, opts.authOverrides);
     const kv = env.KV ?? (env.DB ? d1Kv(env.DB, { now }) : createMemoryKv({ now }));
@@ -192,21 +179,9 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     const tasksStore = env.DB ? createTasksStore(env.DB, { kv, now }) : undefined;
     if (tasksStore) await tasksStore.migrate();
 
-    const skribbClient = createSkribbClient({ binding: adaptSkribbRpc(env.SKRIBB, { now }), env: envStrings, now });
-    let skribbCached: { data: SkribbSnapshot; fetchedAt: number } | undefined;
-    let skribbEnvelope: ServiceEnvelope<SkribbSnapshot> = skribbClient.available
-      ? { state: "offline", reason: "Loading initial snapshot." }
-      : { state: "offline", reason: "SKRIBB service binding is not configured." };
+    const instance = createInstancePacks(opts.packs ?? [], { env, now });
     let customPacks: readonly Pack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
-
-    const refreshSkribb = async () => {
-      if (!skribbClient.available) return;
-      skribbEnvelope = await skribbClient.fetchSnapshot(skribbCached);
-      if (skribbEnvelope.state === "ok") {
-        skribbCached = { data: skribbEnvelope.data, fetchedAt: skribbEnvelope.fetchedAt };
-      }
-    };
-    await refreshSkribb();
+    await instance.refresh();
 
     const ghe = env.GITHUB_TOKEN
       ? createGhe({ host: env.GHE_HOST || "github.com", token: env.GITHUB_TOKEN, fetchFn: opts.fetchFn, now })
@@ -232,17 +207,14 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       apps: createAppsReader(appsFromEnv(env, opts.fetchFn), { now }),
       refreshActionEnabled: true,
       rexControlEnabled: false,
-      extraPacks: () => [
-        skribbCanaryPack({ runtime: "hosted", envelope: skribbEnvelope, env: envStrings, now: now(), readCustomer: skribbClient.fetchCustomer, readMailbox: skribbClient.fetchMailbox, readStatus: skribbClient.fetchStatus, readEmail: { email: skribbClient.fetchEmail, samples: skribbClient.fetchSamples, sample: skribbClient.fetchSample }, readPages: { live: skribbClient.fetchLive, visibility: skribbClient.fetchVisibility, ai: skribbClient.fetchAi, briefs: skribbClient.fetchBriefs } }),
-        ...customPacks,
-      ],
+      extraPacks: () => [...instance.packs(), ...customPacks],
     });
 
     let lastRefreshAt = now();
     let inFlightRefresh: Promise<void> | undefined;
 
     const refreshAll = async () => {
-      await refreshSkribb();
+      await instance.refresh();
       if (opts.extraPacks) customPacks = await opts.extraPacks(env);
       await host.refresh();
       lastRefreshAt = now();
@@ -262,7 +234,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     const actionHandler = createHostedActionHandler({
       owners,
       tasks: tasksStore,
-      skribb: skribbClient,
+      instance: instance.handlerFor,
       database: dbBundle?.handleAction,
       deploys: ghe && env.DB
         ? {
@@ -293,7 +265,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       notifier: createNotifier({ engine }),
       refreshAll,
       maybeRevalidate,
-      skribbState: () => ({ envelope: skribbEnvelope, env: envStrings }),
+      instance,
     };
   }
 
@@ -330,9 +302,8 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     ): Promise<{ refreshed: boolean; notified: number; delivered: number }> {
       const rt = await ensure(env);
       await rt.refreshAll();
-      const s = rt.skribbState();
       const fresh = rt.notifier.observe([
-        skribbContributions({ runtime: "hosted", envelope: s.envelope, env: s.env, now: now() }),
+        ...rt.instance.contributions(),
         launchpadContributions((rt.host.statuses().apps?.data as AppStatus[] | null) ?? [], now()),
       ]);
       const vapid = env.DB ? vapidOf(env) : null;

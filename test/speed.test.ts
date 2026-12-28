@@ -117,7 +117,7 @@ test("speed: a page counts where its time went: cold while the server is new, wh
 });
 
 test("speed: a route's cold, sync and start parts are shown beside it, and nothing when there are none", () => {
-  const row = (side: "server" | "cold" | "wait" | "start", n: number, ms: number) => ({ hour: 10 * HOUR, side, route: "/skribb/helse", n, ms, b: [0, 0, 0, 0, 0, 0, n] });
+  const row = (side: "server" | "cold" | "wait" | "start", n: number, ms: number) => ({ hour: 10 * HOUR, side, route: "/shop/helse", n, ms, b: [0, 0, 0, 0, 0, 0, n] });
   const out = String(speedPanels({ rows: [row("server", 3, 15000), row("cold", 2, 12000), row("wait", 1, 1200), row("start", 2, 5000)], now: 10 * HOUR + 60_000 }));
   assert.match(out, /cold 2×, 6 s on average · waited on sync 1×, 1\.2 s on average · waited on start 2×, 2\.5 s on average/);
   const plain = String(speedPanels({ rows: [row("server", 3, 300)], now: 10 * HOUR + 60_000 }));

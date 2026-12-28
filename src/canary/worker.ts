@@ -11,6 +11,7 @@ export {
   type HostedWorkerOptions,
   type HostedWorkerOptions as HostedCanaryWorkerOptions,
 } from "./hosted-worker.ts";
+export type { InstancePackFactory } from "./instance.ts";
 
 export function createWorker(module: WebAssembly.Module, auth: string | AuthAdapter) {
   const app = createWorkspaceApp(resolver(module), auth);

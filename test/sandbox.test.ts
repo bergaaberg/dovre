@@ -547,10 +547,10 @@ test("toolchain file: its last stage must be FROM dovre-sandbox; the tag changes
   assert.equal(toolchainWhy("FROM golang:1.25 AS go\nRUN true\nfrom --platform=linux/arm64 dovre-sandbox:latest\nCOPY --from=go /usr/local/go /usr/local/go\n"), undefined);
   assert.match(toolchainWhy("FROM dovre-sandbox AS a\nFROM ubuntu\n") ?? "", /must end on `FROM dovre-sandbox`.*`FROM ubuntu`/);
   assert.match(toolchainWhy("RUN true\n") ?? "", /no FROM line/);
-  const t = toolchainTag("/code/Skribb App", BASE_ID, "FROM dovre-sandbox\n");
-  assert.match(t, /^dovre-sandbox-skribb-app:[0-9a-f]{16}$/);
-  assert.notEqual(t, toolchainTag("/code/Skribb App", "b".repeat(64), "FROM dovre-sandbox\n"));
-  assert.notEqual(t, toolchainTag("/code/Skribb App", BASE_ID, "FROM dovre-sandbox\nRUN true\n"));
+  const t = toolchainTag("/code/Shop App", BASE_ID, "FROM dovre-sandbox\n");
+  assert.match(t, /^dovre-sandbox-shop-app:[0-9a-f]{16}$/);
+  assert.notEqual(t, toolchainTag("/code/Shop App", "b".repeat(64), "FROM dovre-sandbox\n"));
+  assert.notEqual(t, toolchainTag("/code/Shop App", BASE_ID, "FROM dovre-sandbox\nRUN true\n"));
   assert.equal(imageIdOf(IMAGE_JSON), BASE_ID);
   assert.equal(imageIdOf("[{\"id\":\"nope\"}]"), undefined);
   assert.equal(imageIdOf("not json"), undefined);
@@ -626,21 +626,21 @@ test("Apple container engine: a repo's toolchain is built from the file at the b
 test("stale toolchains: the same repo's other tags, never the new one, one in use, another repo's or the base", () => {
   const h = (c: string) => c.repeat(16);
   const list = JSON.stringify([
-    { configuration: { name: `docker.io/library/dovre-sandbox-skribb:${h("a")}` } },
-    { configuration: { name: `docker.io/library/dovre-sandbox-skribb:${h("b")}` } },
-    { configuration: { name: `dovre-sandbox-skribb:${h("c")}` } },
-    { configuration: { name: `docker.io/library/dovre-sandbox-skribb-web:${h("d")}` } },
+    { configuration: { name: `docker.io/library/dovre-sandbox-shop:${h("a")}` } },
+    { configuration: { name: `docker.io/library/dovre-sandbox-shop:${h("b")}` } },
+    { configuration: { name: `dovre-sandbox-shop:${h("c")}` } },
+    { configuration: { name: `docker.io/library/dovre-sandbox-shop-web:${h("d")}` } },
     { configuration: { name: "docker.io/library/dovre-sandbox:latest" } },
-    { configuration: { name: "docker.io/library/dovre-sandbox-skribb:latest" } },
+    { configuration: { name: "docker.io/library/dovre-sandbox-shop:latest" } },
     {},
   ]);
-  assert.deepEqual(staleToolchains(list, `dovre-sandbox-skribb:${h("a")}`, [`dovre-sandbox-skribb:${h("b")}`]), [`dovre-sandbox-skribb:${h("c")}`]);
-  assert.deepEqual(staleToolchains("not json", `dovre-sandbox-skribb:${h("a")}`, []), []);
+  assert.deepEqual(staleToolchains(list, `dovre-sandbox-shop:${h("a")}`, [`dovre-sandbox-shop:${h("b")}`]), [`dovre-sandbox-shop:${h("c")}`]);
+  assert.deepEqual(staleToolchains("not json", `dovre-sandbox-shop:${h("a")}`, []), []);
 });
 
 test("Apple container engine: after a toolchain build, the repo's older images and folders go, unless a box still uses one (#232)", async () => {
   const root = mkdtempSync(join(tmpdir(), "dovre-box-"));
-  const repo = join(root, "skribb");
+  const repo = join(root, "shop");
   mkdirSync(join(repo, ".dovre"), { recursive: true });
   const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).trim();
   git("init", "-q");
@@ -655,7 +655,7 @@ test("Apple container engine: after a toolchain build, the repo's older images a
   const tokenFile = join(root, "token");
   writeFileSync(tokenFile, "sk-ant-oat01-test\n", { mode: 0o600 });
   const other = `dovre-sandbox-web:${"e".repeat(16)}`;
-  const old = `dovre-sandbox-skribb:${"0".repeat(16)}`;
+  const old = `dovre-sandbox-shop:${"0".repeat(16)}`;
   const have = new Set([`docker.io/library/${old}`, `docker.io/library/${other}`]);
   const deleted: string[] = [];
   const exec = withNet(async (_bin, args) => {

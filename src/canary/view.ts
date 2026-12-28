@@ -182,7 +182,7 @@ export function renderWorkspacePage(
     if (inspect) return html`<div class="cx-inspect">
       <div class="${inspect.source.layout === "board" ? "cx-board" : inspect.source.layout === "timeline" ? "cx-timeline" : "cx-list"}">${groups}</div>
       <article id="cx-record" tabindex="0" aria-labelledby="cx-title">
-        <small>${views.get("packs " + v.pack)?.title} · ${v.sections[0].title}</small>
+        <small>${views.get("packs " + v.pack)?.title}${v.sections[0] ? html` · ${v.sections[0].title}` : ""}</small>
         <h1 id="cx-title">${v.title}</h1><p>${v.summary}</p>
         ${long ? actions() : ""}
         ${v.blocks?.length

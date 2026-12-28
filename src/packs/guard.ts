@@ -96,7 +96,7 @@ const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
  * The classes that make a selector's subject the pack's: those on the subject and on its ancestors,
  * each compound read outside :is(), :not(), :has() and attribute values. A sibling's classes don't
  * count (`.av ~ .panel` styles core's panel), but the ancestors of a sibling are the subject's too
- * (`.skribb * + .buttons` stays inside `.skribb`).
+ * (`.shop * + .buttons` stays inside `.shop`).
  */
 function ownerClasses(sel: string): string[] {
   let s = sel;

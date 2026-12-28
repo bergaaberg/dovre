@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
 import { createHostedWorker, type HostedBindings } from "../src/canary/hosted-worker.ts";
+import type { InstancePackFactory } from "../src/canary/instance.ts";
 import { d1Kv } from "../src/canary/persistence.ts";
-import { REPORT_NAMES, type SkribbRpc } from "../src/canary/skribb.ts";
+import { currentActor } from "../src/actor.ts";
 import { openDb } from "../src/db.ts";
-import { reports } from "./skribb-ops.ts";
 
 const b64url = (data: string | Uint8Array) =>
   Buffer.from(data).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -30,19 +30,34 @@ async function makeJwtSigner(kid: string, issuer: string, aud: string) {
   return { jwksFetch, sign };
 }
 
-/** Skribb's RPC entrypoint, as the hosted Worker is given it, with each operator write recorded. */
-function fakeOps() {
-  const all = reports();
-  const writes: unknown[][] = [];
+type Shop = { open: boolean; broken: string[]; writes: unknown[][] };
+
+/** An instance's own pack: a shop behind the `SHOP` binding, that can be closed and whose machines break. */
+const shopPack: InstancePackFactory = ({ env, now }) => {
+  const shop = env.SHOP as Shop;
+  let seen = { open: false, broken: [] as string[] };
   return {
-    all,
-    writes,
-    ops: {
-      ...Object.fromEntries(REPORT_NAMES.map((name) => [name, async () => all[name]])),
-      suspender: async (...args: unknown[]) => { writes.push(args); return { outcome: "ok" }; },
-    } as SkribbRpc,
+    id: "shop",
+    refresh: async () => { seen = structuredClone({ open: shop.open, broken: shop.broken }); },
+    pack: () => ({
+      id: "shop", name: "Shop", icon: "chart", about: "A shop.", summary: seen.open ? "Open" : "Closed",
+      defaultClicks: { "shop.toggle": "twice" },
+      entries: [{
+        id: "front", title: "Front door", note: seen.open ? "Open" : "Closed", detail: "The door", group: "Doors",
+        actions: [{ id: "toggle", op: "shop.toggle", label: "Toggle", question: "Toggle the door?", writeKind: "shop.toggle", version: seen.open ? "open" : "closed" }],
+      }],
+      contributions: {
+        packId: "shop",
+        attention: seen.broken.map((m) => ({ id: `shop-${m}`, dedupeKey: `shop:${m}`, kind: "failed_checks" as const, title: `${m} broke`, timestamp: now(), command: "packs shop" })),
+      },
+    }),
+    act: async (input) => {
+      shop.writes.push([input.op, input.command, currentActor()?.email]);
+      shop.open = !shop.open;
+      return { ok: true, message: "Toggled." };
+    },
   };
-}
+};
 
 test("d1Kv persists values, supports delete, and expires TTL rows", async () => {
   const db = openDb({ path: ":memory:" });
@@ -79,25 +94,24 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   const { jwksFetch, sign } = await makeJwtSigner("wk1", issuer, aud);
   const aliceJwt = await sign({ email: "alice@example.com" });
 
-  const skribb = fakeOps();
-  const env: HostedBindings = {
+  const shop: Shop = { open: true, broken: ["till"], writes: [] };
+  const env = {
     DB: db.DB,
     CF_ACCESS_TEAM: "team",
     CF_ACCESS_AUD: aud,
     ALLOWED_EMAILS: "alice@example.com",
     CANARY_REPOS: "owner/app",
     REPO_OWNERS: "owner",
-    SKRIBB: skribb.ops,
+    SHOP: shop,
   };
-  const worker = createHostedWorker({ wasm, authOverrides: { fetchFn: jwksFetch } });
+  const worker = createHostedWorker({ wasm, packs: [shopPack], authOverrides: { fetchFn: jwksFetch } });
 
   const authHeaders = { "cf-access-jwt-assertion": aliceJwt };
   assert.equal((await worker.fetch(new Request("https://dovre.example.com/"), env)).status, 404);
   for (const path of [
     "/?skin=workbench",
-    "/api/view?q=packs+skribb",
-    "/api/view?q=packs+skribb+tab+revenue",
-    "/api/view?q=packs+skribb+accounts+--type+publication+--view+active",
+    "/api/view?q=packs+shop",
+    "/api/view?q=packs+shop+show+front",
     "/api/view?q=packs+tasks",
   ]) {
     const res = await worker.fetch(new Request("https://dovre.example.com" + path, { headers: authHeaders }), env);
@@ -134,7 +148,7 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   assert.equal(createTaskRes.status, 303);
   assert.match(createTaskRes.headers.get("location") ?? "", /act=ok/);
 
-  // POST /act toggles a Skribb account via SKRIBB service binding.
+  // POST /act reaches the instance's pack, as whoever is signed in, and the page after it is fresh.
   const toggleRes = await worker.fetch(
     new Request("https://dovre.example.com/act", {
       method: "POST",
@@ -144,20 +158,22 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
         "content-type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({
-        command: "packs skribb show acct-ola",
-        actionId: "pause-ola",
-        op: "skribb.account.toggle",
-        version: "active",
+        command: "packs shop show front",
+        actionId: "toggle",
+        op: "shop.toggle",
+        version: "open",
       }),
     }),
     env,
   );
   assert.equal(toggleRes.status, 303);
   assert.match(toggleRes.headers.get("location") ?? "", /act=ok/);
-  assert.deepEqual(skribb.writes, [["alice@example.com", { writerId: "ola" }]]);
+  assert.deepEqual(shop.writes, [["shop.toggle", "packs shop show front", "alice@example.com"]]);
+  const after = await worker.fetch(new Request("https://dovre.example.com/api/view?q=packs+shop+show+front", { headers: authHeaders }), env);
+  assert.equal(((await after.json()) as { summary: string }).summary, "Closed");
 
   const actions = await recentActions(db.DB, 5);
-  assert.equal(actions[0]!.kind, "skribb.account.toggle");
+  assert.equal(actions[0]!.kind, "shop.toggle");
   assert.equal(actions[0]!.actor, "alice@example.com");
   assert.equal(actions[1]!.kind, "tasks.create");
   assert.equal(actions[1]!.actor, "alice@example.com");
@@ -167,9 +183,7 @@ test("createHostedWorker serves Access-protected views, persists prefs/actions, 
   assert.equal(tick1.refreshed, true);
   assert.equal(tick1.notified, 0);
 
-  const feed = skribb.all.helse.feed;
-  assert.ok("data" in feed);
-  feed.data.provisioningFailures.push({ handle: "new-fail", hostname: "new.skribb.no", step: "seed", error: "boom", attempts: 1, updatedAt: "2026-12-27T10:05:00Z" });
+  shop.broken.push("scale");
   const tick2 = await worker.scheduled({}, env);
   assert.equal(tick2.refreshed, true);
   assert.equal(tick2.notified, 1);

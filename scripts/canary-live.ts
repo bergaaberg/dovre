@@ -113,7 +113,7 @@ async function seedTasksIfEmpty(store: ReturnType<typeof createTasksStore>, repo
   const review = await store.create({ title: "Audit 1C confirmation cards", kind: "task", status: "next", priority: "high", repo, notes: "Check desktop and mobile spacing." }, "");
   await store.upsertRun({ taskId: review.id, status: "handed-off", repo, agent: "claude", pr: `https://github.com/${repo}/pull/671`, startedAt: now - 40 * 60_000, updatedAt: now - 5 * 60_000 });
   await store.create({ title: "Fix header wrapping on narrow phones", kind: "bug", status: "doing", priority: "urgent", repo, due: new Date(now - 86400_000).toISOString().slice(0, 10) }, "");
-  await store.create({ title: "Adopt --cx-* tokens for Skribb pilot", kind: "adr", status: "next", priority: "normal", repo }, "");
+  await store.create({ title: "Adopt --cx-* tokens for the first pilot", kind: "adr", status: "next", priority: "normal", repo }, "");
   await store.create({ title: "Wait for D1 staging credentials", kind: "task", status: "waiting", priority: "normal", repo, waitingOn: "Cloudflare" }, "");
   await store.create({ title: "Explore keyboard chord for skin toggle", kind: "task", status: "inbox", priority: "low", private: true }, "");
 }

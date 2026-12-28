@@ -17,7 +17,6 @@ await build({
       import tasksWasm from "./tasks.wasm";
       import { createWorker, createHostedWorker } from "./src/canary/worker.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
-      import { skribbCanaryPack } from "./src/canary/skribb.ts";
       import { workspace } from "./src/canary/pack.ts";
       import { resolver } from "./src/canary/resolve.ts";
       import { renderSurface } from "./src/canary/render-surface.ts";
@@ -112,12 +111,12 @@ await build({
           if ((await hosted.fetch(new Request("https://canary.example.com/"))).status !== 404) throw Error("hosted missing");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "svc" } }))).status !== 404) throw Error("hosted svc");
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "alice@example.com" } }))).status !== 200) throw Error("hosted user");
-          const skribbLocal = skribbCanaryPack({ runtime: "local", envelope: { state: "offline", reason: "no binding" } });
-          if (skribbLocal.execution !== "hosted-only") throw Error("skribb local");
-          const hostedWorker = createHostedWorker({ wasm, tasksWasm, plugins });
+          let reads = 0;
+          const shop = () => ({ id: "shop", refresh: async () => { reads++; }, pack: () => ({ id: "shop", name: "Shop", icon: "chart", about: "A shop.", entries: [] }) });
+          const hostedWorker = createHostedWorker({ wasm, tasksWasm, plugins, packs: [shop] });
           if ((await hostedWorker.fetch(new Request("https://canary.example.com/"), {})).status !== 404) throw Error("hosted worker closed");
           const tick = await hostedWorker.scheduled({}, {});
-          if (!tick.refreshed || tick.notified !== 0) throw Error("hosted worker scheduled");
+          if (!tick.refreshed || tick.notified !== 0 || reads !== 2) throw Error("hosted worker scheduled");
         }
       };
     `,

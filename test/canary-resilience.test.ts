@@ -59,7 +59,7 @@ test("statusView reports source health metrics, relative age, and refresh action
       git: { id: "git", label: "Commits", state: "ok", data: null, updatedAt: now - 10_000, lastAttemptAt: now, error: null, generation: 1 },
       github: { id: "github", label: "GitHub", state: "stale", data: null, updatedAt: now - 120_000, lastAttemptAt: now, error: "rate limited", generation: 2 },
       deploys: { id: "deploys", label: "Deploys", state: "error", data: null, updatedAt: null, lastAttemptAt: now, error: "502", generation: 1 },
-      skribb: { id: "skribb", label: "Skribb", state: "offline", data: null, updatedAt: null, lastAttemptAt: null, error: null, generation: 0 },
+      shop: { id: "shop", label: "Shop", state: "offline", data: null, updatedAt: null, lastAttemptAt: null, error: null, generation: 0 },
     },
     { now, refreshEnabled: true },
   );
