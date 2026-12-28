@@ -69,11 +69,12 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
 
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
     const active = getActiveCheckout();
+    const repo = activeRepo;
     packs.push(
       commitsPack(
         gitLog,
         active?.label ?? activeRepo,
-        opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(activeRepo, sha) : undefined,
+        opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(repo, sha) : undefined,
       ),
     );
 
@@ -239,7 +240,10 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     const clean = repo.trim().toLowerCase();
     const target = checkouts.find((c) => c.repo === clean);
     if (!target) return false;
-    activeRepo = target.repo;
+    if (activeRepo !== target.repo) {
+      activeRepo = target.repo;
+      store.invalidate("git");
+    }
     await store.refresh("git");
     return true;
   }

@@ -70,7 +70,7 @@ function gitLog(checkout: CheckoutTarget): string {
       { encoding: "utf8", timeout: 5000 },
     );
   } catch {
-    return "";
+    throw new Error("Could not read the checkout’s Git history.");
   }
 }
 
