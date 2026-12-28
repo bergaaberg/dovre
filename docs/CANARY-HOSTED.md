@@ -44,20 +44,22 @@ Set only the secrets you use:
 
 ```bash
 wrangler secret put GITHUB_TOKEN       # GitHub reads & waiting deploys
-wrangler secret put SKRIBB_OPS_SECRET  # Optional bearer token for SKRIBB /ops/*
 wrangler secret put VAPID_PUBLIC_KEY   # Optional Web Push for cron alerts
 wrangler secret put VAPID_PRIVATE_KEY
 wrangler secret put VAPID_SUBJECT      # e.g. mailto:ops@example.com
 ```
 
-## 5. Wire an optional `SKRIBB` service binding
+## 5. Add your own packs
 
-Uncomment the `services` block in `wrangler.jsonc` to bind `SKRIBB`.
+A pack for an app of yours lives in your instance's repository, never in this one. Pass them to the Worker:
 
-- **RPC `Ops` entrypoint**: bind it and nothing more. `createHostedCanaryWorker` reads its six reports (`oversikt`, `helse`, `skribenter`, `inntekt`, `vekst`, `domener`), reads one customer (`kunde`), one box of the mailbox (`postboks`), the status page (`status`), the email figures (`epost`), the sample mails (`eposter`), or Live, Visibility, AI and the image briefs (`puls`, `synlighet`, `ki`, `autocontentMedia`) when its page is opened, and writes as the operator Access verified (`src/canary/skribb/rpc.ts`, `rpc-writes.ts`). Neither customers nor mail are kept.
-- **HTTP `/ops/*` entrypoint**: `GET /ops/snapshot[?skip=vekst]` answers `{ generatedAt, reports: { <name>: { data } | { error } } }`, and `POST /ops/accounts/:id/status` takes `{ "status": "active" | "paused" }`. `GET /ops/customer?q=` answers as `Ops.kunde` does. The other writes are `POST /ops/accounts/:id/restore` (`{ "type": "writer" | "reader" }`), `POST /ops/accounts/:id/plan` (`{ "plan": "mer" }`, empty to remove it) and `POST /ops/email/unblock` (`{ "address" }`). The mailbox is `GET /ops/mailbox?box=inbox|archive|reports|addresses`, answered as `Ops.postboks` does, with the writes in `mailboxWrite` (`rpc-writes.ts`). The status page is `GET /ops/status`, answered as `Ops.status` does, with the writes in `incidentWrite`: they are public on status.skribb.no within the minute. Email is `GET /ops/email?hours=1|24|168|720`, answered as `Ops.epost` does, and `GET /ops/email/samples[/:id?example=]`, answered as `Ops.eposter` does. The other pages are `GET /ops/live?minutes=60|180&include=external|all` (`Ops.puls`), `GET /ops/visibility?days=7|28|90[&page=]` (`Ops.synlighet`), `GET /ops/ai` (`Ops.ki`) and `GET /ops/briefs?list=pending|attached|skipped|all` (`Ops.autocontentMedia`); `POST /ops/briefs` (`{ "handle", "slug", "status" }`) moves a brief.
+```ts
+import { packs } from "../my-instance/packs.ts"; // wherever yours are
 
-A report that fails says so on its tab. If it worked earlier, its last answer stays up, marked with the time it's from; a failure never shows as a zero.
+export default createHostedWorker({ wasm, packs });
+```
+
+[CANARY-SDK.md](CANARY-SDK.md#a-pack-in-your-own-repository) shows how one is made. Its service bindings go in the `services` block in `wrangler.jsonc` and its secrets through `wrangler secret put`; it reads both from `env`. The pack and the Worker must resolve `dovre` to the same checkout, because a write takes who is signed in from core's own module.
 
 ## 6. Connect your apps to Launchpad
 
@@ -82,4 +84,4 @@ pnpm dev        # runs wrangler build (builds resolve.wasm) + local dev server
 pnpm deploy     # applies remote D1 migrations, then deploys (run only when ready)
 ```
 
-Cron (`*/5 * * * *`) refreshes Skribb state and runs `createCanaryNotifier()` so standing alerts are suppressed on the first tick and only newly appeared alerts deliver via Web Push when VAPID keys are set.
+Cron (`*/5 * * * *`) refreshes every source and pack, and runs `createCanaryNotifier()` so standing alerts are suppressed on the first tick and only newly appeared alerts deliver via Web Push when VAPID keys are set.

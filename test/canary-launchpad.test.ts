@@ -35,7 +35,7 @@ test("apps come from APP_ bindings and URLs, and nothing else", () => {
     APP_SHOP_FLOOR_URL: "https://other.example.com",
     APP_EMPTY_URL: " ",
     APP_LABEL: "just text",
-    SKRIBB: fine,
+    OTHER_SERVICE: fine,
     app_lower: fine,
   };
   assert.deepEqual(appsFromEnv(env).map(({ id, name, via }) => ({ id, name, via })), [

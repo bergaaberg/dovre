@@ -47,7 +47,7 @@ test("guardHtml: broken markup and failed async fragments become a note, logged;
 
 test("scopeCss: a pack keeps rules for its own markup; rules that restyle core go, named", () => {
   const core = classesOf(STYLE);
-  for (const sel of [".av", ".av:hover", "a.av-card.bad", ".panel-body > .health-grid", ".skribb .item.bare > .below > * + .buttons", ":root:not([data-motion=\"always\"]) .av *", "body:has(.tab-gap) .av-say", ".av-face[data-scene=\"x\"]", ".d-add mark.cr-x"])
+  for (const sel of [".av", ".av:hover", "a.av-card.bad", ".panel-body > .health-grid", ".shop .item.bare > .below > * + .buttons", ":root:not([data-motion=\"always\"]) .av *", "body:has(.tab-gap) .av-say", ".av-face[data-scene=\"x\"]", ".d-add mark.cr-x"])
     assert.ok(ownsSelector(sel, core), sel);
   for (const sel of ["body", ":root", "html", "*", ".panel", ".item .line svg.pulse", ".av ~ .panel", ".av + .item", ".panel:has(.av)", ":is(.av) .panel", ".side:has(.av-face)", "div", "[data-x]"])
     assert.ok(!ownsSelector(sel, core), sel);

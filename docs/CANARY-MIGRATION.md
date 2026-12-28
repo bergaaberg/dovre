@@ -48,7 +48,7 @@ This document is inventory and migration planning only. Production `PACK_API` (`
 | Pack | `api` | Execution / Deps | Key hooks & features | Canary fit & blockers |
 |---|---|---|---|---|
 | `tasks` | `"2.11"` | `any`, `db` (`tasks_*`), `replaces: ["todo"]`, `uses`, `rex: true` | `styles`, `routes`, `refresh`, `needs`, `writes`, `publish`, client `script`, quick-add parser, private-vs-shared `ctx.viewer()` scoping | **Best first complex follow-up.** Exercises persistence, board/list/detail views, typed filters, mutations, privacy scoping, `replaces`, and Rex launch. |
-| `skribb` | `"2.6"` | `hosted-only`, `SKRIBB` binding | `styles`, `routes`, `refresh`, `writes`, `tools/lookups`, `publish`, multi-tab ops dashboards, customer/money two-click writes | **Best second complex follow-up.** Stress-tests dense metrics/charts, hosted service bindings, multi-tab navigation, and high-stakes confirmed writes. |
+| a private ops pack | `"2.6"` | `hosted-only`, service binding | `styles`, `routes`, `refresh`, `writes`, `tools/lookups`, `publish`, multi-tab ops dashboards, customer/money two-click writes | **Best second complex follow-up.** Stress-tests dense metrics/charts, hosted service bindings, multi-tab navigation, and high-stakes confirmed writes. |
 | `inbox` | `"2.6"` | `hosted-only`, binding | `styles`, `routes`, `refresh`, `writes`, `publish` | Good hosted queue/detail candidate after `tasks`. |
 | `topo` | `"2.13"` | `any` | `styles`, `routes`, `refresh`, `needs`, `slots`, `writes`, `tools/lookups`, `publish` | Needs graph/canvas visualization beyond `#639` blocks. |
 | `logs` | `"2.6"` | `db`, binding | `tools/lookups` | Streaming/query-centric; benefits from `OperationSpec` typed filters. |
@@ -77,8 +77,8 @@ This document is inventory and migration planning only. Production `PACK_API` (`
 - **Why:** Exercises nearly every non-trivial app capability in one pack: D1 persistence (`tasks_*` tables), board/list/detail layouts, typed filter/sort operations, quick-add mutations, `replaces: ["todo"]`, Rex launch (`rex: true`), and **per-viewer privacy scoping** (`ctx.viewer()` ensuring private tasks never leak into lookups, feeds, or shared views).
 - **What it proves:** Whether `OperationSpec` + `ActionDescriptor[]` + `createSnapshotStore()` can replace bespoke HTML/JS routes without sacrificing speed, privacy, or keyboard-first workflow.
 
-### Complex follow-up 2: `skribb` (`dovre-home/packs/skribb`)
-- **Why:** Hosted-only ops cockpit over the `SKRIBB` service binding with dense multi-tab views, historical trends/charts, customer/money two-click writes, and non-trivial user-segment tables.
+### Complex follow-up 2: a private ops cockpit (in its instance's repository)
+- **Why:** Hosted-only ops cockpit over a service binding with dense multi-tab views, historical trends/charts, customer/money two-click writes, and non-trivial user-segment tables.
 - **What it proves:** Whether `#639` needs a declarative chart primitive (time series / stacked bars / funnel) and how `hosted-only` service bindings plug into `#640`'s snapshot store.
 
 ## 4. Compatibility, Zero-Duplication, Testing & Fallback Plan

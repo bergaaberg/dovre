@@ -32,9 +32,6 @@ export type ActionHandler = (
   view: View,
 ) => Promise<ActionResult>;
 
-/** @deprecated Use `ActionHandler`. Kept temporarily for untouched Skribb pack files. */
-export type CanaryActionHandler = ActionHandler;
-
 export type ActionConfig = {
   handle: ActionHandler;
   db?: D1;
