@@ -101,6 +101,7 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 
 - The factory runs once per Worker copy, so what the pack keeps lives in the closure. `env` is the Worker's bindings, vars and secrets.
 - `refresh()` reads: before the first page, on every background refresh, on cron and after a successful write. One that throws, or takes over 15 seconds, is logged and the pack is shown as it stands.
-- `pack()` only builds, from what `refresh()` kept. If it throws, the pack says it's unavailable and the others stay. What it puts in `contributions` shows on Now, and cron pushes what's new there.
+- `pack()` only builds, from what `refresh()` kept. If it throws, the pack says it's unavailable and the others stay. What it puts in `contributions` shows on Now, and Signals keeps it and rings for it (`docs/CANARY-HOSTED.md`).
 - `act()` gets the pack's actions, the ops that start with `<id>.`, after core has checked the view, the version and the fields. Core logs them and refreshes everything after one that worked. `currentActor()` is who's signed in.
-- The IDs `tasks`, `deploys`, `db` and `system` are core's.
+- When the pack can't read its app, it sets `stale: true` in `contributions`. Signals then keeps what it flagged earlier instead of clearing it.
+- The IDs `tasks`, `deploys`, `db`, `system` and `signals` are core's.

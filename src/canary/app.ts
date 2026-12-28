@@ -18,11 +18,19 @@ import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
 import type { ShellPrefs } from "./prefs.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
+import { attachPush, isPushPost, type PushConfig } from "./push.ts";
 import type { CommandEngine } from "./resolve.ts";
 import { createSurfaceRegistry, type SurfaceRegistry } from "./surface-registry.ts";
 import { renderWorkspacePage, normalizeSkin, type CheckoutSwitcher } from "./view.ts";
 
 type ResolverFn = CommandEngine | ((routes: string[], input: string) => string | undefined);
+
+export type AppVariables = {
+  clicks: Map<string, string>;
+  viewer: string;
+  authMode: AuthMode;
+  publicOrigin?: string;
+};
 
 /** Canary HTTP app supporting local token auth (default) or hosted Access/OIDC auth. */
 export function createWorkspaceApp(
@@ -35,6 +43,7 @@ export function createWorkspaceApp(
   prefs?: ShellPrefs,
   surfaces?: SurfaceRegistry,
   plugins?: readonly Plugin[],
+  push?: PushConfig,
 ) {
   const mergedSurfaces = (() => {
     if (!surfaces && !plugins?.length) return undefined;
@@ -60,23 +69,16 @@ export function createWorkspaceApp(
       options: host.checkouts().map((c) => ({ repo: c.repo, label: c.label ?? c.repo })),
     };
   };
-  const app = new Hono<{
-    Variables: {
-      clicks: Map<string, string>;
-      viewer: string;
-      authMode: AuthMode;
-      publicOrigin?: string;
-    };
-  }>();
+  const app = new Hono<{ Variables: AppVariables }>();
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
-    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    c.header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     const isRexPost = desk && c.req.method === "POST" && c.req.path === "/rex";
     const isActPost = act && c.req.method === "POST" && c.req.path === "/act";
     const isCheckoutPost = hasSwitcher && c.req.method === "POST" && c.req.path === "/checkout";
     const isFormatPost = c.req.method === "POST" && c.req.path === "/api/format";
-    const action = isRexPost || isActPost || isCheckoutPost || isFormatPost;
+    const action = isRexPost || isActPost || isCheckoutPost || isFormatPost || (push && c.req.method === "POST" && isPushPost(c.req.path));
     if (!action && !["GET", "HEAD"].includes(c.req.method)) return c.notFound();
     const res = await auth.authenticate(c.req.raw, new URL(c.req.url));
     if (res.kind === "login") {
@@ -154,6 +156,7 @@ export function createWorkspaceApp(
       return c.redirect("/?" + query, 303);
     });
   }
+  if (push) attachPush(app, push);
   if (liveHub) attachLiveEvents(app, liveHub, auth.mode === "hosted" ? { pollMs: 2_000 } : {});
   app.get("/canary.js", c => c.body(navigation, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/canary.css", c => c.body(CANARY_STYLE, 200, { "Content-Type": "text/css; charset=utf-8" }));
@@ -287,6 +290,7 @@ export function createWorkspaceApp(
           switcherOf(),
           "resolve" in resolve ? resolve : undefined,
           mergedSurfaces,
+          Boolean(push),
         ),
         view ? 200 : 400,
       );

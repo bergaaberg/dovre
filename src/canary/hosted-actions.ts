@@ -14,6 +14,8 @@ export type HostedActionDeps = {
   tasks?: TasksStore;
   /** The instance's pack that does an op, when one does (`instance.ts`). */
   instance?: (op: string) => ActionHandler | undefined;
+  /** Mute, unmute and resolve on Signals. */
+  signals?: ActionHandler;
   /** The read-only SQL runner (`db.query`). */
   database?: ActionHandler;
   /** The search box on Logs (`logs.search`), which only opens a page. */
@@ -88,7 +90,7 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
       return deps.logs(input, descriptor, view);
     }
 
-    const act = deps.instance?.(input.op);
+    const act = input.op.startsWith("signals.") ? deps.signals : deps.instance?.(input.op);
     if (act) {
       const res = await act(input, descriptor, view);
       if (res.ok) await deps.onMutate?.();

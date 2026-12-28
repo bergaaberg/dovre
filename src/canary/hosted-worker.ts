@@ -5,7 +5,7 @@
  */
 import { recentActions } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
-import { sendPush, vapidOf } from "../push.ts";
+import { vapidOf } from "../push.ts";
 import { createGhe, loadDeploys, type Deploy, type Ghe } from "../sources/ghe.ts";
 import { createWorkspaceApp } from "./app.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
@@ -13,8 +13,7 @@ import { createWorkspaceHost, type WorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
 import { createInstancePacks, type InstancePackFactory, type InstancePacks } from "./instance.ts";
 import { type AppOps, appsFromEnv, createAppsReader, launchpadContributions, type AppStatus } from "./launchpad.ts";
-import { createNotifier } from "./notifications.ts";
-import type { Pack } from "./pack.ts";
+import { type Pack, viewFor } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
 import { createDbPluginBundle } from "./plugins/db.ts";
@@ -22,7 +21,8 @@ import { parquetPlugin } from "./plugins/parquet.ts";
 import { r2ParquetSource, type R2Bucket } from "./plugins/parquet-sources.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
-import { createTasksEngine, createTasksStore } from "./tasks.ts";
+import { createSignals, type Signals } from "./signals.ts";
+import { createTasksEngine, createTasksStore, isOpenTask } from "./tasks.ts";
 import { createLogsReader, searchLogs, workerLogsPlugin } from "./worker-logs.ts";
 
 export type HostedBindings = {
@@ -89,7 +89,8 @@ export type HostedWorkerOptions = {
 type Runtime = {
   app: ReturnType<typeof createWorkspaceApp>;
   host: WorkspaceHost;
-  notifier: ReturnType<typeof createNotifier>;
+  signals?: Signals;
+  openTasks: () => Promise<number | undefined>;
   refreshAll: () => Promise<void>;
   maybeRevalidate: (ctx?: unknown) => void;
   instance: InstancePacks;
@@ -189,7 +190,12 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
 
     const instance = createInstancePacks(opts.packs ?? [], { env, now });
     let customPacks: readonly Pack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
-    await instance.refresh();
+    const timeZone = opts.timeZone ?? env.TZ_NAME ?? "UTC";
+    const vapid = vapidOf(env);
+    const signals = env.DB
+      ? createSignals({ db: env.DB, vapid, timeZone, now, fetchFn: opts.fetchFn, opens: (command) => Boolean(viewFor(host.current(), command)) })
+      : undefined;
+    await Promise.all([instance.refresh(), signals?.load()]);
 
     const ghe = env.GITHUB_TOKEN
       ? createGhe({ host: env.GHE_HOST || "github.com", token: env.GITHUB_TOKEN, fetchFn: opts.fetchFn, now })
@@ -199,7 +205,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       repos,
       owners,
       label: opts.label ?? env.CANARY_LABEL,
-      timeZone: opts.timeZone ?? env.TZ_NAME ?? "UTC",
+      timeZone,
       now,
       engine,
       tasksEngine,
@@ -215,14 +221,15 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       apps: createAppsReader(appsFromEnv(env, opts.fetchFn), { now }),
       refreshActionEnabled: true,
       rexControlEnabled: false,
-      extraPacks: () => [...instance.packs(), ...customPacks],
+      extraPacks: () => [...(signals ? [signals.pack()] : []), ...instance.packs(), ...customPacks],
+      muted: signals?.muted,
     });
 
     let lastRefreshAt = now();
     let inFlightRefresh: Promise<void> | undefined;
 
     const refreshAll = async () => {
-      await instance.refresh();
+      await Promise.all([instance.refresh(), signals?.load()]);
       if (opts.extraPacks) customPacks = await opts.extraPacks(env);
       await host.refresh();
       lastRefreshAt = now();
@@ -243,6 +250,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       owners,
       tasks: tasksStore,
       instance: instance.handlerFor,
+      signals: signals?.act,
       database: dbBundle?.handleAction,
       logs: logs ? searchLogs : undefined,
       deploys: ghe && env.DB
@@ -266,12 +274,14 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       prefs,
       plugins?.length ? composePlugins(plugins).surfaces : undefined,
       plugins,
+      env.DB ? { db: env.DB, vapid, fetchFn: opts.fetchFn } : undefined,
     );
 
     return {
       app,
       host,
-      notifier: createNotifier({ engine }),
+      signals,
+      openTasks: async () => (await tasksStore?.list(""))?.tasks.filter(isOpenTask).length,
       refreshAll,
       maybeRevalidate,
       instance,
@@ -311,24 +321,15 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     ): Promise<{ refreshed: boolean; notified: number; delivered: number }> {
       const rt = await ensure(env);
       await rt.refreshAll();
-      const fresh = rt.notifier.observe([
+      if (!rt.signals) return { refreshed: true, notified: 0, delivered: 0 };
+      const apps = rt.host.statuses().apps;
+      const rang = await rt.signals.run([
         ...rt.instance.contributions(),
-        launchpadContributions((rt.host.statuses().apps?.data as AppStatus[] | null) ?? [], now()),
-      ]);
-      const vapid = env.DB ? vapidOf(env) : null;
-      let delivered = 0;
-      if (env.DB && vapid && fresh.length > 0) {
-        for (const note of fresh) {
-          const report = await sendPush({ db: env.DB, vapid, fetchFn: opts.fetchFn }, note, { now: now() }).catch(() => ({
-            sent: 0,
-            failed: 1,
-            dropped: 0,
-            total: 0,
-          }));
-          delivered += report.sent;
-        }
-      }
-      return { refreshed: true, notified: fresh.length, delivered };
+        { ...launchpadContributions((apps?.data as AppStatus[] | null) ?? [], now()), ...(apps?.error ? { stale: true } : {}) },
+      ], rt.openTasks);
+      // The open pages show what was just raised or cleared, without another round of reads.
+      await rt.host.refresh("tasks");
+      return { refreshed: true, ...rang };
     },
   };
 }

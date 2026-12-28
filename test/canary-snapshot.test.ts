@@ -76,7 +76,8 @@ test("snapshot store renders immediately, isolates failures, and distinguishes o
 
 test("snapshot store reports error without cache, coalesces overlapping refreshes, and discards post-stop results", async () => {
   let calls = 0;
-  let pending = deferred<string>();
+  let value = "v1";
+  let pending = deferred<void>();
   let fail = true;
   const events: string[][] = [];
   const store = createSnapshotStore({
@@ -89,7 +90,9 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
         load: async () => {
           calls++;
           if (calls === 1 && fail) throw new Error("boom");
-          return pending.promise;
+          const snapshot = value;
+          await pending.promise;
+          return snapshot;
         },
       },
     ],
@@ -102,20 +105,25 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
   assert.equal((store.current() as SourceStatus).data, null);
   const eventsAfterErr = events.length;
 
-  // Two overlapping refreshes coalesce into one in-flight call + one queued follow-up.
+  // Overlapping refreshes coalesce into one in-flight call + one queued follow-up.
   fail = false;
   const p1 = store.refresh("src");
-  const p2 = store.refresh("src");
+  // A write lands while the first read still holds the pre-write value.
+  value = "v2";
+  let afterWrite = "";
+  const p2 = store.refresh("src").then(() => { afterWrite = String(store.current().data); });
+  const p3 = store.refresh("src");
   assert.equal(calls, 2);
   const first = pending;
-  pending = deferred<string>();
-  first.resolve("v1");
-  await Promise.all([p1, p2]);
-  // Give the queued follow-up a tick to run and settle.
-  await new Promise((r) => setTimeout(r, 10));
+  pending = deferred<void>();
+  first.resolve();
+  await p1;
+  assert.equal(afterWrite, "");
   assert.equal(calls, 3);
-  pending.resolve("v2");
-  await new Promise((r) => setTimeout(r, 10));
+  pending.resolve();
+  await Promise.all([p2, p3]);
+  assert.equal(afterWrite, "v2");
+  assert.equal(calls, 3);
   assert.equal(store.statuses().src.data, "v2");
   assert.ok(events.length > eventsAfterErr);
 

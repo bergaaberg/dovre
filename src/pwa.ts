@@ -8,6 +8,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { html, raw } from "hono/html";
 import type { App } from "./env.ts";
+import { PUSH_WORKER } from "./push-worker.ts";
 import { MARK, RIDGE_ART, SPLASH_CSS } from "./ui/splash.ts";
 
 const asset = (name: string) => readFileSync(new URL(`../assets/${name}`, import.meta.url));
@@ -62,31 +63,7 @@ self.addEventListener("fetch", (e) => {
     }
   })());
 });
-// Web Push from a pack (the payload is {title, body, href, tag, tone}). A click goes only to a
-// path on this app: "/x", never "//host" or "/\\host".
-const here = (href) => typeof href === "string" && href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\") ? href : "/";
-self.addEventListener("push", (e) => {
-  let data = {};
-  try { data = e.data ? e.data.json() : {}; } catch { data = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(String(data.title || "Dovre"), {
-    body: String(data.body || ""),
-    icon: "/assets/icon-192.png",
-    badge: "/assets/icon-192.png",
-    tag: String(data.tag || "signal"),
-    renotify: true,
-    data: { href: here(data.href) },
-  }));
-});
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
-  const href = here(e.notification.data && e.notification.data.href);
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
-    const w = ws.find((w) => "focus" in w);
-    if (w) return w.navigate(href).then((n) => (n || w).focus(), () => w.focus());
-    return self.clients.openWindow ? self.clients.openWindow(href) : null;
-  }));
-});
-`;
+${PUSH_WORKER}`;
 
 /**
  * The page a window shows while the server starts (or when it's down): a progress bar, and a look
