@@ -150,6 +150,12 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
       }
     }
 
+    if (opts.packs) {
+      const shown = opts.packs.show(statuses, { now: at, taken: packs, ...(activeViewer ? { viewer: activeViewer } : {}) });
+      packs.push(...shown.packs);
+      contributions.push(...shown.contributions);
+    }
+
     return workspace(label, packs, () => {
       const home = projectHomeViews(unmuted(contributions, opts.muted?.()), {
         now: at,
@@ -232,6 +238,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
             isEmpty: (data: unknown) => (data as AppStatus[]).length === 0,
           }]
         : []),
+      ...(opts.packs?.sources(refreshMs) ?? []),
     ],
     build: (statuses) => build(statuses),
   });

@@ -4,6 +4,7 @@ import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
 import type { AppsReader } from "../launchpad.ts";
 import type { Pack, Workspace } from "../pack.ts";
+import type { PackRuntime } from "../pack-runtime.ts";
 import type { CommandEngine } from "../resolve.ts";
 import type { Plugin } from "../plugin.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
@@ -58,6 +59,8 @@ export type WorkspaceHostOptions = {
   tasksEngine?: TasksEngine;
   /** Optional unified Plugins contributing packs/surfaces. */
   plugins?: readonly Plugin[];
+  /** Packs from outside core (`contract.ts`). */
+  packs?: PackRuntime;
 };
 
 export type WorkspaceHost = {

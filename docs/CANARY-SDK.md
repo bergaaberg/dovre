@@ -105,3 +105,21 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - `act()` gets the pack's actions, the ops that start with `<id>.`, after core has checked the view, the version and the fields. Core logs them and refreshes everything after one that worked. `currentActor()` is who's signed in.
 - When the pack can't read its app, it sets `stale: true` in `contributions`. Signals then keeps what it flagged earlier instead of clearing it.
 - The IDs `tasks`, `deploys`, `db`, `system` and `signals` are core's.
+
+## Packs from outside core (draft)
+
+`src/canary/contract.ts` is the contract for a pack that core doesn't know about. It's private and will change. `src/canary/pack-runtime.ts` runs such packs, and `test/canary-contract.test.ts` has a whole one.
+
+| Stage | Hook | What it can reach |
+| --- | --- | --- |
+| Read | `sources.<name>.load(ctx)` | Its settings, tables and small state. Runs on the host's schedule. |
+| Show | `show({ sources, viewer, now })` | Nothing but its arguments. Synchronous, and called once per viewer. |
+| Write | `actions.<name>.run(ctx, input)` | The same as a read. Runs only after a confirmed `POST /act`. |
+
+- Wrap each source in `source()`, so `show` knows its type.
+- A source throws when it fails. Its last data stays, marked stale.
+- A page or record offers a write with `do: "<name>"`. The host names the operation, asks twice unless the action says `clicks: "once"`, logs the outcome and reads the pack's sources again.
+- `input.target` comes from the page the server built. Check it against the real thing before writing.
+- `viewer` is a verified email when hosted and missing locally.
+- A pack that throws, shows something invalid or can't run becomes a page that says why. Other packs carry on.
+- A pack links only to its own commands.

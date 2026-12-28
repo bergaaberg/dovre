@@ -1,0 +1,233 @@
+/**
+ * Runs packs written to `contract.ts`: their storage, settings, sources and actions, each kept apart
+ * from the others. Nothing here throws because of a pack; it shows that pack's failure instead.
+ */
+import type { D1 } from "../db.ts";
+import type { ActionHandler } from "./actions.ts";
+import { type ActionDescriptor, validateBlocks } from "./blocks.ts";
+import type { ActionUse, AnyPack, PackContext, PackShown } from "./contract.ts";
+import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
+import { type Pack, workspace } from "./pack.ts";
+import { type KvStore, applyPackMigrations, createMemoryKv, scopedKv } from "./persistence.ts";
+import { type PackContribution, projectHomeViews } from "./projections.ts";
+import type { SnapshotSource, SourceStatus } from "./snapshot.ts";
+
+const PACK_ID_RE = /^[a-z][a-z0-9-]*$/;
+const PART_RE = /^[a-z][a-z0-9_-]*$/;
+
+export type PackRuntimeOptions = {
+  packs: readonly AnyPack[];
+  runtime: RuntimeKind;
+  env?: Record<string, string | undefined>;
+  db?: D1;
+  kv?: KvStore;
+  now?: () => number;
+  log?: (line: string) => void;
+};
+
+export type PackRuntime = {
+  /** The packs' sources, for the host's snapshot store. */
+  sources(everyMs: number): SnapshotSource[];
+  /** Every pack as it is now. One that can't be shown is a page that says why. */
+  show(
+    statuses: Record<string, SourceStatus>,
+    at: { viewer?: string; now: number; taken: readonly Pack[] },
+  ): { packs: Pack[]; contributions: PackContribution[] };
+  /** Handles these packs' actions and passes any other on. */
+  handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
+};
+
+type Loaded = { def: AnyPack; ctx: PackContext; blocked?: string };
+
+const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
+/** Core calls the person at their own machine "local" in some places and nobody in others. A pack hears nobody. */
+const personOf = (viewer: string | undefined) => (!viewer || viewer === "local" ? {} : { viewer });
+const sourceId = (pack: string, key: string) => `${pack}:${key}`;
+
+/** The page a pack gets when it can't be shown. */
+function standIn(def: AnyPack, summary: string, why: string): Pack {
+  const page = (value: string) => ({
+    blocks: validateBlocks([{ kind: "properties", title: summary, fields: [{ label: "Why", value, tone: "warn" }] }]),
+  });
+  const base = { id: def.id, name: def.name, icon: def.icon, about: def.about, summary, entries: [] };
+  try {
+    return { ...base, page: page(why.slice(0, 300)) };
+  } catch {
+    // The reason can quote the very text that was refused.
+    return { ...base, page: page("The reason is in Dovre's log.") };
+  }
+}
+
+function describe(def: AnyPack, uses: readonly ActionUse[] | undefined): ActionDescriptor[] | undefined {
+  return uses?.map(({ do: name, ...use }) => {
+    if (!def.actions || !Object.hasOwn(def.actions, name)) throw new Error(`Unknown action "${name}"`);
+    const op = `${def.id}.${name}`;
+    return { ...use, op, writeKind: op };
+  });
+}
+
+function toPack(def: AnyPack, shown: PackShown): Pack {
+  const { entries = [], page, home: _home, ...rest } = shown;
+  return {
+    ...rest,
+    id: def.id,
+    name: def.name,
+    icon: def.icon,
+    about: def.about,
+    ...(def.shortcut ? { shortcut: def.shortcut } : {}),
+    entries: entries.map(({ actions, ...entry }) => ({ ...entry, ...(actions ? { actions: describe(def, actions) } : {}) })),
+    ...(page ? { page: { blocks: page.blocks, ...(page.actions ? { actions: describe(def, page.actions) } : {}) } } : {}),
+    defaultClicks: Object.fromEntries(
+      Object.entries(def.actions ?? {}).map(([name, a]) => [`${def.id}.${name}`, a.clicks ?? "twice"]),
+    ),
+  };
+}
+
+export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackRuntime> {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => console.error(line));
+  const kv = opts.kv ?? createMemoryKv({ now });
+  const loaded = new Map<string, Loaded>();
+  // `show` runs often, so a failure is logged when it starts or changes, not every time.
+  const said = new Map<string, string>();
+  const report = (id: string, why: string) => {
+    if (said.get(id) === why) return;
+    said.set(id, why);
+    log(`Pack ${id}: ${why}`);
+  };
+
+  async function load(def: AnyPack): Promise<Loaded> {
+    const settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
+    const ctx: PackContext = {
+      settings: Object.freeze(settings.values),
+      get db(): D1 {
+        if (!def.migrations?.length) throw new Error("A pack needs migrations to use the database.");
+        return opts.db!;
+      },
+      kv: scopedKv(kv, def.id),
+      now,
+      log: (line) => log(`Pack ${def.id}: ${line}`),
+    };
+    const blocked = async (): Promise<string | undefined> => {
+      if (!isExecutionAllowed(def.execution, opts.runtime)) {
+        return def.execution === "local-only" ? "It only runs on your own machine." : "It only runs hosted.";
+      }
+      for (const name of [...Object.keys(def.sources ?? {}), ...Object.keys(def.actions ?? {})]) {
+        if (!PART_RE.test(name)) return `"${name}" can't name a source or an action.`;
+      }
+      if (!settings.ok) return `It needs settings: ${settings.missing.join(", ")}.`;
+      if (!def.migrations?.length) return undefined;
+      if (!opts.db) return "It needs a database.";
+      try {
+        await applyPackMigrations(opts.db, def.id, def.migrations, { now });
+        return undefined;
+      } catch (err) {
+        return `Its tables couldn't be set up: ${messageOf(err)}`;
+      }
+    };
+    const why = await blocked();
+    if (why) report(def.id, why);
+    return { def, ctx, ...(why ? { blocked: why } : {}) };
+  }
+
+  for (const def of opts.packs) {
+    // Without an id of its own a pack has no page to say anything on.
+    if (!PACK_ID_RE.test(def.id) || loaded.has(def.id)) {
+      log(`Pack ${JSON.stringify(def.id)} is left out: its id is ${loaded.has(def.id) ? "taken" : "invalid"}.`);
+      continue;
+    }
+    loaded.set(def.id, await load(def));
+  }
+
+  function showOne(pack: Loaded, statuses: Record<string, SourceStatus>, at: { viewer?: string; now: number }) {
+    const { def } = pack;
+    const sources = Object.fromEntries(
+      Object.keys(def.sources ?? {}).map((key) => {
+        const s = statuses[sourceId(def.id, key)];
+        return [key, { state: s?.state ?? "idle", data: s?.data ?? null, error: s?.error ?? null, updatedAt: s?.updatedAt ?? null }];
+      }),
+    );
+    const shown = def.show({ sources, now: at.now, ...personOf(at.viewer) });
+    const failing = Object.values(sources).find((s) => s.state === "stale" || s.state === "error");
+    const contribution: PackContribution = {
+      ...shown.home,
+      packId: def.id,
+      packName: def.name,
+      stale: Boolean(failing),
+      ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
+    };
+    const built = toPack(def, shown);
+    // A workspace of its own: whatever the real one would refuse, it refuses here first.
+    workspace(def.name, [built], () => {
+      const home = projectHomeViews([contribution], { now: at.now, timeZone: "UTC" });
+      return [home.now, home.today, home.needs];
+    });
+    return { built, contribution };
+  }
+
+  return {
+    sources: (everyMs) =>
+      [...loaded.values()].flatMap(({ def, ctx, blocked }) =>
+        Object.entries(def.sources ?? {}).map(([key, source]) => ({
+          id: sourceId(def.id, key),
+          label: `${def.name}: ${source.label ?? key}`,
+          enabled: !blocked,
+          intervalMs: everyMs > 0 ? (source.everyMs ?? everyMs) : 0,
+          ...(source.staleMs !== undefined ? { staleMs: source.staleMs } : {}),
+          load: async () => source.load(ctx),
+          ...(source.isEmpty ? { isEmpty: (data: unknown) => source.isEmpty!(data) } : {}),
+        })),
+      ),
+
+    show(statuses, at) {
+      const packs: Pack[] = [];
+      const contributions: PackContribution[] = [];
+      const ids = new Set(at.taken.map((p) => p.id));
+      const keys = new Set(["h", "y", "x", ...at.taken.map((p) => p.shortcut)]);
+      for (const pack of loaded.values()) {
+        const { def } = pack;
+        if (ids.has(def.id)) {
+          report(def.id, "left out, because Dovre has a pack with that id.");
+          continue;
+        }
+        if (pack.blocked) {
+          packs.push(standIn(def, "Not running", pack.blocked));
+          continue;
+        }
+        try {
+          const { built, contribution } = showOne(pack, statuses, at);
+          // The first pack to ask for a key gets it.
+          if (built.shortcut && keys.has(built.shortcut)) delete built.shortcut;
+          else keys.add(built.shortcut);
+          packs.push(built);
+          contributions.push(contribution);
+          said.delete(def.id);
+        } catch (err) {
+          report(def.id, messageOf(err));
+          packs.push(standIn(def, "Can't be shown", messageOf(err)));
+        }
+      }
+      return { packs, contributions };
+    },
+
+    handler: (refresh, others) => async (input, descriptor, view) => {
+      const dot = descriptor.op.indexOf(".");
+      const pack = loaded.get(descriptor.op.slice(0, dot));
+      const name = descriptor.op.slice(dot + 1);
+      if (!pack || view.pack !== pack.def.id) {
+        return others ? others(input, descriptor, view) : { ok: false, message: `Unsupported action: ${descriptor.op}` };
+      }
+      const action = pack.def.actions && Object.hasOwn(pack.def.actions, name) ? pack.def.actions[name] : undefined;
+      if (!action || pack.blocked) return { ok: false, message: "Action is no longer available." };
+      const res = await action.run(pack.ctx, {
+        target: descriptor.target ?? {},
+        fields: input.fields,
+        version: input.version,
+        ...personOf(input.viewer),
+      });
+      // Also after a refusal: that usually means the page was behind.
+      await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(pack.def.id, key))));
+      return { ok: res.ok, message: res.message, ...(res.next ? { next: res.next } : {}) };
+    },
+  };
+}
