@@ -159,9 +159,18 @@ export function createSnapshotStore<TView>(opts: {
 
   function rebuildAndPublish(changedSource?: string): void {
     const statuses = snapshotStatuses();
-    const nextView = opts.build(statuses, scope);
-    cachedView = nextView;
-    const nextSig = sigFn(nextView, statuses);
+    let nextSig: string;
+    try {
+      const nextView = opts.build(statuses, scope);
+      nextSig = sigFn(nextView, statuses);
+      cachedView = nextView;
+    } catch (err) {
+      // A projection failure is independent of the source read. Keep the last
+      // complete view on background refresh, and retry on the next rebuild.
+      if (!lastSig) throw err;
+      console.error("Workspace rebuild failed. Keeping the previous snapshot:", err);
+      return;
+    }
     if (nextSig !== lastSig) {
       lastSig = nextSig;
       if (!stopped) {

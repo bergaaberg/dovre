@@ -154,6 +154,27 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
   assert.equal(lateStore.statuses().slow.data, null);
 });
 
+test("a projection failure keeps the last view without blaming the successful read", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  let value = 0;
+  const store = createSnapshotStore({
+    scope: { repos: ["owner/web"], activeRepo: "owner/web" },
+    sources: [{ id: "data", label: "Data", load: async () => ++value }],
+    build: (s) => {
+      if (s.data.data === 2) throw new Error("broken projection");
+      return s.data.data;
+    },
+  });
+  await store.refresh();
+  await store.refresh();
+  assert.equal(store.current(), 1);
+  assert.equal(store.statuses().data.state, "ok");
+  assert.equal(store.statuses().data.data, 2);
+  assert.equal(log.mock.callCount(), 1);
+  await store.refresh();
+  assert.equal(store.current(), 3);
+});
+
 test("a text that only grows older is not a change, but anything else in it is", async () => {
   let at = 0;
   let note = "Ada";
