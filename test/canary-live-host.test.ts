@@ -165,3 +165,25 @@ test("POST /act mutates a task, refreshes host, and updates subsequent views", a
   assert.match(JSON.stringify(tasksView), /Live created task/);
   assert.match(JSON.stringify(tasksView), new RegExp(lbl));
 });
+
+test("a change visible only to the task owner still publishes once", async () => {
+  const db = openDb({ path: ":memory:" });
+  const store = createTasksStore(db.DB);
+  await store.migrate();
+  const owner = "owner@example.com";
+  let task = await store.create({ title: "Private original", private: true }, owner);
+  const host = await createWorkspaceHost({
+    repos: ["owner/web"], owners: "owner", loadTasks: async () => ({ tasks: [task], runs: [] }),
+  });
+  const views = (viewer?: string) => JSON.stringify([...host.forViewer(viewer)]);
+  assert.match(views(owner), /Private original/);
+  let events = 0;
+  host.hub.subscribe(() => events++);
+  task = { ...task, title: "Private revision" };
+  await host.refresh("tasks");
+  assert.equal(events, 1);
+  assert.doesNotMatch(views(), /Private revision/);
+  assert.match(views(owner), /Private revision/);
+  await host.refresh("tasks");
+  assert.equal(events, 1);
+});

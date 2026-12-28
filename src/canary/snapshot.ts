@@ -70,14 +70,17 @@ function messageOf(err: unknown): string {
   return String(err || "Source unavailable");
 }
 
-function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
+export function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
   const hash = createHash("sha1");
   const statusSummary = Object.values(statuses).map((s) => ({
     id: s.id,
     state: s.state,
     error: s.error,
   }));
-  hash.update(JSON.stringify({ statuses: statusSummary, view }));
+  // A workspace is a Map with additional own properties. Preserve both.
+  hash.update(JSON.stringify({ statuses: statusSummary, view }, (_, value) =>
+    value instanceof Map ? { properties: { ...value }, entries: [...value] } : value,
+  ));
   return hash.digest("base64url");
 }
 

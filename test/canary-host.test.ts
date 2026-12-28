@@ -123,3 +123,20 @@ test("missing providers stay offline without breaking host, and skin toggle pres
   assert.match(workbench, /class="cx-skin-toggle"[^>]*mode=terminal[^>]*>Editorial<\/a>/);
   assert.doesNotMatch(workbench, /skin=editorial/);
 });
+
+test("host publishes once per changed or added commit on the same checkout", async () => {
+  let log = makeLog(sha1, "First");
+  const host = await createWorkspaceHost({
+    repos: ["owner/web"], owners: "owner", loadCommits: async () => log,
+  });
+  let events = 0;
+  host.hub.subscribe(() => events++);
+  log = makeLog(sha1, "Renamed");
+  await host.refresh("git");
+  assert.equal(events, 1);
+  await host.refresh("git");
+  assert.equal(events, 1);
+  log = makeLog(sha2, "Second") + log;
+  await host.refresh("git");
+  assert.equal(events, 2);
+});
