@@ -4,10 +4,11 @@
  */
 import type { D1 } from "../db.ts";
 import { isIcon } from "../ui/icons.ts";
-import type { ActionHandler } from "./actions.ts";
+import type { ActionHandler, ActionResult } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
 import type { ActionOutcome, ActionUse, AnyPack, IngestAccess, PackContext, PackShown } from "./contract.ts";
 import { assertUrl } from "./blocks/validate-actions.ts";
+import { filesProblem, filesShown, takeFile } from "./pack-files.ts";
 import { createPackIngest } from "./pack-ingest.ts";
 import { createPackUi } from "./pack-ui.ts";
 import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
@@ -34,6 +35,8 @@ export type PackRuntimeOptions = {
   callbackBase?: string;
   /** Where apps send to; a pack's own is this and its id. Packs can't take anything in without it. */
   ingestBase?: string;
+  /** Packs' pages can take files. They can't otherwise. */
+  takesFiles?: boolean;
   /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
   sourceMs?: number;
   now?: () => number;
@@ -59,6 +62,8 @@ export type PackRuntime = {
   callback(id: string, params: Record<string, string>, refresh: (sourceId: string) => Promise<void>): Promise<{ ok: boolean; message: string } | undefined>;
   /** Gives a pack what an app posted to its address. Undefined when no pack takes anything there. */
   ingest(id: string, path: string, request: Request): Promise<Response | undefined>;
+  /** Gives a pack a file from its page. Undefined when no such pack takes any. */
+  file(id: string, name: string, request: Request, refresh: (sourceId: string) => Promise<void>): Promise<ActionResult | undefined>;
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
@@ -183,6 +188,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         if (typeof a?.run !== "function") return { say: IN_LOG, why: `the action "${name}" has no run.` };
       }
       if (def.ingest && typeof def.ingest.take !== "function") return { say: IN_LOG, why: "its ingest has no take." };
+      const most = def.ingest?.maxBytes;
+      if (most !== undefined && !(Number.isFinite(most) && most > 0)) return { say: IN_LOG, why: "its ingest has a maxBytes that isn't a size." };
+      const noFiles = filesProblem(def);
+      if (noFiles) return { say: IN_LOG, why: noFiles };
       if (!settings) return { say: `Its list of settings isn't right. ${IN_LOG}` };
       if (!settings.ok) return { say: `It needs settings: ${settings.missing.join(", ")}.` };
       if (!def.migrations?.length) return undefined;
@@ -270,7 +279,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       stale: Boolean(failing),
       ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
     };
-    const built = { ...toPack(def, shown), contributions: contribution };
+    const built = { ...toPack(def, shown), contributions: contribution, ...(def.files && opts.takesFiles ? { files: filesShown(def.files) } : {}) };
     if (def.details) built.loadView = detailsLoader(pack, at.viewer);
     // A workspace of its own: whatever the real one would refuse, it refuses here first.
     workspace(def.name, [built], () => {
@@ -369,6 +378,19 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       const pack = loaded.get(id);
       if (!pack?.def.ingest || pack.blocked || hidden.has(id) || !opts.ingestBase) return undefined;
       return inbox.receive(id, pack.def.ingest, pack.ctx, path, request);
+    },
+
+    async file(id, name, request, refresh) {
+      const pack = loaded.get(id);
+      if (!pack?.def.files || !opts.takesFiles || pack.blocked || hidden.has(id)) return undefined;
+      try {
+        return await takeFile(pack.def.files, pack.ctx, name, request);
+      } catch (err) {
+        log(`Pack ${id}: couldn't take a file: ${messageOf(err)}`);
+        return { ok: false, message: "It couldn't be taken in. Dovre's log says why." };
+      } finally {
+        await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(id, key))));
+      }
     },
 
     handler: (refresh, others) => async (input, descriptor, view) => {

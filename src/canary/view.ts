@@ -5,6 +5,7 @@ import { inspection, type Row, type View } from "./model.ts";
 import { completionSeed } from "./operations.ts";
 import type { Workspace } from "./pack.ts";
 import { renderActions, type ActionFeedback } from "./render-actions.ts";
+import { sizeText } from "./pack-files.ts";
 import { renderBlocks } from "./render-blocks.ts";
 import { renderTerminalBlocks } from "./render-terminal.ts";
 import type { CommandEngine } from "./resolve.ts";
@@ -146,6 +147,9 @@ export function renderWorkspacePage(
       ${step(-1, "Previous")}<small>${index + 1} / ${commands.length}</small>${step(1, "Next")}
     </nav>`;
   };
+  const drop = () => (v.files ? html`<div class="cx-drop" data-drop="${v.pack}" data-max="${String(v.files.maxBytes)}" data-max-text="${sizeText(v.files.maxBytes)}">
+      <label><input type="file" multiple accept="${v.files.accept.join(",")}">${v.files.label}, or <u>choose one</u></label><p role="status"></p>
+    </div>` : "");
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
   const actions = () => {
@@ -294,7 +298,7 @@ export function renderWorkspacePage(
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>`}${inspect || after ? "" : actions()}${layout()}${after ? actions() : ""}</main></div>`}
+      </div>`}${inspect ? "" : drop()}${inspect || after ? "" : actions()}${layout()}${after ? actions() : ""}</main></div>`}
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,

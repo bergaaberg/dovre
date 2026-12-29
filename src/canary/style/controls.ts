@@ -42,6 +42,16 @@ export const CONTROLS_CSS = String.raw`
 .cx-inspect :is(.cx-actions, .cx-action-form):has(details[open]) { align-items: flex-start; }
 .cx-rex details { scroll-margin-block: 24px; }
 .cx-rex .confirm-body p { font-size: 14px; }
+.cx-drop { margin: 18px 0; border: 1.5px dashed var(--cx-line); border-radius: var(--cx-radius); background: var(--cx-fill); }
+.cx-drop label { position: relative; display: block; padding: 22px 18px; font: 500 15px/1.5 var(--cx-sans); color: var(--cx-ink); text-align: center; cursor: pointer; }
+.cx-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cx-drop u { color: var(--cx-accent); text-underline-offset: 3px; }
+.cx .cx-drop p { display: block; margin: 0; padding: 0 18px 16px; font: 14px/1.5 var(--cx-sans); color: var(--cx-muted); text-align: center; }
+.cx .cx-drop p:empty { display: none; }
+.cx .cx-drop p.cx-tone-bad { color: var(--cx-bad); }
+.cx-drop[data-over], .cx-drop:focus-within { border-color: var(--cx-accent); }
+.cx-drop[data-over] { background: var(--cx-accent-wash); }
+.cx-drop[aria-busy] label { opacity: .6; cursor: progress; }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cx-action-form[aria-busy] :is(button, summary) { opacity: .6; cursor: progress; }

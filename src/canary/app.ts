@@ -8,6 +8,7 @@ import type { WorkspaceHost } from "./host.ts";
 import type { RexDesk } from "./rex.ts";
 import { setCookie } from "hono/cookie";
 import { CANARY_STYLE } from "../ui/style.ts";
+import { logAction } from "../actions/deploys.ts";
 import { dispatchAction, type ActionConfig } from "./actions.ts";
 import { localTokenAuth, type AuthAdapter, type AuthMode } from "./auth.ts";
 import { attachLiveEvents } from "./live-events.ts";
@@ -79,7 +80,8 @@ export function createWorkspaceApp(
     const isActPost = act && c.req.method === "POST" && c.req.path === "/act";
     const isCheckoutPost = hasSwitcher && c.req.method === "POST" && c.req.path === "/checkout";
     const isFormatPost = c.req.method === "POST" && c.req.path === "/api/format";
-    const action = isRexPost || isActPost || isCheckoutPost || isFormatPost || (push && c.req.method === "POST" && isPushPost(c.req.path));
+    const isFilesPost = act?.files && c.req.method === "POST" && c.req.path.startsWith("/files/");
+    const action = isRexPost || isActPost || isFilesPost || isCheckoutPost || isFormatPost || (push && c.req.method === "POST" && isPushPost(c.req.path));
     if (!action && !["GET", "HEAD"].includes(c.req.method)) return c.notFound();
     const res = await auth.authenticate(c.req.raw, new URL(c.req.url));
     if (res.kind === "login") {
@@ -160,6 +162,18 @@ export function createWorkspaceApp(
       const from = data.get("from");
       if (from) query.set("from", from);
       return c.redirect("/?" + query, 303);
+    });
+  }
+  if (act?.files) {
+    const take = act.files;
+    app.post("/files/:id", strictOrigin, async c => {
+      const id = c.req.param("id");
+      const res = await take(id, c.req.query("name") ?? "", c.req.raw);
+      if (!res) return c.notFound();
+      // What the file is called can say too much for a log that's kept.
+      if (act.db) await logAction(act.db, { kind: `${id}.files`, target: `packs ${id}`, ok: res.ok, ...(res.ok ? {} : { error: "The file wasn't taken in." }) });
+      const to = "/?" + new URLSearchParams({ q: (res.ok && res.next) || `packs ${id}`, act: res.ok ? "ok" : "err", msg: res.message.slice(0, 200) });
+      return c.json({ ok: res.ok, message: res.message.slice(0, 200), to });
     });
   }
   if (push) attachPush(app, push);

@@ -24,10 +24,11 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     packs, runtime: "local", env: opts.env, services: opts.services, now, log: (line) => lines.push(line),
     callbackBase: `${ORIGIN}/callback`,
     ingestBase: `${ORIGIN}/ingest`,
+    takesFiles: true,
     ...(opts.noDb ? {} : { db }),
   });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
-  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh) }, host);
+  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh), files: (id, name, request) => runtime.file(id, name, request, host.refresh) }, host);
   const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
   return {
     host,
@@ -40,6 +41,13 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     /** What an app posts to a pack's address, `path` being what comes after it. Undefined where nothing takes it. */
     ingest: (id: string, path: string, init: { token?: string; body?: string | Uint8Array<ArrayBuffer>; headers?: Record<string, string> } = {}) =>
       runtime.ingest(id, path, new Request(`${ORIGIN}/ingest/${id}/${path}`, { method: "POST", body: init.body ?? "", headers: { ...init.headers, ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } })),
+    /** Drops a file on a pack's page. `to` is where the page goes then. Undefined where nothing takes it. */
+    async drop(id: string, name: string, body: string | Uint8Array<ArrayBuffer>): Promise<{ ok: boolean; message: string; to: URLSearchParams } | undefined> {
+      const res = await app.request(`${ORIGIN}/files/${id}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { ...headers, origin: ORIGIN }, body });
+      if (!res.ok) return undefined;
+      const said = await res.json() as { ok: boolean; message: string; to: string };
+      return { ...said, to: new URL(said.to, ORIGIN).searchParams };
+    },
     /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. `goTo` is where it sends the browser. */
     async act(form: Record<string, string>): Promise<URLSearchParams> {
       const res = await app.request(`${ORIGIN}/act`, {
