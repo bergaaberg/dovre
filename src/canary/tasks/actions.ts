@@ -76,12 +76,44 @@ const ACTION_STATUS: Record<string, TaskStatus> = {
 
 const BULK_ALLOWED = new Set<TaskStatus>(["done", "next", "dropped"]);
 
+const harnessesOf = (deps: TaskActionDeps) => (deps.harnesses?.length ? deps.harnesses : ["codex", "claude", "agy"]);
+
+/** The starts under way, by task: Rex takes a moment to answer, and the run is saved after that. */
+const starting = new WeakMap<TasksStore, Map<number, Promise<ActionResult>>>();
+
+async function startAgent(task: TaskRecord, input: ActionInput, deps: TaskActionDeps): Promise<ActionResult> {
+  const now = deps.now ?? Date.now;
+  const harnesses = harnessesOf(deps);
+  const lbl = taskLabel(task.id, task.kind);
+  const existingRun = await deps.store.getRun(task.id);
+  if (existingRun && (existingRun.status === "starting" || existingRun.status === "running")) {
+    return { ok: false, message: "An agent run is already active for this task." };
+  }
+  const repo = repoIn(deps.owners, task.repo);
+  if (!repo) return { ok: false, message: "Task repository is outside REPO_OWNERS." };
+  const harness = (input.fields.harness ?? harnesses[0]).trim();
+  if (!harnesses.includes(harness)) return { ok: false, message: "Unsupported agent harness." };
+  if (!deps.launchRex) return { ok: false, message: "Rex launcher is unavailable." };
+  const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task, deps.taskTools) });
+  if (!launched.ok) return { ok: false, message: launched.message ?? "Could not launch Rex agent." };
+  const at = now();
+  await deps.store.upsertRun({
+    taskId: task.id,
+    status: "starting",
+    repo,
+    agent: harness,
+    pr: "",
+    startedAt: at,
+    updatedAt: at,
+  });
+  return { ok: true, message: launched.message ?? `Starting ${harness} agent on ${lbl} in ${repo}.` };
+}
+
 export async function executeTaskAction(
   input: ActionInput,
   deps: TaskActionDeps,
 ): Promise<ActionResult> {
   const now = deps.now ?? Date.now;
-  const harnesses = deps.harnesses?.length ? deps.harnesses : ["codex", "claude", "agy"];
 
   if (input.op === "tasks.create") {
     const title = sanitizeTaskText(input.fields.title, 200);
@@ -169,28 +201,12 @@ export async function executeTaskAction(
     if (task.private) {
       return { ok: false, message: "Private tasks cannot start a shared agent." };
     }
-    const existingRun = await deps.store.getRun(task.id);
-    if (existingRun && (existingRun.status === "starting" || existingRun.status === "running")) {
-      return { ok: false, message: "An agent run is already active for this task." };
-    }
-    const repo = repoIn(deps.owners, task.repo);
-    if (!repo) return { ok: false, message: "Task repository is outside REPO_OWNERS." };
-    const harness = (input.fields.harness ?? harnesses[0]).trim();
-    if (!harnesses.includes(harness)) return { ok: false, message: "Unsupported agent harness." };
-    if (!deps.launchRex) return { ok: false, message: "Rex launcher is unavailable." };
-    const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task, deps.taskTools) });
-    if (!launched.ok) return { ok: false, message: launched.message ?? "Could not launch Rex agent." };
-    const at = now();
-    await deps.store.upsertRun({
-      taskId: task.id,
-      status: "starting",
-      repo,
-      agent: harness,
-      pr: "",
-      startedAt: at,
-      updatedAt: at,
-    });
-    return { ok: true, message: launched.message ?? `Starting ${harness} agent on ${lbl} in ${repo}.` };
+    // One press starts it, so a second one before the first has answered gets the same answer, not another agent.
+    const going = starting.get(deps.store) ?? new Map<number, Promise<ActionResult>>();
+    starting.set(deps.store, going);
+    const start = going.get(task.id) ?? startAgent(task, input, deps).finally(() => going.delete(task.id));
+    going.set(task.id, start);
+    return start;
   }
 
   return { ok: false, message: "Unsupported task action." };

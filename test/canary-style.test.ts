@@ -206,3 +206,9 @@ test("skin selector allows only editorial/workbench and falls back safely on hos
   assert.equal(wb.status, 200);
   assert.match(await wb.text(), /data-skin="workbench"/);
 });
+
+test("beside its list a record asks its questions in the flow, where its own scrolling can't cut them off", () => {
+  const rule = /\.cx-inspect \.cx-rex \.confirm-body \{([^}]*)\}/.exec(CANARY_STYLE);
+  assert.match(rule?.[1] ?? "", /position: static/);
+  assert.ok(rule!.index > CANARY_STYLE.indexOf(".cx-rex .confirm-body {"), "it comes after the floating one");
+});

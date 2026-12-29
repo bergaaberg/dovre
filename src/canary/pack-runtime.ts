@@ -115,7 +115,7 @@ function toPack(def: AnyPack, shown: PackShown): Pack {
     entries: entries.map(({ actions, ...entry }) => ({ ...entry, ...(actions ? { actions: describe(def, actions) } : {}) })),
     ...(page ? { page: { blocks: page.blocks, ...(page.actions ? { actions: describe(def, page.actions) } : {}) } } : {}),
     defaultClicks: Object.fromEntries(
-      Object.entries(def.actions ?? {}).map(([name, a]) => [`${def.id}.${name}`, a.clicks ?? "twice"]),
+      Object.entries(def.actions ?? {}).map(([name, a]) => [`${def.id}.${name}`, a.clicks ?? "once"]),
     ),
   };
 }

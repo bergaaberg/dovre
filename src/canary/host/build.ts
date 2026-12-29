@@ -174,6 +174,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
   const store = createSnapshotStore<Workspace>({
     scope: { repos, activeRepo, activeCwd: getActiveCheckout()?.cwd },
     hub: opts.hub,
+    shareReads: opts.shareReads,
     now,
     sources: [
       {

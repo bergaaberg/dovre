@@ -93,6 +93,7 @@ test("deploysPack renders across Workspace, Terminal, CLI, JSON, and Now with sa
     now: Date.parse("2026-12-26T12:00:00Z"),
   };
   const pack = deploysPack(input);
+  assert.deepEqual(pack.defaultClicks, { "deploy.approve": "twice" }, "only what goes to production asks first");
   assert.equal(pack.entries[0].actions?.length, 3);
   const contribution = deploysContributions(input);
   const views = workspace("Deploys pilot", [pack], () => {

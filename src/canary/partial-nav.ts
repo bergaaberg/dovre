@@ -114,16 +114,23 @@ if (!prompt) {
     void swapPage(parsed.href, { preserveScroll, push: true });
   });
   document.addEventListener("submit", e => {
-    const form = e.target.closest('form[action="/act"], form[action="/checkout"]');
+    const form = e.target.closest('form[action="/act"], form[action="/rex"], form[action="/checkout"]');
     if (!form || e.defaultPrevented) return;
     e.preventDefault();
+    // Pressed again before the first press has its answer: once is enough.
+    if (form.dataset.sending) return;
+    form.dataset.sending = "1";
+    form.setAttribute("aria-busy", "true");
     const params = new URLSearchParams();
     for (const [k, v] of new FormData(form)) {
       if (typeof v === "string") params.append(k, v);
     }
     const submitter = e.submitter;
     if (submitter && submitter.name) params.append(submitter.name, submitter.value);
-    void swapPage(form.action, { method: "POST", body: params, preserveScroll: true, push: false });
+    void swapPage(form.action, { method: "POST", body: params, preserveScroll: true, push: false }).finally(() => {
+      delete form.dataset.sending;
+      form.removeAttribute("aria-busy");
+    });
   });
   window.addEventListener("popstate", () => {
     if (mobile.matches) return;

@@ -37,9 +37,14 @@ export const CONTROLS_CSS = String.raw`
 .cx .cx-rex p.cx-tone-bad { color: var(--cx-bad); }
 .cx-rex details { position: relative; min-width: 0; }
 .cx-rex .confirm-body { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(340px,78vw); padding: 16px; border-radius: var(--cx-radius); background: var(--cx-raised); box-shadow: 0 0 0 1px var(--cx-line), var(--cx-shadow); }
+/* Beside its list a record scrolls on its own, which would cut a floating question off at its edge: there it opens in the flow. */
+.cx-inspect .cx-rex .confirm-body { position: static; width: auto; max-width: 340px; margin-top: 8px; padding: 12px 0 0; background: none; box-shadow: none; }
+.cx-inspect :is(.cx-actions, .cx-action-form):has(details[open]) { align-items: flex-start; }
+.cx-rex details { scroll-margin-block: 24px; }
 .cx-rex .confirm-body p { font-size: 14px; }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cx-action-form[aria-busy] :is(button, summary) { opacity: .6; cursor: progress; }
 .cx-action-form:has(textarea) { flex: 1 1 100%; }
 .cx-action-field, .cx .cx-rex label { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; font: 500 13px var(--cx-sans); color: var(--cx-muted); white-space: nowrap; }
 .cx .cx-rex .cx-action-long { display: flex; flex: 1 1 100%; flex-direction: column; align-items: stretch; white-space: normal; }

@@ -1,6 +1,6 @@
 # Dovre 2.0 Canary Pack SDK (`src/canary/blocks.ts`)
 
-This private contract lets canary pack authors compose pages from typed, serializable blocks, record properties, and 1C confirmed actions without authoring HTML, scripts, or inline styles. It does **not** change the public `PACK_API`.
+This private contract lets canary pack authors compose pages from typed, serializable blocks, record properties, and actions without authoring HTML, scripts, or inline styles. It does **not** change the public `PACK_API`.
 
 ## Minimal pack
 
@@ -61,7 +61,7 @@ Actions are declarative descriptors, never raw form markup or POST URLs:
 }
 ```
 
-Reads never execute actions. The host renders a confirmation card using the descriptor and enforces cookie auth, exact origin, write policy, optimistic `version` check, and audit logging.
+Reads never execute actions. The host renders a button from the descriptor, asks its `question` first only where the pack's `defaultClicks` sets that `writeKind` to `"twice"`, and enforces cookie auth, exact origin, write policy, optimistic `version` check, and audit logging.
 
 ## Validation & security bounds
 
@@ -115,14 +115,14 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 | Read | `sources.<name>.load(ctx)` | Its settings, tables and small state. Runs on the host's schedule. |
 | Read | `details.load(ctx, { id, viewer })` | The same. Runs when a record is opened, and again before a write from its page. |
 | Show | `show({ sources, viewer, now, ui })` | Nothing but its arguments. Synchronous, and called once per viewer. |
-| Write | `actions.<name>.run(ctx, input)` | The same as a read. Runs only after a confirmed `POST /act`. |
+| Write | `actions.<name>.run(ctx, input)` | The same as a read. Runs only after a `POST /act` from its page. |
 
 - Wrap each source in `source()`, and what a record reads in `details()`, so `show` knows its type.
 - Draw with `ui` (`src/canary/pack-ui.ts`): `ui.record`, `ui.table`, `ui.board`, `ui.facts`, `ui.metrics`, `ui.chart`, `ui.stream`, `ui.markdown`, `ui.act` and `ui.field`. It makes text safe, makes ids a command can carry, cuts long lists and says so, and skips what's `false` or missing. Clean text you place yourself, such as `summary`, with `ui.text`.
 - A pack never runs programs. `ctx.forge` reads issues from the code host and says who this Dovre is signed in as there (`me()`), and `ctx.checkouts` lists what's checked out (`src/canary/services.ts`). A missing one throws when it's used.
 - Local live mode loads the modules named in `DOVRE_CANARY_PACKS`, separated by commas. Each exports `packs`, a list. The hosted Worker takes the same definitions in `createHostedWorker({ packs })`, next to any factories.
 - A source throws when it fails. Its last data stays, marked stale.
-- A page or record offers a write with `do: "<name>"`. The host names the operation, asks twice unless the action says `clicks: "once"`, logs the outcome and reads the pack's sources again.
+- A page or record offers a write with `do: "<name>"`. The host names the operation, runs it on the first press, logs the outcome and reads the pack's sources again. Say `clicks: "twice"` to ask first, only for what can't be undone or what reaches a customer or the public.
 - `input.target` comes from the page the server built. Check it against the real thing before writing.
 - `viewer` is a verified email when hosted and missing locally. `show` without one is the view everyone shares, so leave out what's one person's own. Signals keeps what that view flags and rings everyone for it.
 - Hosted, a pack's settings are the Worker's vars and secrets, its tables and small state are in `DB`, and there are no checkouts. Nothing runs on a timer: every refresh reads every source, whatever its `everyMs`, and a source has 15 seconds before it counts as failed.

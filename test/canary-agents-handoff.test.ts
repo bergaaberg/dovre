@@ -14,7 +14,7 @@ const formHeaders = {
   "content-type": "application/x-www-form-urlencoded",
 };
 
-test("tasks.start defaults to two-click confirmation and guards duplicate starts", async () => {
+test("an agent starts on the first press, and a second press never starts another", async () => {
   const nowMs = 1_767_000_000_000;
   const db = openDb({ path: ":memory:" });
   const store = createTasksStore(db.DB, { kv: createMemoryKv(), now: () => nowMs });
@@ -49,9 +49,11 @@ test("tasks.start defaults to two-click confirmation and guards duplicate starts
     host,
   );
 
-  // Two-click <details class="confirm"> card rendered before starting.
+  // One press: a button that posts, with no question before it.
   const before = await (await app.request(`/?q=packs+tasks+show+${lbl}&from=packs+tasks`, { headers: cookie })).text();
-  assert.match(before, /<details class="confirm"><summary>Start agent<\/summary>/);
+  const form = /<form[^>]*>(?:(?!<\/form>)[\s\S])*value="start-agent"[\s\S]*?<\/form>/.exec(before)![0];
+  assert.match(form, /<button type="submit"[^>]*>Start agent<\/button>/);
+  assert.doesNotMatch(form, /<details/);
 
   // First start succeeds and records status=starting.
   const first = await app.request("/act", {
@@ -79,6 +81,20 @@ test("tasks.start defaults to two-click confirmation and guards duplicate starts
   );
   assert.equal(dup.ok, false);
   assert.match(dup.message, /already active/);
+
+  // Two presses before Rex has answered: one agent, and both get its answer.
+  const other = await store.create({ title: "Pressed twice", kind: "task", status: "next", repo: "owner/app" }, "");
+  let launches = 0;
+  const deps = {
+    store, viewer: "", owners: "owner", now: () => nowMs,
+    launchRex: async () => { launches++; await new Promise((done) => setTimeout(done, 20)); return { ok: launches > 1, message: "Rex answered." }; },
+  };
+  const press = (harness: string) => executeTaskAction(
+    { command: `packs tasks show ${taskLabel(other.id, other.kind)}`, actionId: "start-agent", op: "tasks.start_agent", version: taskVersion(other), fields: { harness } }, deps);
+  const failed = await Promise.all([press("codex"), press("claude")]);
+  assert.deepEqual([launches, ...failed.map((r) => r.ok)], [1, false, false]);
+  const ok = await Promise.all([press("codex"), press("codex")]);
+  assert.deepEqual([launches, ...ok.map((r) => r.ok)], [2, true, true], "after a failure it can be tried again");
 });
 
 test("projectAgentPack emits Start session and Return to pane actions safely and POST /act handles them", async () => {

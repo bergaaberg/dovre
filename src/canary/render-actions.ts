@@ -47,7 +47,7 @@ export function renderActions(
   if (actions.length === 0 && (opts.terminal || !opts.feedback)) return "";
   if (opts.terminal) {
     return html`<section><h2>Actions (Workspace only)</h2>${actions.map((a) =>
-      html`<div class="cx-line"><span>${a.label}<small>Requires confirmation in Workspace</small></span></div>`,
+      html`<div class="cx-line"><span>${a.label}<small>Open Workspace to use it</small></span></div>`,
     )}</section>`;
   }
   const form = (a: ActionDescriptor) => html`<form method="post" action="/act" class="cx-action-form">

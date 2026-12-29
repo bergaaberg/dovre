@@ -16,12 +16,13 @@ export type Latest = { health?: Health; problems: Problem[]; triedAt: number; ho
 export type Day = Totals & { day: string };
 
 export function createHealthStore(db: D1, now: () => number) {
-  let ready: Promise<unknown> | undefined;
-  const migrated = () =>
-    (ready ??= applyPackMigrations(db, "health", MIGRATIONS, { now }).catch((err) => {
-      ready = undefined;
-      throw err;
-    }));
+  // Not a promise: one from a request that has ended never settles. Doing it twice is harmless.
+  let ready = false;
+  const migrated = async () => {
+    if (ready) return;
+    await applyPackMigrations(db, "health", MIGRATIONS, { now });
+    ready = true;
+  };
 
   return {
     async latest(): Promise<Latest | undefined> {

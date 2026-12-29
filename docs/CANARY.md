@@ -64,7 +64,7 @@ export REPO_OWNERS='your-github-owner'
 pnpm canary --checkout --rex
 ```
 
-- Press **g a** to browse Agents, select an agent and confirm **Start in Rex**. Existing live
+- Press **g a** to browse Agents, select an agent and press **Start in Rex**. Existing live
   sessions for this repository in that Rex session appear in Now, with requests for input first.
   **Resume in Rex** rechecks the pane and focuses it. Closing the browser leaves the process
   running. Exited processes cannot be resumed. A matching live pane is reused on repeated starts.
@@ -74,7 +74,7 @@ pnpm canary --checkout --rex
   changed PR head blocks a stale launch. Reload to review the new revision.
 - Try `packs agents`, `packs issues show 42` or `packs prs list --limit 5` in Terminal.
   CLI reads also work, e.g. `pnpm canary:cli --checkout --rex packs agents --json`.
-  Only the authenticated browser offers confirmed actions. The server refreshes session and
+  Only the authenticated browser offers actions. The server refreshes session and
   GitHub snapshots every 30 seconds. Reload the page for updated results.
 - `AGENT_HARNESSES` can limit the choices to a subset of `codex,claude,agy`. Install those
   programs on the Rex server's PATH. Set `DOVRE_REX_CLIENT` to select a specific Rex app client
