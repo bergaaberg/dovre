@@ -62,7 +62,8 @@ test("interactive actions require an opted-in local server, cookie, same origin,
   for (const mode of ["workspace", "terminal"]) {
     const out = await (await app.request("/?q=packs+agents&mode=" + mode, { headers })).text();
     assert.match(out, /method="post" action="\/rex"/);
-    assert.match(out, /<details class="confirm">.*Start in Rex/);
+    assert.match(out, /<button type="submit" class="primary"[^>]*>Start in Rex<\/button>/);
+    assert.doesNotMatch(out, /class="confirm"/);
     assert.doesNotMatch(out, /Different repo/);
   }
 });

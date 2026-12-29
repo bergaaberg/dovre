@@ -6,7 +6,7 @@
  *   read   `sources.*.load(ctx)`  on the host's schedule, never while a page is drawn
  *          `details.load(ctx)`    one record, when it's opened
  *   show   `show(input)`          pure and synchronous: data in, blocks out, no context
- *   write  `actions.*.run(ctx)`   only after a confirmed `POST /act`
+ *   write  `actions.*.run(ctx)`   only after a `POST /act` from its page
  *
  * What a pack hands over is checked on its own (`pack-runtime.ts`), so one that fails is its own
  * page saying so, and never the workspace's problem.
@@ -113,7 +113,7 @@ export type ActionOutcome = {
 export type ActionDefinition = {
   /** What it does, in a few words, for the list of a pack's writes. */
   about: string;
-  /** Asks twice unless this says once. */
+  /** One press, unless this says twice: only for what can't be undone, or reaches a customer or the public. */
   clicks?: "once" | "twice";
   /** Re-check, then write. The host logs the outcome and reads the pack's sources again. */
   run(ctx: PackContext, input: ActionRun): Promise<ActionOutcome>;
