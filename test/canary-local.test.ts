@@ -143,7 +143,10 @@ test("a sign-in comes back without the cookie, to the pack that waits for it, an
   const wrong = await back("/callback/gate?state=guess&code=1");
   assert.equal(wrong.status, 400);
   assert.match(wrong.text, /Not one of mine &lt;b&gt;/);
-  assert.equal((await back("/callback/gate?state=mine&code=1")).status, 200);
+  assert.doesNotMatch(wrong.text, /http-equiv="refresh"/, "it stays to be read");
+  const right = await back("/callback/gate?state=mine&code=1");
+  assert.equal(right.status, 200);
+  assert.match(right.text, /<meta http-equiv="refresh" content="0;url=\/\?q=packs\+gate&amp;act=ok&amp;msg=Welcome\.">/, "on to the pack's page");
   assert.match(d.host.current().get("packs gate")!.summary, /^somebody/, "the page is fresh");
   assert.deepEqual(seen.at(-1), { state: "mine", code: "1" });
 
@@ -154,6 +157,38 @@ test("a sign-in comes back without the cookie, to the pack that waits for it, an
   assert.equal((await back("/callback/gate?state=mine", { method: "POST" })).status, 404);
   assert.equal((await d.fetch(new Request("http://evil.example/callback/gate?state=mine"))).status, 404);
   assert.equal(seen.length, 3);
+});
+
+test("an action sends the browser to the other site's sign-in, over https and only from a pack that has one", async (t) => {
+  let to = "https://login.example.com/authorize?state=mine&next=%22%3E%3Cb%3E";
+  const leaver = (signIn: boolean) => definePack({
+    id: "leaver", name: "Leaver", icon: "shield", about: "Signs in elsewhere.",
+    ...(signIn ? { signIn: { finish: async () => ({ ok: true, message: "" }) } } : {}),
+    actions: { connect: { about: "Start a sign-in", run: async () => ({ ok: true, message: "Off <b>you</b> go.", goTo: to }) } },
+    show: ({ ui }) => ({ summary: "", page: { blocks: [], actions: [ui.act("connect", { label: "Connect" })] } }),
+  });
+  const press = async (signIn = true) => {
+    const d = await start(t, { packs: [leaver(signIn)] });
+    const a = d.host.current().get("packs leaver")!.actions![0]!;
+    const res = await d.act({ command: "packs leaver", actionId: a.id, op: a.op, version: a.version });
+    return { res, text: await res.text(), lines: d.lines.join() };
+  };
+  const { res, text } = await press();
+  assert.equal(res.status, 200, "a redirect from a form to another site is stopped by form-action");
+  assert.match(res.headers.get("content-security-policy")!, /form-action 'self'/);
+  assert.match(text, /<meta http-equiv="refresh" content="0;url=https:\/\/login\.example\.com\/authorize\?state=mine&amp;next=%22%3E%3Cb%3E">/);
+  assert.match(text, /<a data-leave href="https:\/\/login\.example\.com\/[^"]*">Go to login\.example\.com<\/a>/);
+  assert.match(text, /Off &lt;b&gt;you&lt;\/b&gt; go\./);
+
+  const refused = async (signIn?: boolean) => {
+    const { res, text, lines } = await press(signIn);
+    assert.equal(res.status, 303);
+    assert.match(res.headers.get("location")!, /^\/\?.*act=err/);
+    assert.ok(!text.includes("data-leave"));
+    return lines;
+  };
+  assert.match(await refused(false), /only a pack with a sign-in/);
+  for (to of ["http://login.example.com/", "javascript:alert(1)", "//login.example.com", "https://a:b@login.example.com", ""]) assert.match(await refused(), /Invalid address/, to);
 });
 
 test("a field leads out over https, in a tab of its own, or nowhere", async (t) => {

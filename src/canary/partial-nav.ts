@@ -58,6 +58,9 @@ if (!prompt) {
       const html = await res.text();
       if (!res.ok) { location.assign(res.url || url); return; }
       const page = new DOMParser().parseFromString(html, "text/html");
+      // A sign-in on another site: straight there, not through a page that can't be swapped in.
+      const leave = opts.body && page.querySelector("a[data-leave]");
+      if (leave) { location.assign(leave.href); return; }
       const nextMain = page.querySelector(".cx-frame main");
       const curMain = document.querySelector(".cx-frame main");
       if (!nextMain || !curMain) { location.assign(res.url || url); return; }
