@@ -6,6 +6,7 @@ import { createWorkspaceHost } from "../src/canary/host.ts";
 import { workspace, type View } from "../src/canary/pack.ts";
 import { createMemoryKv } from "../src/canary/persistence.ts";
 import { createShellPrefs } from "../src/canary/prefs.ts";
+import { skinScript } from "../src/canary/skin-client.ts";
 import { renderTerminalBlocks } from "../src/canary/render-terminal.ts";
 import { createTasksStore, tasksPack } from "../src/canary/tasks.ts";
 import { renderWorkspacePage } from "../src/canary/view.ts";
@@ -96,4 +97,34 @@ test("createShellPrefs persists skin and activeRepo across requests", async () =
   });
   assert.equal(sw.status, 303);
   assert.deepEqual(await prefs.get(""), { skin: "workbench", activeRepo: "owner/beta" });
+});
+
+test("a page asked for before a new skin was kept doesn't bring the old one back", async () => {
+  const link = {
+    href: "http://127.0.0.1/?q=now&skin=editorial", textContent: "Editorial",
+    closest: () => link,
+  };
+  const root = { dataset: { skin: "workbench" } };
+  let press: (e: unknown) => void = () => {};
+  const document = {
+    addEventListener: (_: string, fn: (e: unknown) => void) => { press = fn; },
+    querySelector: (s: string) => (s === ".cx" ? root : link),
+  };
+  let kept = () => {};
+  const fetch = () => new Promise((r) => { kept = () => r({ ok: true }); });
+  const location = { href: "http://127.0.0.1/?q=now" };
+  const syncSkin = new Function("document", "matchMedia", "fetch", "location", "history", `${skinScript}; return syncSkin;`)(
+    document, () => ({ matches: true }), fetch, location, {}) as (page: unknown) => void;
+  const page = (skin: string) => ({ querySelector: () => ({ dataset: { skin } }) });
+  press({ target: link, button: 0, preventDefault() {} });
+  assert.equal(root.dataset.skin, "editorial");
+  link.href = "http://127.0.0.1/?q=packs&skin=editorial"; // The old page's own switch.
+  syncSkin(page("workbench"));
+  assert.equal(root.dataset.skin, "editorial");
+  assert.equal(link.href, "/?q=packs&skin=workbench");
+  await new Promise((r) => setTimeout(r));
+  kept();
+  await new Promise((r) => setTimeout(r));
+  syncSkin(page("workbench"));
+  assert.equal(root.dataset.skin, "workbench", "once it's kept, what the server says goes");
 });

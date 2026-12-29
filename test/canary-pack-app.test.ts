@@ -11,6 +11,7 @@ import { createLocalWorkspace } from "../src/canary/local.ts";
 import { CALL_MAX_BYTES, appsScript, cssCloses } from "../src/canary/pack-app.ts";
 import { createPackRuntime } from "../src/canary/pack-runtime.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
+import { CANARY_STYLE } from "../src/ui/style.ts";
 
 const ORIGIN = "http://127.0.0.1:4999";
 const engine = ((_routes: string[], q: string) => q) as unknown as CommandEngine;
@@ -245,6 +246,7 @@ test("one that covers its blocks comes first, with the blocks under it for when 
     assert.match(terminal, /Before/);
     assert.doesNotMatch(terminal, /cx-app-blocks/);
   }
+  assert.match(CANARY_STYLE, /@media \(scripting: none\) \{ \.cx-app\[data-covers\][^{]*\.cx-app-blocks \{ display: block; \}/, "without scripts the blocks are there");
 });
 
 test("Terminal says there's more in Workspace", async (t) => {

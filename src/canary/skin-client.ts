@@ -4,9 +4,21 @@
  * lives in the address, and the link is followed as it is.
  */
 export const skinScript = String.raw`
+let skinKeeping = 0;
+/** The switch names the skin it leads to. */
+function nameSwitch(link, skin) {
+  const to = new URL(link.href);
+  to.searchParams.set("skin", skin);
+  link.href = to.pathname + to.search;
+  link.textContent = skin === "workbench" ? "Workbench" : "Editorial";
+}
 function syncSkin(page) {
   const root = document.querySelector(".cx"), next = page.querySelector(".cx")?.dataset.skin;
-  if (next && root.dataset.skin !== next) root.dataset.skin = next;
+  if (!next || root.dataset.skin === next) return;
+  if (!skinKeeping) { root.dataset.skin = next; return; }
+  // The page was asked for before the last press was kept, so it has the old one.
+  const link = document.querySelector(".cx-skin-toggle[data-kept]");
+  if (link) nameSwitch(link, next);
 }
 {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -20,10 +32,7 @@ function syncSkin(page) {
     if (next === was) return;
     const show = () => {
       root.dataset.skin = next;
-      link.textContent = was === "workbench" ? "Workbench" : "Editorial";
-      const back = new URL(keep);
-      back.searchParams.set("skin", was);
-      link.href = back.pathname + back.search;
+      nameSwitch(link, was);
     };
     // Named in the address, the old one would be chosen again by the next refresh.
     const here = new URL(location.href);
@@ -31,10 +40,14 @@ function syncSkin(page) {
       here.searchParams.delete("skin");
       history.replaceState(history.state, "", here);
     }
-    if (document.startViewTransition && !calm.matches) document.startViewTransition(show).finished.catch(() => {});
-    else show();
+    if (document.startViewTransition && !calm.matches) {
+      // Another press skips the fade, which is no error.
+      const fade = document.startViewTransition(show);
+      for (const done of [fade.ready, fade.finished]) done.catch(() => {});
+    } else show();
     // One at a time, so the last press is the one that's kept.
-    keeping = keeping.then(() => fetch(keep, { redirect: "error" })).then(res => { if (!res.ok) throw 0; }).catch(() => location.assign(keep));
+    skinKeeping++;
+    keeping = keeping.then(() => fetch(keep, { redirect: "error" })).then(res => { if (!res.ok) throw 0; }).catch(() => location.assign(keep)).finally(() => { skinKeeping--; });
   });
 }
 `;

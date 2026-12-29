@@ -155,7 +155,7 @@ export type AppDefinition = {
   /**
    * It shows what the page's `"blocks"` say and more, so Workspace has it in their place, first on the page.
    * `"page"` is for one that can do all the page's actions too. Terminal, the CLI and a hosted Dovre have
-   * what it covers, and so does Workspace when the script fails.
+   * what it covers, and so does Workspace when the script fails or the browser runs none.
    */
   covers?: "blocks" | "page";
   calls?: Readonly<Record<string, CallDefinition>>;
