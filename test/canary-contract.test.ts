@@ -47,7 +47,7 @@ function notesPack(o: { broken?: () => boolean; closed?: () => boolean } = {}) {
     actions: {
       add: {
         about: "Add a note",
-        clicks: "once",
+        clicks: "twice",
         run: async (ctx, { fields, viewer }) => {
           await ctx.db.prepare("INSERT INTO notes_items (title, owner) VALUES (?, ?)").bind(fields.title, viewer ?? "").run();
           return { ok: true, message: "Added." };
@@ -93,7 +93,8 @@ test("a pack from outside core reads, shows and writes, with its own table and s
   assert.match(page, /Buy milk/);
   assert.match(page, /To remember/);
   assert.match(t.host.current().get("now")!.sections[0].rows[0].title, /Buy milk/);
-  assert.equal(t.host.current().defaultClicks.get("notes.done"), "twice", "a write asks twice unless it says once");
+  assert.equal(t.host.current().defaultClicks.get("notes.done"), "once", "a write takes one press");
+  assert.equal(t.host.current().defaultClicks.get("notes.add"), "twice", "unless it says twice");
 
   const done = { command: "packs notes show N-1", actionId: "done", op: "notes.done", version: "open" };
   assert.equal((await t.act({ ...done, target: "999" })).get("act"), "ok", "the target is the page's, not the form's");

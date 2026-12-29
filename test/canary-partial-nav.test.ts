@@ -15,6 +15,7 @@ test("/canary.js includes progressive partial-swap handling for desktop inspecto
   assert.match(js, /popstate/);
   assert.match(js, /form\[action="\/act"\]/);
   assert.match(js, /form\[action="\/checkout"\]/);
+  assert.match(js, /form\[action="\/rex"\]/);
   assert.match(js, /preserveScroll/);
   assert.match(js, /window\.scrollTo/);
   assert.match(js, /cx-stream-log/);

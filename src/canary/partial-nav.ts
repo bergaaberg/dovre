@@ -114,7 +114,7 @@ if (!prompt) {
     void swapPage(parsed.href, { preserveScroll, push: true });
   });
   document.addEventListener("submit", e => {
-    const form = e.target.closest('form[action="/act"], form[action="/checkout"]');
+    const form = e.target.closest('form[action="/act"], form[action="/rex"], form[action="/checkout"]');
     if (!form || e.defaultPrevented) return;
     e.preventDefault();
     // Pressed again before the first press has its answer: once is enough.

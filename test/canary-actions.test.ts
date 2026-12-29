@@ -56,7 +56,7 @@ test("renders ActionDescriptor forms in Workspace and read-only hints in Termina
 
   const termHtml = String(renderWorkspacePage(views, deployView, true));
   assert.match(termHtml, /Actions \(Workspace only\)/);
-  assert.match(termHtml, /Requires confirmation in Workspace/);
+  assert.match(termHtml, /Open Workspace to use it/);
   assert.doesNotMatch(termHtml, /action="\/act"/);
 });
 
