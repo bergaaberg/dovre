@@ -1,7 +1,7 @@
 /**
  * Composable block & filter-tab builders for GitHub Issues and PRs (#706).
  */
-import type { BarSegment, Block, TableRow, TabsBlock, Tone } from "../blocks.ts";
+import { BLOCK_LIMITS, type BarSegment, type Block, type TableRow, type TabsBlock, type Tone } from "../blocks.ts";
 import type { OperationSpec } from "../operations.ts";
 import type { CheckRollup, GitHubIssue, GitHubPull } from "./types.ts";
 
@@ -45,6 +45,21 @@ export const GITHUB_PRS_OPS: readonly OperationSpec[] = [
     params: [{ name: "tab", kind: "enum", values: ["all", "review", "failing", "drafts"], help: "Tab name" }],
   },
 ];
+
+/** The most a bar takes: the biggest, and the rest as one. A longer bar would cost the whole pack its page. */
+function biggest(segments: readonly BarSegment[]): BarSegment[] {
+  const max = BLOCK_LIMITS.maxBarSegments;
+  if (segments.length <= max) return [...segments];
+  const sorted = segments.toSorted((a, b) => b.value - a.value);
+  const rest = sorted.slice(max - 1);
+  return [...sorted.slice(0, max - 1), { label: `${rest.length} others`, value: rest.reduce((n, s) => n + s.value, 0), tone: "neutral" }];
+}
+
+/** The rows a table takes, and a title that says when that isn't all of them. */
+function firstRows(title: string, rows: TableRow[]): { title: string; rows: TableRow[] } {
+  const max = BLOCK_LIMITS.maxTableRows;
+  return rows.length > max ? { title: `${title}, first ${max} of ${rows.length}`, rows: rows.slice(0, max) } : { title, rows };
+}
 
 export function buildIssuesBlocks(
   allIssues: readonly GitHubIssue[],
@@ -109,17 +124,16 @@ export function buildIssuesBlocks(
         { label: "Repositories", value: String(repos.length) },
       ],
     },
-    ...(repoSegments.length > 1 ? [{ kind: "bar" as const, title: "By repository", segments: repoSegments }] : []),
+    ...(repoSegments.length > 1 ? [{ kind: "bar" as const, title: "By repository", segments: biggest(repoSegments) }] : []),
     {
       kind: "table",
-      title: activeSlug === "all" ? "Open issues" : `Open issues (${activeSlug})`,
+      ...firstRows(activeSlug === "all" ? "Open issues" : `Open issues (${activeSlug})`, rows),
       columns: [
         { key: "title", label: "Issue", priority: "primary" },
         { key: "repo", label: "Repo", priority: "secondary" },
         { key: "author", label: "Author", priority: "secondary" },
         { key: "labels", label: "Labels", priority: "secondary" },
       ],
-      rows,
       empty: "No open issues.",
     },
   ];
@@ -191,14 +205,13 @@ export function buildPrsBlocks(
     ...(barSegments.length > 0 ? [{ kind: "bar" as const, title: "Check status", segments: barSegments }] : []),
     {
       kind: "table",
-      title: "Open pull requests",
+      ...firstRows("Open pull requests", prRows),
       columns: [
         { key: "title", label: "Title", priority: "primary" },
         { key: "repo", label: "Repo", priority: "secondary" },
         { key: "author", label: "Author", priority: "secondary" },
         { key: "checks", label: "Checks", priority: "primary" },
       ],
-      rows: prRows,
       empty: "No matching pull requests.",
     },
   ];
