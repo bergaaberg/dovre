@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recentActions } from "../src/actions/deploys.ts";
+import { validateBlocks } from "../src/canary/blocks.ts";
 import { createWorkspaceApp } from "../src/canary/app.ts";
 import { viewFor, workspace, type Pack, type View } from "../src/canary/pack.ts";
 import {
@@ -293,4 +294,22 @@ test("POST /act executes create, stale-checked status, bulk update, and Rex laun
   assert.ok(log.some((entry) => entry.kind === "tasks.bulk" && entry.ok));
   assert.ok(!JSON.stringify(log).includes("Ultra private draft"));
   void views;
+});
+
+test("more tasks than a page takes are cut, in the list and on the board, and it says so", async () => {
+  const db = openDb({ path: ":memory:" });
+  const store = createTasksStore(db.DB, { kv: createMemoryKv(), now: () => 1_767_000_000_000 });
+  await store.migrate();
+  for (let i = 0; i < 201; i++) await store.create({ title: `Task ${i}`, kind: "task", status: "next", priority: "normal" }, "");
+  const views = workspace("Many", [tasksPack({ ...(await store.list("")), viewer: "" })], home);
+  const blocksOf = (command: string) => validateBlocks(viewFor(views, command)!.blocks);
+  for (const command of ["packs tasks", "packs tasks list"]) {
+    const table = blocksOf(command).find((b) => b.kind === "table");
+    assert.ok(table?.kind === "table");
+    assert.deepEqual([table.title, table.rows.length], ["Tasks, first 200 of 201", 200], command);
+  }
+  const board = blocksOf("packs tasks board").find((b) => b.kind === "columns");
+  assert.ok(board?.kind === "columns");
+  const ready = board.columns.find((c) => c.title.startsWith("Ready"))!;
+  assert.deepEqual([ready.title, ready.items.length], ["Ready, first 200 of 201", 200]);
 });

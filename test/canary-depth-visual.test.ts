@@ -103,3 +103,35 @@ test("Issues and PRs packs expose filter tabs, badges, sidebar counts, Status pi
   assert.match(prsHtml, /class="cx-tabs-bar"/);
   assert.doesNotMatch(prsHtml, /\sstyle="/i);
 });
+
+test("many repos and many issues are cut to what a page takes, and it says so", () => {
+  const sample = sampleGitHub();
+  const many = (repo: string, n: number) => Array.from({ length: n }, (_, i) => ({ repo, number: i + 1, title: `Item ${i + 1}`, author: "alice", url: `https://github.com/${repo}/issues/${i + 1}`, labels: [], updatedAt: "2026-12-27T10:00:00Z" }));
+  const packsFor = (repos: number, each: (r: number) => number) => githubPacks({
+    ...sample,
+    repos: Array.from({ length: repos }, (_, r) => {
+      const repo = `owner/r${r}`;
+      const items = many(repo, each(r));
+      return { ...sample.repos[0]!, repo, issues: items, pulls: items.map((i) => ({ ...sample.repos[0]!.pulls[0]!, ...i })) };
+    }),
+  });
+  const pageOf = (packs: ReturnType<typeof githubPacks>, command: string) =>
+    viewFor(workspace("Many", packs, () => { const h = projectHomeViews([], { now: NOW, timeZone: "UTC" }); return [h.now, h.today, h.needs]; }), command)!.blocks!;
+  const barOf = (repos: number) => {
+    const bar = pageOf(packsFor(repos, (r) => r + 1), "packs issues").find((b) => b.kind === "bar");
+    assert.ok(bar?.kind === "bar");
+    return bar.segments;
+  };
+  assert.equal(barOf(8).length, 8);
+  const cut = barOf(12);
+  assert.deepEqual(cut.map((s) => [s.label, s.value]), [["r11", 12], ["r10", 11], ["r9", 10], ["r8", 9], ["r7", 8], ["r6", 7], ["r5", 6], ["5 others", 15]]);
+  assert.equal(cut.at(-1)!.command, undefined);
+
+  const full = packsFor(12, () => 30);
+  for (const [command, title] of [["packs issues", "Open issues, first 200 of 360"], ["packs prs", "Open pull requests, first 200 of 360"]] as const) {
+    const table = pageOf(full, command).find((b) => b.kind === "table");
+    assert.ok(table?.kind === "table");
+    assert.equal(table.title, title);
+    assert.equal(table.rows.length, 200);
+  }
+});
