@@ -32,7 +32,7 @@ function isSafeCwd(cwd: string): boolean {
   return cwd.startsWith("/") && !cwd.includes("..") && !/[\x00-\x1f\r\n]/.test(cwd);
 }
 
-/** Normalize raw session status flags into one of the five lifecycle states. */
+/** Normalize raw session status flags into one of the lifecycle states: what nobody said is unknown, never idle. */
 export function normalizeAgentState(opts: {
   status?: string;
   live: boolean;
@@ -43,7 +43,7 @@ export function normalizeAgentState(opts: {
   if (opts.connected === false || !opts.hasPane) return "disconnected";
   if (opts.status === "waiting" || opts.status === "needs_input") return "needs_input";
   if (opts.status === "busy" || opts.status === "working") return "working";
-  return "idle";
+  return opts.status === "idle" ? "idle" : "unknown";
 }
 
 function findResumableMatch(
@@ -222,6 +222,7 @@ export function projectAgentPack(
             { label: "Needs input", value: String(count("needs_input")), tone: count("needs_input") ? "bad" : "neutral" },
             { label: "Working", value: String(count("working")), tone: count("working") ? "accent" : "neutral" },
             { label: "Idle", value: String(count("idle")), tone: count("idle") ? "ok" : "neutral" },
+            { label: "Unknown", value: String(count("unknown")) },
             { label: "Disconnected", value: String(count("disconnected")), tone: count("disconnected") ? "warn" : "neutral" },
             { label: "Ended", value: String(count("ended")) },
           ],

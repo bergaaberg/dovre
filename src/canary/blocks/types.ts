@@ -148,7 +148,7 @@ export type ChartBlock = {
 };
 
 export type StreamRole = "user" | "assistant" | "tool" | "status";
-export type StreamStatus = "live" | "idle" | "ended";
+export type StreamStatus = "live" | "idle" | "ended" | "unknown";
 
 export type StreamEntry = {
   id: string;

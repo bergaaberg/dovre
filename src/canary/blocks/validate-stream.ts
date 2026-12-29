@@ -17,7 +17,7 @@ import {
 } from "./validate-actions.ts";
 
 const VALID_ROLES = new Set<string>(["user", "assistant", "tool", "status"]);
-const VALID_STATUS = new Set<string>(["live", "idle", "ended"]);
+const VALID_STATUS = new Set<string>(["live", "idle", "ended", "unknown"]);
 const STREAM_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 
 function assertStreamText(value: unknown, path: string, max: number): string {

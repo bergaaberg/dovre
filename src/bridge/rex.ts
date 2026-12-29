@@ -7,7 +7,7 @@ import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { checkoutOf, checkouts, repoOfUrl } from "../checkouts.ts";
 import type { RexReply, RexWorktree } from "./rex-contract.ts";
-import { rexActivity, REX_PANE } from "./rex-activity.ts";
+import { rexActivity, REX_PANE, type UnreadPane } from "./rex-activity.ts";
 import type { Call } from "./wire.ts";
 
 const exec = promisify(execFile);
@@ -207,9 +207,9 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
       active.delete(label);
     }
   };
-  const sessions = async () => {
+  const sessions = async (unread?: (pane: UnreadPane) => void) => {
     const root = await realpath(o.codeDir);
-    return activity(root, true).list(await sessionId(root));
+    return activity(root, true).list(await sessionId(root), unread);
   };
   return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list(), interactive, sessions });
 }

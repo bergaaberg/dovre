@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { UnreadPane } from "../src/bridge/rex-activity.ts";
 import type { InteractiveTask } from "../src/bridge/rex.ts";
 import { gitLog } from "../src/canary/checkout-git.ts";
 import { definePack, type PackContext, source } from "../src/canary/contract.ts";
@@ -142,10 +143,12 @@ function fakeRex() {
   const opened: { repo: string; cwd: string; task: InteractiveTask }[] = [];
   const panes: Session[] = [];
   const rex = {
-    opened, panes, down: false, open: true,
-    sessions: async () => {
+    opened, panes, down: false, open: true, unreadable: false,
+    sessions: async (unread?: (p: UnreadPane) => void) => {
       if (rex.down) throw new Error("Rex did not answer.");
-      return [...panes];
+      if (!rex.unreadable) return [...panes];
+      for (const p of panes) unread?.({ pane: p.rexPane!, label: p.rexLabel });
+      return [];
     },
     interactive: async (repo: string, cwd: string, task: InteractiveTask) => {
       if (rex.down) throw new Error("Rex did not answer.");
@@ -211,8 +214,21 @@ test("agents: a task goes over with its own words, once, until its pane is gone"
   assert.equal(await go(), "not offered");
   assert.match(await (await d.get(`/?q=packs+agents+show+${bridge.panes[0]!.sessionId}`)).text(), /<a[^>]*href="[^"]*packs(?:\+|%20)tasks(?:\+|%20)show(?:\+|%20)T-1[^"]*"[^>]*><code>T-1</, "it leads back to the task");
 
-  bridge.panes.length = 0;
   const settle = async () => { await d.host.refresh("agents"); await d.host.refresh("tasks"); };
+  bridge.unreadable = true;
+  at += 120_000;
+  await settle();
+  assert.equal(await go(), "not offered", "a pane that can't be read may still have its agent in it");
+  const agents = await (await d.get("/?q=packs+agents")).text();
+  assert.match(agents, /Unknown/);
+  assert.match(agents, /T-1/, "and it's still listed");
+  const one = await (await d.get(`/?q=packs+agents+show+${bridge.panes[0]!.sessionId}`)).text();
+  assert.match(one, /Rex didn(?:'|&#39;|&#x27;)t say what this session is doing/);
+  assert.doesNotMatch(one, />Idle</);
+  bridge.unreadable = false;
+  at -= 120_000;
+
+  bridge.panes.length = 0;
   await settle();
   assert.equal(await go(), "not offered", "a pane gets a moment to show up");
   at += 120_000;

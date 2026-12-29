@@ -28,13 +28,16 @@ function sampleSessions(): AgentSessionRecord[] {
   ];
 }
 
-test("normalizeAgentState and projectAgentPack distinguish all 5 states and prioritize needs_input in Now", () => {
+test("normalizeAgentState and projectAgentPack distinguish every state and prioritize needs_input in Now", () => {
   assert.equal(normalizeAgentState({ live: false, hasPane: true, status: "waiting" }), "ended");
   assert.equal(normalizeAgentState({ live: true, hasPane: false, status: "busy" }), "disconnected");
   assert.equal(normalizeAgentState({ live: true, hasPane: true, connected: false, status: "idle" }), "disconnected");
   assert.equal(normalizeAgentState({ live: true, hasPane: true, status: "waiting" }), "needs_input");
   assert.equal(normalizeAgentState({ live: true, hasPane: true, status: "busy" }), "working");
   assert.equal(normalizeAgentState({ live: true, hasPane: true, status: "idle" }), "idle");
+  for (const status of ["unknown", undefined, "shell"]) {
+    assert.equal(normalizeAgentState({ live: true, hasPane: true, status }), "unknown", "what Rex didn't say isn't idle");
+  }
 
   const sessions = sampleSessions();
   const { pack, contribution } = projectAgentPack(sessions);

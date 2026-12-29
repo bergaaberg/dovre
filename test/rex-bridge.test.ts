@@ -68,6 +68,8 @@ test("Rex activity uses the live process and its native report, then rechecks th
   let state = "working";
   let owner = 10;
   let live = true;
+  let broken = false;
+  let lost = false;
   let focused = "";
   let selected = "";
   const client = "client:12345678-1234-1234-1234-123456789abc";
@@ -81,7 +83,8 @@ test("Rex activity uses the live process and its native report, then rechecks th
     if (args[5] === `--client=${client}`) { selected = args.at(-1)!; return ""; }
     if (args[6] === "ls") return JSON.stringify({ blocks: [block] });
     if (args[6] === "inspect") return JSON.stringify({ session_id: session, block });
-    if (args.at(-1) === "process") return JSON.stringify({ foreground: { pid: 10, argv0: harness, name: live ? harness + (harness === "agy" ? ".123.old" : "") : "zsh", cwd }, last_exit: live ? null : {} });
+    if (broken && args.at(-1) === "process") throw new Error("Rex timed out");
+    if (args.at(-1) === "process") return JSON.stringify({ foreground: { pid: 10, argv0: harness, name: live ? harness + (harness === "agy" ? ".123.old" : "") : "zsh", cwd: lost ? join(root, "deleted") : cwd }, last_exit: live ? null : {} });
     if (args.at(-1) === "program_status") return JSON.stringify({ records: [
       { app: harness === "agy" ? "antigravity" : harness, state, owner: { pid: owner, name: harness }, updated_at: "2026-11-27T20:00:00Z" },
     ] });
@@ -103,7 +106,22 @@ test("Rex activity uses the live process and its native report, then rechecks th
   assert.deepEqual(await bridge.activity(), []); // Existing bridge excludes Claude transcript sessions.
   assert.equal((await bridge.sessions())[0]?.harness, "claude");
   assert.equal((await bridge.sessions())[0]?.status, "waiting");
+  broken = true;
+  const unread: unknown[] = [];
+  assert.deepEqual(await bridge.sessions((p) => unread.push(p)), []);
+  assert.deepEqual([...unread], [{ pane, label: "shell" }], "a pane that can't be read is told of, not left out");
+  assert.deepEqual(await bridge.activity(), [], "one bad pane still doesn't fail the bridge's list");
+  broken = false;
+  lost = true;
+  unread.length = 0;
+  assert.deepEqual(await bridge.sessions((p) => unread.push(p)), []);
+  assert.deepEqual([...unread], [{ pane, label: "shell" }], "an agent whose folder was deleted is still there");
+  assert.equal(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), null);
+  lost = false;
   live = false;
+  unread.length = 0;
+  assert.deepEqual(await bridge.sessions((p) => unread.push(p)), []);
+  assert.deepEqual([...unread], [], "an agent that ended is gone, and was read");
   assert.deepEqual(await bridge.activity(), []);
   assert.equal(await bridge({ op: "rex.resume", pane, repo: "owner/repo" }), null);
 });

@@ -4,6 +4,7 @@
  */
 import { realpath } from "node:fs/promises";
 import type { InteractiveTask, rexBridge } from "../bridge/rex.ts";
+import type { UnreadPane } from "../bridge/rex-activity.ts";
 import type { ActionInput, ActionResult } from "./actions.ts";
 import { type AgentHarness, type AgentSessionRecord, mapRexSessionRecord } from "./agents.ts";
 import type { CheckoutTarget } from "./host.ts";
@@ -15,13 +16,24 @@ export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "se
 /** How long a pane may take to show up before its task counts as let go. */
 const GRACE = 90_000;
 /** What the bridge calls the panes it opens: `Dovre <repo> · <target> · <agent> [<key>]`. */
-const LABEL = /^Dovre \S+ · (issue|review|task)-([A-Za-z0-9-]{1,40}) · (?:claude|codex|agy) \[[0-9a-f]{12}\]$/;
+const LABEL = /^Dovre (\S+) · (?:session|(issue|review|task)-([A-Za-z0-9-]{1,40})) · (claude|codex|agy) \[[0-9a-f]{12}\]$/;
 
 const targetOf = (label?: string) => {
-  const [, kind, id] = LABEL.exec(label ?? "") ?? [];
+  const [, , kind, id] = LABEL.exec(label ?? "") ?? [];
   if (!kind || !id) return {};
   if (kind === "task") return { intent: "issue" as const, targetRef: id };
   return { intent: kind as "issue" | "review", targetRef: `#${id}` };
+};
+
+const shortName = (repo: string) => repo.split("/")[1]?.toLowerCase();
+
+const record = (raw: Parameters<typeof mapRexSessionRecord>[0], label?: string): AgentSessionRecord => {
+  const target = targetOf(label);
+  return {
+    // A pane is called whatever its program likes.
+    ...mapRexSessionRecord({ ...raw, ...target, title: plain(raw.title ?? "", 120) }),
+    ...(target.targetRef && !target.targetRef.startsWith("#") ? { targetCommand: `packs tasks show ${target.targetRef}` } : {}),
+  };
 };
 
 const why = (err: unknown) => (err instanceof Error ? err.message : "Rex did not answer.");
@@ -38,14 +50,27 @@ export function createLocalAgents(o: {
   const began = o.now();
   let last: readonly AgentSessionRecord[] = [];
 
+  /** A pane Rex has but couldn't tell us about: as last seen, or as its label says, and doing who knows what. */
+  function unreadSession({ pane, label }: UnreadPane): AgentSessionRecord | undefined {
+    const seen = last.find((s) => s.pane === pane);
+    if (seen) return { ...seen, state: "unknown" };
+    const [, name, , , harness] = LABEL.exec(label ?? "") ?? [];
+    const repos = o.checkouts.filter((c) => name && shortName(c.repo) === name.toLowerCase());
+    // Two repos of the same name: the label doesn't say whose it is.
+    if (repos.length !== 1) return undefined;
+    return record({ sessionId: pane.slice("block:".length).toLowerCase(), repo: repos[0]!.repo, harness, rexPane: pane, title: label, updatedAt: began }, label);
+  }
+
   /** A task is let go when the pane its agent ran in is gone, so it can be started again. */
-  async function settle(sessions: readonly AgentSessionRecord[]) {
+  async function settle(sessions: readonly AgentSessionRecord[], unread: readonly UnreadPane[]) {
     const { tasks, runs } = await o.tasks.list(o.viewer);
     for (const run of runs) {
       if (run.status !== "starting" && run.status !== "running") continue;
       const task = tasks.find((t) => t.id === run.taskId);
       if (!task) continue;
       const label = taskLabel(task.id, task.kind);
+      // Not being able to look at its pane says nothing about the agent in it.
+      if (unread.some((p) => targetOf(p.label).targetRef === label && LABEL.exec(p.label!)![1]!.toLowerCase() === shortName(run.repo))) continue;
       const here = sessions.some((s) => s.targetRef === label && s.repo === run.repo.toLowerCase());
       const status = here ? "running" : o.now() - (run.startedAt ?? 0) > GRACE ? "done" : run.status;
       if (status !== run.status) await o.tasks.upsertRun({ ...run, status, updatedAt: o.now() });
@@ -54,16 +79,11 @@ export function createLocalAgents(o: {
 
   /** Throws when Rex doesn't answer, so the page says that and not that nothing runs. */
   async function load(): Promise<AgentSessionRecord[]> {
-    // A pane is called whatever its program likes.
-    const sessions = (await o.bridge.sessions()).map((s) => {
-      const target = targetOf(s.rexLabel);
-      return {
-        ...mapRexSessionRecord({ ...s, ...target, title: plain(s.title, 120), updatedAt: s.statusSince ?? began }),
-        ...(target.targetRef && !target.targetRef.startsWith("#") ? { targetCommand: `packs tasks show ${target.targetRef}` } : {}),
-      };
-    });
+    const unread: UnreadPane[] = [];
+    const read = (await o.bridge.sessions((p) => unread.push(p))).map((s) => record({ ...s, updatedAt: s.statusSince ?? began }, s.rexLabel));
+    const sessions = [...read, ...unread.map(unreadSession).filter((s) => s !== undefined)];
     last = sessions;
-    await settle(sessions);
+    await settle(sessions, unread);
     return sessions;
   }
 
