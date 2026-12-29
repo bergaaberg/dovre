@@ -3,6 +3,7 @@
  * nothing made up. (`scripts/canary-live.ts` is the harness for trying core itself, with samples.)
  *
  * What isn't set up isn't shown: no token, no pull requests or deploys; no Rex session, no agents.
+ * Without any repo to follow it still starts, with a Setup page that says what's missing.
  */
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,6 +29,7 @@ import { defaultSurfacePlugins } from "./plugins.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { type CommandEngine, resolver } from "./resolve.ts";
 import { createForgeService } from "./services.ts";
+import { setupPack } from "./setup.ts";
 import { createTasksEngine, createTasksStore, type TasksEngine } from "./tasks.ts";
 
 export type LocalOptions = {
@@ -113,7 +115,10 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const { engine, tasksEngine } = opts.engine ? { engine: opts.engine, tasksEngine: undefined } : engines();
   const checkouts = checkoutTargets(opts, forgeHost);
   const all = opts.repos?.length ? opts.repos.map((r) => r.toLowerCase()) : checkouts.map((c) => c.repo);
-  if (!all.length) throw new Error(`No checkouts of ${opts.owners || "(no owners set)"} on ${forgeHost} in ${opts.codeDir}.`);
+  const setup = all.length
+    ? undefined
+    : setupPack({ owners: opts.owners, forgeHost, signedIn: Boolean(opts.forgeToken), codeDir: opts.codeDir, codeDirExists: existsSync(opts.codeDir), since: now() });
+  if (setup) log(`No checkouts of ${opts.owners || "(no owners set)"} on ${forgeHost} in ${opts.codeDir}. The Setup page says what to do.`);
   const repos = all.slice(0, MAX_REPOS);
   if (repos.length < all.length) log(`Following ${repos.length} of ${all.length} repos: ${repos.join(", ")}.`);
 
@@ -148,7 +153,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     log,
   });
 
-  const agents = opts.rex
+  const agents = opts.rex && !setup
     ? createLocalAgents({
         bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: opts.rex.session, client: opts.rex.client, host: forgeHost }),
         installed: opts.rex.agents ?? installedAgents(),
@@ -163,6 +168,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const host = await createWorkspaceHost({
     packs,
     repos,
+    ...(setup ? { allowNoRepos: true, extraPacks: () => [setup] } : {}),
     owners: opts.owners,
     checkouts: checkouts.filter((c) => repos.includes(c.repo)),
     viewer: ME,
@@ -172,8 +178,8 @@ export async function createLocalWorkspace(opts: LocalOptions) {
       const at = checkouts.find((c) => c.repo === repo);
       return at ? gitCommitDiff(at.cwd, sha) : undefined;
     },
-    github: ghe,
-    loadDeploys: ghe ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
+    github: setup ? undefined : ghe,
+    loadDeploys: ghe && !setup ? (rs) => loadDeploys(ghe, [...rs]) : undefined,
     loadDeployLog: () => recentActions(db, 20).catch(() => []),
     approveDeploys: Boolean(ghe),
     loadTasks: () => tasks.list(ME),
@@ -183,7 +189,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     rexControlEnabled: Boolean(agents?.installed.length),
     refreshMs: opts.refreshMs ?? 0,
     timeZone: opts.timeZone,
-    label: opts.label,
+    label: opts.label ?? (setup ? "No repos yet" : undefined),
     engine,
     tasksEngine,
     now,

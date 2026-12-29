@@ -63,7 +63,35 @@ test("it starts with the instance's own packs and checkouts, and nothing made up
   assert.equal((await d.get("/?q=now")).status, 200);
   assert.equal((await d.get("/?q=now", false)).status, 404);
   assert.equal((await d.fetch(new Request("http://evil.example/?q=now", { headers: { cookie: "dovre_canary=secret" } }))).status, 404);
-  await assert.rejects(createLocalWorkspace({ packs: [], owners: "nobody", codeDir: d.codeDir, token: "x", port: 1, engine }), /No checkouts of nobody/);
+});
+
+test("without a repo to follow it starts with what it has, and says what's missing", async (t) => {
+  const seen = async (more: Partial<LocalOptions>) => {
+    const d = await start(t, { fetchFn: async () => Response.json({ login: "me" }), ...more });
+    const page = async (q: string) => {
+      const res = await d.get(`/?q=${encodeURIComponent(q)}`);
+      assert.equal(res.status, 200, q);
+      return res.text();
+    };
+    return { d, page };
+  };
+  const { d, page } = await seen({ owners: "", codeDir: join(tmpdir(), "dovre-not-there"), forgeHost: undefined, rex: { session: "work", agents: ["claude"] } });
+  const views = d.host.current();
+  for (const id of ["setup", "tasks", "gate"]) assert.ok(views.has(`packs ${id}`), id);
+  for (const id of ["commits", "agents", "deploys", "issues", "prs"]) assert.ok(!views.has(`packs ${id}`), id);
+  for (const q of ["today", "packs", "packs tasks", "status", "help"]) await page(q);
+  assert.match(await page("now"), /no repos to follow/);
+  assert.match(await page("packs setup"), /whose repos to follow/);
+  assert.match(await page("packs setup"), /not there/);
+  assert.equal((await d.get("/?q=packs+setup", false)).status, 404);
+
+  assert.match(await (await seen({ owners: "nobody", codeDir: join(tmpdir(), "dovre-not-there") })).page("packs setup"), /Point to the folder/);
+  const hostile = await seen({ owners: "<script>alert(1)</script>", forgeToken: "secret-token-42" });
+  const text = await hostile.page("packs setup") + await hostile.page("now");
+  assert.match(text, /Clone a repo of/);
+  assert.ok(!text.includes("<script>alert"));
+  assert.ok(!(text + hostile.d.lines.join()).includes("secret-token-42"));
+  assert.ok(!(await seen({})).d.host.current().has("packs setup"), "gone once there's a repo");
 });
 
 test("the code host's token goes to that host only, and says who I am", async (t) => {
