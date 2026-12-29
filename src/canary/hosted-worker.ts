@@ -8,11 +8,13 @@ import type { D1 } from "../db.ts";
 import { vapidOf } from "../push.ts";
 import { createGhe, loadDeploys, type Deploy, type Ghe } from "../sources/ghe.ts";
 import { createWorkspaceApp } from "./app.ts";
+import type { AnyPack } from "./contract.ts";
 import { hostedAccessAuthFromEnv } from "./auth.ts";
 import { createWorkspaceHost, type WorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
-import { createInstancePacks, type InstancePackFactory, type InstancePacks } from "./instance.ts";
+import { createInstancePacks, type InstancePackFactory, type InstancePacks, RESERVED } from "./instance.ts";
 import { type AppOps, appsFromEnv, createAppsReader, launchpadContributions, type AppStatus } from "./launchpad.ts";
+import { createPackRuntime, type PackRuntime } from "./pack-runtime.ts";
 import { type Pack, viewFor } from "./pack.ts";
 import { createMemoryKv, d1Kv, type KvStore } from "./persistence.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
@@ -21,6 +23,7 @@ import { parquetPlugin } from "./plugins/parquet.ts";
 import { r2ParquetSource, type R2Bucket } from "./plugins/parquet-sources.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { resolver } from "./resolve.ts";
+import { createForgeService } from "./services.ts";
 import { createSignals, type Signals } from "./signals.ts";
 import { createTasksEngine, createTasksStore, isOpenTask } from "./tasks.ts";
 import { createLogsReader, searchLogs, workerLogsPlugin } from "./worker-logs.ts";
@@ -76,8 +79,11 @@ export type HostedWorkerOptions = {
   repos?: readonly string[];
   label?: string;
   timeZone?: string;
-  /** The instance's own packs, with their reads, actions and what they push (docs/CANARY-SDK.md). */
-  packs?: readonly InstancePackFactory[];
+  /**
+   * The instance's own packs, with their reads, actions and what they push: written to `contract.ts`,
+   * or as factories that build core's `Pack` themselves (docs/CANARY-SDK.md).
+   */
+  packs?: readonly (InstancePackFactory | AnyPack)[];
   /** Read-only packs, built anew on every refresh. */
   extraPacks?: (env: HostedBindings) => Promise<readonly Pack[]> | readonly Pack[];
   authOverrides?: Pick<NonNullable<Parameters<typeof hostedAccessAuthFromEnv>[1]>, "fetchFn" | "now" | "waitMs">;
@@ -94,9 +100,12 @@ type Runtime = {
   refreshAll: () => Promise<void>;
   maybeRevalidate: (ctx?: unknown) => void;
   instance: InstancePacks;
+  outside: PackRuntime;
 };
 
 const DEFAULT_REFRESH_TTL_MS = 60_000;
+/** The first page waits for every source, so a pack's that hangs is given up on. */
+const PACK_SOURCE_MS = 15_000;
 
 type RawCommit = { sha?: string; commit?: { message?: string; author?: { date?: string } } };
 type RawCommitDetail = { files?: { filename?: unknown; status?: unknown; patch?: unknown }[] };
@@ -188,7 +197,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     const tasksStore = env.DB ? createTasksStore(env.DB, { kv, now }) : undefined;
     if (tasksStore) await tasksStore.migrate();
 
-    const instance = createInstancePacks(opts.packs ?? [], { env, now });
+    const instance = createInstancePacks((opts.packs ?? []).filter((p) => typeof p === "function"), { env, now });
     let customPacks: readonly Pack[] = opts.extraPacks ? await opts.extraPacks(env) : [];
     const timeZone = opts.timeZone ?? env.TZ_NAME ?? "UTC";
     const vapid = vapidOf(env);
@@ -201,7 +210,21 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       ? createGhe({ host: env.GHE_HOST || "github.com", token: env.GITHUB_TOKEN, fetchFn: opts.fetchFn, now })
       : undefined;
 
+    const outside = await createPackRuntime({
+      packs: (opts.packs ?? []).filter((p) => typeof p !== "function"),
+      runtime: "hosted",
+      // A pack's settings are vars and secrets. A binding isn't text, and none of theirs.
+      env: Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === "string")),
+      db: env.DB,
+      kv,
+      services: ghe ? { forge: createForgeService({ github: ghe, host: env.GHE_HOST || "github.com", owners }) } : {},
+      reserved: RESERVED,
+      sourceMs: PACK_SOURCE_MS,
+      now,
+    });
+
     const host = await createWorkspaceHost({
+      packs: outside,
       repos,
       owners,
       label: opts.label ?? env.CANARY_LABEL,
@@ -246,7 +269,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       if (typeof waitUntil === "function") waitUntil.call(ctx, inFlightRefresh);
     };
 
-    const actionHandler = createHostedActionHandler({
+    const actionHandler = outside.handler((id) => host.refresh(id), createHostedActionHandler({
       owners,
       tasks: tasksStore,
       instance: instance.handlerFor,
@@ -262,7 +285,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
         : undefined,
       now,
       onMutate: refreshAll,
-    });
+    }));
 
     const app = createWorkspaceApp(
       engine,
@@ -285,6 +308,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       refreshAll,
       maybeRevalidate,
       instance,
+      outside,
     };
   }
 
@@ -325,6 +349,7 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       const apps = rt.host.statuses().apps;
       const rang = await rt.signals.run([
         ...rt.instance.contributions(),
+        ...rt.outside.shared(rt.host.statuses(), now()),
         { ...launchpadContributions((apps?.data as AppStatus[] | null) ?? [], now()), ...(apps?.error ? { stale: true } : {}) },
       ], rt.openTasks);
       // The open pages show what was just raised or cleared, without another round of reads.

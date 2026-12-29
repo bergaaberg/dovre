@@ -43,6 +43,18 @@ export function assertOptionalText(value: unknown, max: number, path: string): s
   return assertText(value, max, path, false);
 }
 
+/**
+ * What a text field starts with. It's shown escaped and comes back as it is when saved, so it's held
+ * to what the field itself takes, and never to what prose on a page may look like.
+ */
+function assertStartValue(value: unknown, kind: "text" | "textarea", max: number, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error(`Invalid text at ${path}`);
+  if (value.length > max) throw new Error(`Text too long at ${path} (max ${max})`);
+  if (CONTROL_BIDI_RE.test(kind === "textarea" ? value.replace(/[\n\t]/g, "") : value)) throw new Error(`Control character rejected at ${path}`);
+  return value;
+}
+
 export function assertId(value: unknown, path: string): string {
   if (typeof value !== "string" || !ID_RE.test(value)) throw new Error(`Invalid id at ${path}`);
   return value;
@@ -153,7 +165,9 @@ export function validateActions(
         }
         const fieldLabel = assertText(f.label, BLOCK_LIMITS.maxLabel, `${fp}.label`);
         const placeholder = assertOptionalText(f.placeholder, BLOCK_LIMITS.maxLabel, `${fp}.placeholder`);
-        const defaultValue = assertOptionalText(f.defaultValue, BLOCK_LIMITS.maxLabel, `${fp}.defaultValue`);
+        const defaultValue = f.kind === "text" || f.kind === "textarea"
+          ? assertStartValue(f.defaultValue, f.kind, typeof maxLength === "number" ? maxLength : 500, `${fp}.defaultValue`)
+          : assertOptionalText(f.defaultValue, BLOCK_LIMITS.maxLabel, `${fp}.defaultValue`);
         let options: ActionOption[] | undefined;
         if (f.kind === "select") {
           if (!Array.isArray(f.options) || f.options.length === 0) {

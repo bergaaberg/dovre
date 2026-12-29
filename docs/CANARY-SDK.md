@@ -105,3 +105,28 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - `act()` gets the pack's actions, the ops that start with `<id>.`, after core has checked the view, the version and the fields. Core logs them and refreshes everything after one that worked. `currentActor()` is who's signed in.
 - When the pack can't read its app, it sets `stale: true` in `contributions`. Signals then keeps what it flagged earlier instead of clearing it.
 - The IDs `tasks`, `deploys`, `db`, `system` and `signals` are core's.
+
+## Packs from outside core (draft)
+
+`src/canary/contract.ts` is another way to write such a pack, exported from `dovre/canary/sdk.ts` too. An `InstancePackFactory` keeps its own state, builds core's `Pack` itself and runs hosted only. With this one the host does the reading, storage, isolation and refreshing, and the pack is a definition; it runs hosted and in local live mode. It's a draft and will change. `src/canary/pack-runtime.ts` runs such packs, and `test/canary-contract.test.ts` has a whole one.
+
+| Stage | Hook | What it can reach |
+| --- | --- | --- |
+| Read | `sources.<name>.load(ctx)` | Its settings, tables and small state. Runs on the host's schedule. |
+| Read | `details.load(ctx, { id, viewer })` | The same. Runs when a record is opened, and again before a write from its page. |
+| Show | `show({ sources, viewer, now, ui })` | Nothing but its arguments. Synchronous, and called once per viewer. |
+| Write | `actions.<name>.run(ctx, input)` | The same as a read. Runs only after a confirmed `POST /act`. |
+
+- Wrap each source in `source()`, and what a record reads in `details()`, so `show` knows its type.
+- Draw with `ui` (`src/canary/pack-ui.ts`): `ui.record`, `ui.table`, `ui.board`, `ui.facts`, `ui.metrics`, `ui.chart`, `ui.stream`, `ui.markdown`, `ui.act` and `ui.field`. It makes text safe, makes ids a command can carry, cuts long lists and says so, and skips what's `false` or missing. Clean text you place yourself, such as `summary`, with `ui.text`.
+- A pack never runs programs. `ctx.forge` reads issues from the code host and `ctx.checkouts` lists what's checked out (`src/canary/services.ts`). A missing one throws when it's used.
+- Local live mode loads the modules named in `DOVRE_CANARY_PACKS`, separated by commas. Each exports `packs`, a list. The hosted Worker takes the same definitions in `createHostedWorker({ packs })`, next to any factories.
+- A source throws when it fails. Its last data stays, marked stale.
+- A page or record offers a write with `do: "<name>"`. The host names the operation, asks twice unless the action says `clicks: "once"`, logs the outcome and reads the pack's sources again.
+- `input.target` comes from the page the server built. Check it against the real thing before writing.
+- `viewer` is a verified email when hosted and missing locally. `show` without one is the view everyone shares, so leave out what's one person's own. Signals keeps what that view flags and rings everyone for it.
+- Hosted, a pack's settings are the Worker's vars and secrets, its tables and small state are in `DB`, and there are no checkouts. Nothing runs on a timer: every refresh reads every source, whatever its `everyMs`, and a source has 15 seconds before it counts as failed.
+- A pack that throws or shows something invalid becomes a page that says it can't be shown, and Dovre's log says why: everyone signed in reads the page, so an exception's text never goes there. One that can't run, for want of a setting say, says so on its page. Other packs carry on. What a source's read throws is shown on the status page, like core's own sources, so keep secrets out of it.
+- `show` answers at once. One that answers with a promise can't be shown.
+- A pack whose id is one of Dovre's own (`tasks`, `commits`, or `todo`, which Tasks replaces) is left out, and the log says which one has it.
+- A pack links only to its own commands.

@@ -1,0 +1,148 @@
+/**
+ * The contract for a pack that lives outside core (#625, draft and private).
+ *
+ * A pack has three stages, and only reading and writing can reach anything:
+ *
+ *   read   `sources.*.load(ctx)`  on the host's schedule, never while a page is drawn
+ *          `details.load(ctx)`    one record, when it's opened
+ *   show   `show(input)`          pure and synchronous: data in, blocks out, no context
+ *   write  `actions.*.run(ctx)`   only after a confirmed `POST /act`
+ *
+ * What a pack hands over is checked on its own (`pack-runtime.ts`), so one that fails is its own
+ * page saying so, and never the workspace's problem.
+ */
+import type { D1 } from "../db.ts";
+import type { IconName } from "../ui/icons.ts";
+import type { ActionDescriptor, LeafBlock, PackPage } from "./blocks.ts";
+import type { ExecutionMode, SettingField } from "./hosted.ts";
+import type { Entry, Pack } from "./pack.ts";
+import type { KvStore, PackMigration } from "./persistence.ts";
+import type { Fact, Many, PackUi } from "./pack-ui.ts";
+import type { PackContribution } from "./projections.ts";
+import type { HostServices } from "./services.ts";
+import type { SourceStatus } from "./snapshot.ts";
+
+/**
+ * What a source or an action may reach. `show` gets none of it.
+ *
+ * A pack never runs programs. What it needs from the machine or the code host is one of the host's
+ * services (`services.ts`); using one this Dovre doesn't have throws, and the source says why.
+ */
+export type PackContext = HostServices & {
+  /** The pack's own declared settings, defaults filled in. A key it didn't declare isn't here. */
+  readonly settings: Readonly<Record<string, string>>;
+  /** The database, for a pack with `migrations`. For any other pack, reading this throws. */
+  readonly db: D1;
+  /** Small state under the pack's own keys. */
+  readonly kv: KvStore;
+  now(): number;
+  log(line: string): void;
+};
+
+export type SourceDefinition<T> = {
+  /** Its name on the status page; the key otherwise. */
+  label?: string;
+  /** Throw when the read fails. The last good data stays, marked stale. Never answer empty instead. */
+  load(ctx: PackContext): Promise<T>;
+  isEmpty?(data: T): boolean;
+  /** Milliseconds between reads; the host's own interval otherwise. Hosted there's no timer: every refresh reads. */
+  everyMs?: number;
+  staleMs?: number;
+};
+
+/** What `show` sees of a source: its data, and how far to trust it. */
+export type SourceView<T> = Pick<SourceStatus<T>, "state" | "data" | "error" | "updatedAt">;
+
+/** Offers one of the pack's `actions` on a page or a record. The host fills in the operation and write kind. */
+export type ActionUse = Omit<ActionDescriptor, "op" | "writeKind" | "bulk"> & {
+  /** A key of the pack's `actions`. */
+  do: string;
+};
+
+export type PackShown = Pick<Pack, "summary" | "badge" | "layout"> & {
+  entries?: (Omit<Entry, "actions"> & { actions?: ActionUse[] })[];
+  page?: Omit<PackPage, "actions"> & { actions?: ActionUse[] };
+  /** What it puts in Now, Today and Needs. */
+  home?: Pick<PackContribution, "attention" | "agenda" | "activity">;
+};
+
+/** Reads more about a record when it's opened, and again before every write from its page. */
+export type DetailsDefinition<T> = {
+  /** `id` is the record's, as the pack gave it when a command can carry it (`ui.record`). */
+  load(ctx: PackContext, record: { id: string; viewer?: string }): Promise<T>;
+  /** Added under what the record already shows. Pure, like the pack's own `show`. */
+  show(input: { data: T; id: string; now: number; ui: PackUi }): {
+    facts?: Many<Fact>;
+    blocks?: Many<LeafBlock>;
+    actions?: Many<ActionUse>;
+  };
+};
+
+export type ActionRun = {
+  /** What the write acts on, from the page the server built and never from the form. */
+  target: Readonly<Record<string, string>>;
+  /** The descriptor's fields, already checked against it. */
+  fields: Readonly<Record<string, string>>;
+  /** The version the person saw. It matched the last snapshot, so check it against the real thing too. */
+  version: string;
+  /** Hosted, the verified email of whoever pressed. Undefined locally. */
+  viewer?: string;
+};
+
+export type ActionOutcome = {
+  ok: boolean;
+  message: string;
+  /** The command to show afterwards, when the one it was done from is gone. */
+  next?: string;
+};
+
+export type ActionDefinition = {
+  /** What it does, in a few words, for the list of a pack's writes. */
+  about: string;
+  /** Asks twice unless this says once. */
+  clicks?: "once" | "twice";
+  /** Re-check, then write. The host logs the outcome and reads the pack's sources again. */
+  run(ctx: PackContext, input: ActionRun): Promise<ActionOutcome>;
+};
+
+export type PackDefinition<S extends Record<string, unknown> = Record<string, unknown>> = {
+  id: string;
+  name: string;
+  icon: IconName;
+  about: string;
+  shortcut?: string;
+  /** Where it runs; anywhere otherwise. */
+  execution?: ExecutionMode;
+  settings?: readonly SettingField[];
+  /** Its own tables, each named `<id>_…`. Append only. */
+  migrations?: readonly PackMigration[];
+  sources?: { [K in keyof S]: SourceDefinition<S[K]> };
+  /** Wrap it in `details()`. Without it, a record shows only what `show` gave it. */
+  details?: DetailsDefinition<any>;
+  actions?: Readonly<Record<string, ActionDefinition>>;
+  /**
+   * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
+   * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view
+   * everyone shares: hosted, Signals keeps what that one flags and rings everyone for it.
+   * Draw with `ui`: it makes text, ids and long lists fit what a page takes.
+   */
+  show(input: { sources: { [K in keyof S]: SourceView<S[K]> }; viewer?: string; now: number; ui: PackUi }): PackShown;
+};
+
+/** A definition with its source types settled, as the host takes them. */
+export type AnyPack = PackDefinition<any>;
+
+/** Declares one source. Its type is what `load` answers, and `show` sees it as that. */
+export function source<T>(s: SourceDefinition<T>): SourceDefinition<T> {
+  return s;
+}
+
+/** Declares what a record reads when it's opened, so its `show` knows the type. */
+export function details<T>(d: DetailsDefinition<T>): DetailsDefinition<T> {
+  return d;
+}
+
+/** Declares a pack. Wrap each of its sources in `source()`, so `show` knows their types. */
+export function definePack<S extends Record<string, unknown>>(pack: PackDefinition<S>): AnyPack {
+  return pack;
+}

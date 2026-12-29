@@ -148,6 +148,10 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
       if (plugin.packs) addPacks(packs, plugin.id, () => plugin.packs!({ viewer: activeViewer, now: at }), failures);
     }
 
+    if (opts.packs) {
+      addPacks(packs, "outside", () => opts.packs!.show(statuses, { now: at, taken: packs, ...(activeViewer ? { viewer: activeViewer } : {}) }), failures);
+    }
+
     return buildWorkspace(label, packs, (contributions) => {
       const home = projectHomeViews(unmuted(contributions, opts.muted?.()), {
         now: at,
@@ -230,11 +234,12 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
             isEmpty: (data: unknown) => (data as AppStatus[]).length === 0,
           }]
         : []),
+      ...(opts.packs?.sources(refreshMs) ?? []),
     ],
     build: (statuses) => build(statuses),
-    // Private tasks and runs can change without appearing in the default view.
+    // Private tasks and runs, and what an outside pack shows to one person, can change without appearing in the default view.
     // Only the digest stays in the store. The hub sends source topics alone.
-    signature: (view, statuses) => defaultSignature({ view, tasks: statuses.tasks?.data }, statuses),
+    signature: (view, statuses) => defaultSignature({ view, tasks: statuses.tasks?.data, outside: opts.packs?.digest(statuses) }, statuses),
   });
 
   await store.refresh();
