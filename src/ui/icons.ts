@@ -59,6 +59,9 @@ export const SPRITE = raw(`<svg xmlns="http://www.w3.org/2000/svg" style="displa
 
 const NAMES = new Set(Object.keys(PATHS));
 
+/** For a name from outside core, whose types may not have been checked. */
+export const isIcon = (name: unknown): name is IconName => NAMES.has(name as string);
+
 export function icon(name: IconName) {
   // The name is one of PATHS' keys (the type says so; this makes sure at run time too).
   if (!NAMES.has(name)) throw new Error(`no icon ${name}`);

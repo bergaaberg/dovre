@@ -3,9 +3,10 @@
  * from the others. Nothing here throws because of a pack; it shows that pack's failure instead.
  */
 import type { D1 } from "../db.ts";
+import { isIcon } from "../ui/icons.ts";
 import type { ActionHandler } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
-import type { ActionUse, AnyPack, PackContext, PackShown } from "./contract.ts";
+import type { ActionOutcome, ActionUse, AnyPack, PackContext, PackShown } from "./contract.ts";
 import { createPackUi } from "./pack-ui.ts";
 import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
 import { type Pack, type PackViewLoader, workspace } from "./pack.ts";
@@ -88,7 +89,7 @@ const IN_LOG = "The reason is in Dovre's log.";
 /** The page a pack gets when it can't be shown. `why` is Dovre's own words, never an exception's: everyone signed in reads it. */
 function standIn(def: AnyPack, summary: string, why = IN_LOG): Pack {
   const blocks = (value: string) => validateBlocks([{ kind: "properties", title: summary, fields: [{ label: "Why", value, tone: "warn" }] }]);
-  return { id: def.id, name: def.name, icon: def.icon, about: def.about, summary, entries: [], page: { blocks: blocks(why) } };
+  return { id: def.id, name: def.name, icon: isIcon(def.icon) ? def.icon : "alert", about: def.about, summary, entries: [], page: { blocks: blocks(why) } };
 }
 
 function describe(def: AnyPack, uses: readonly ActionUse[] | undefined): ActionDescriptor[] | undefined {
@@ -100,9 +101,12 @@ function describe(def: AnyPack, uses: readonly ActionUse[] | undefined): ActionD
 }
 
 function toPack(def: AnyPack, shown: PackShown): Pack {
-  const { entries = [], page, home: _home, ...rest } = shown;
+  const { entries = [], page, summary, badge, layout } = shown;
+  // Field by field: whatever else is there, such as `replaces`, isn't a pack's to say.
   return {
-    ...rest,
+    ...(summary !== undefined ? { summary } : {}),
+    ...(badge ? { badge } : {}),
+    ...(layout ? { layout } : {}),
     id: def.id,
     name: def.name,
     icon: def.icon,
@@ -132,9 +136,14 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
   };
 
   async function load(def: AnyPack): Promise<Loaded> {
-    const settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
+    let settings: ReturnType<typeof resolvePackSettings> | undefined;
+    try {
+      settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
+    } catch (err) {
+      log(`Pack ${def.id}: its settings: ${messageOf(err)}`);
+    }
     const ctx: PackContext = Object.defineProperties({
-      settings: Object.freeze(settings.values),
+      settings: Object.freeze(settings?.values ?? {}),
       get db(): D1 {
         if (!def.migrations?.length) throw new Error("A pack needs migrations to use the database.");
         return opts.db!;
@@ -154,6 +163,15 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       for (const name of [...Object.keys(def.sources ?? {}), ...Object.keys(def.actions ?? {})]) {
         if (!PART_RE.test(name)) return { say: IN_LOG, why: `"${name}" can't name a source or an action.` };
       }
+      // Every page draws the icon, so an unknown one would take them all down.
+      if (!isIcon(def.icon)) return { say: "It has an icon Dovre doesn't know.", why: `there's no icon ${JSON.stringify(def.icon)}.` };
+      for (const [name, s] of Object.entries(def.sources ?? {})) {
+        if (typeof s?.load !== "function") return { say: IN_LOG, why: `the source "${name}" has no load.` };
+      }
+      for (const [name, a] of Object.entries(def.actions ?? {})) {
+        if (typeof a?.run !== "function") return { say: IN_LOG, why: `the action "${name}" has no run.` };
+      }
+      if (!settings) return { say: `Its list of settings isn't right. ${IN_LOG}` };
       if (!settings.ok) return { say: `It needs settings: ${settings.missing.join(", ")}.` };
       if (!def.migrations?.length) return undefined;
       if (!opts.db) return { say: "It needs a database." };
@@ -176,6 +194,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
 
   for (const def of opts.packs) {
     // Without an id of its own a pack has no page to say anything on.
+    if (typeof def?.id !== "string") {
+      log("A pack is left out: it has no id.");
+      continue;
+    }
     if (!PACK_ID_RE.test(def.id) || loaded.has(def.id) || opts.reserved?.has(def.id)) {
       log(`Pack ${JSON.stringify(def.id)} is left out: its id is ${PACK_ID_RE.test(def.id) ? "taken" : "invalid"}.`);
       continue;
@@ -224,6 +246,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       void Promise.resolve(shown).catch(() => {});
       throw new Error("show must answer at once, not with a promise.");
     }
+    // Now and Needs draw these, so an unknown one would take them down.
+    for (const row of shown.home?.attention ?? []) {
+      if (row.icon !== undefined && !isIcon(row.icon)) throw new Error(`there's no icon ${JSON.stringify(row.icon)}.`);
+    }
     const failing = Object.values(sources).find((s) => s.state === "stale" || s.state === "error");
     const contribution: PackContribution = {
       ...shown.home,
@@ -245,7 +271,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
   return {
     sources: (everyMs) =>
       [...loaded.values()].flatMap(({ def, ctx, blocked }) =>
-        Object.entries(def.sources ?? {}).map(([key, source]) => ({
+        Object.entries(def.sources ?? {}).filter(([, source]) => source).map(([key, source]) => ({
           id: sourceId(def.id, key),
           label: `${def.name}: ${source.label ?? key}`,
           enabled: !blocked,
@@ -336,12 +362,20 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       }
       const action = pack.def.actions && Object.hasOwn(pack.def.actions, name) ? pack.def.actions[name] : undefined;
       if (!action || pack.blocked) return { ok: false, message: "Action is no longer available." };
-      const res = await action.run(pack.ctx, {
-        target: descriptor.target ?? {},
-        fields: input.fields,
-        version: input.version,
-        ...personOf(input.viewer),
-      });
+      let res: ActionOutcome;
+      try {
+        res = await action.run(pack.ctx, {
+          target: descriptor.target ?? {},
+          fields: input.fields,
+          version: input.version,
+          ...personOf(input.viewer),
+        });
+        if (typeof res?.message !== "string") throw new Error("it answered without a message.");
+      } catch (err) {
+        // The answer goes to the page's address and the kept log of writes, so the reason doesn't.
+        log(`Pack ${pack.def.id}: ${name} failed: ${messageOf(err)}`);
+        res = { ok: false, message: "Something went wrong. It may have gone through in part, so check before you try again. Dovre's log says why." };
+      }
       // Also after a refusal: that usually means the page was behind.
       await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(pack.def.id, key))));
       return { ok: res.ok, message: res.message, ...(res.next ? { next: res.next } : {}) };
