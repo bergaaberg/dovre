@@ -140,7 +140,7 @@ if (prompt) {
   }
   window.addEventListener("popstate", () => run(location.href, { restore: true }));
   document.addEventListener("click", e => {
-    const a = e.target.closest("a");
+    const a = e.target.closest("a:not(.cx-skin-toggle)");
     if (!a || e.defaultPrevented || e.button || e.altKey || e.metaKey || e.shiftKey || e.ctrlKey) return;
     const url = new URL(a.href);
     if (url.origin !== location.origin || url.pathname !== "/" || url.searchParams.get("mode") !== "terminal") return;

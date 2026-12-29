@@ -20,6 +20,7 @@ const ridge = (() => {
     const effect = el.animate(frames, { duration, delay, easing: "cubic-bezier(.2,.68,.3,1)", fill: "backwards" });
     active.add(effect);
     effect.onfinish = effect.oncancel = () => active.delete(effect);
+    return effect;
   }
 
   // CSS sizes the canvas. Stop on removal, page hide or reduced motion, including mid-frame.
@@ -72,7 +73,9 @@ const ridge = (() => {
       ctx.clearRect(0,0,w,h);
       ctx.lineCap = "round";
       const p = clamp((now-start)/duration);
-      render({ctx, w, h, p, line, dot, accent, paper, muted});
+      // A pack's own drawing can throw. It ends there, without a canvas left behind.
+      try { render({ctx, w, h, p, t: now-start, line, dot, accent, paper, muted}); }
+      catch (err) { console.error(err); return effect.cancel(); }
       if (p < 1) frame = requestAnimationFrame(tick);
       else if (keep) active.delete(effect);
       else effect.cancel();
@@ -198,6 +201,18 @@ const ridge = (() => {
       catch { return null; }
     };
   }
-  return { snapshot: optional(snapshot), update: optional(update), sync: optional(sync) };
+  // What a page a pack draws itself gets. The text is there first, whatever moves.
+  function count(el, text) {
+    const old = el.textContent;
+    if (old === text) return;
+    el.textContent = text;
+    if (old && allowed()) current(el, old, text);
+  }
+  const app = {
+    animate: optional((el, frames, duration = 320, delay = 0) => allowed() ? animate(el, frames, duration, delay) : undefined),
+    paint: optional(paint),
+    count: optional(count),
+  };
+  return { snapshot: optional(snapshot), update: optional(update), sync: optional(sync), app };
 })();
 `;

@@ -49,9 +49,9 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
       const said = await res.json() as { ok: boolean; message: string; to: string };
       return { ...said, to: new URL(said.to, ORIGIN).searchParams };
     },
-    /** What a page the pack draws itself gets when it calls: every value, and the error if it ended in one. Undefined where nothing answers. */
-    async call(id: string, name: string, input: unknown): Promise<{ values: unknown[]; error?: string } | undefined> {
-      const res = await app.request(`${ORIGIN}/call/${id}/${name}`, { method: "POST", headers: { ...headers, origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(input ?? null) });
+    /** What a page the pack draws itself gets when it calls: every value, and the error if it ended in one. Undefined where nothing answers. `signal` is the page being left. */
+    async call(id: string, name: string, input: unknown, { signal }: { signal?: AbortSignal } = {}): Promise<{ values: unknown[]; error?: string } | undefined> {
+      const res = await app.request(`${ORIGIN}/call/${id}/${name}`, { method: "POST", headers: { ...headers, origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(input ?? null), signal });
       if (!res.ok) return undefined;
       const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l) as { value?: unknown; done?: true; error?: string });
       const { error } = lines.pop()!;

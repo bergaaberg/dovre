@@ -104,7 +104,7 @@ export const SHELL_CSS = String.raw`
 .cx-live-banner:empty { display: none; }
 .cx-live-banner { padding: 8px 24px; background: var(--cx-accent-wash); color: var(--cx-ink); font: 500 13px/1.4 var(--cx-sans); }
 .cx-live-banner a { display: inline; padding: 0; min-height: 0; color: var(--cx-accent); text-decoration: underline; }
-.cx .cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 14px; border-radius: 999px; background: var(--cx-tint); white-space: nowrap; }
+.cx .cx-skin-toggle { font: 500 13px var(--cx-sans); min-height: 38px; padding: 6px 14px; border-radius: 999px; background: var(--cx-tint); white-space: nowrap; min-width: 104px; justify-content: center; }
 .cx-repo-menu { margin: 14px 0 4px; position: relative; }
 .cx-repo-menu summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-height: 40px; border-radius: 12px; background: var(--cx-fill); color: var(--cx-ink); font: 500 13px var(--cx-sans); cursor: pointer; list-style: none; }
 .cx-repo-menu summary::-webkit-details-marker { display: none; }

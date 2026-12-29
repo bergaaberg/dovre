@@ -53,6 +53,8 @@ Desktop sidebar, `g` jump shortcuts, `⌘/Ctrl K` command search, mobile bottom 
 The canary shell owns motion. Packs continue to provide structured blocks with stable IDs.
 Both skins use the same transitions, with colors resolved from the active skin.
 
+Where the choice is kept per viewer, the header's switch changes the skin in place (`skin-client.ts`) with one short fade: a pack's page isn't started again and typed text stays. Only the switch's own link names a skin there.
+
 | Cue | Trigger | Behavior |
 | --- | --- | --- |
 | Ink | New transcript turn or appended text | Only the new tail settles into ink. Earlier text stays still. |
@@ -63,6 +65,7 @@ Both skins use the same transitions, with colors resolved from the active skin.
 | Summit | Successful Mark done response in Workspace | A flag rises in the task confirmation. Loading a previous confirmation or losing sight of a PR never triggers it. |
 
 The server renders all meaningful text. Motion follows live swaps and confirmed actions,
-without new timers for polling, stored transcripts, or pack scripts. Reduced motion skips
+without new timers for polling or stored transcripts. A page a pack draws itself (`app`) gets
+the same tools as `motion`, and puts its text in place before anything moves. Reduced motion skips
 the effects. Hidden pages stop animating. Keep confirmation and focus handling independent
 of every cue.

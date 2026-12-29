@@ -54,6 +54,7 @@ export const CONTROLS_CSS = String.raw`
 .cx-drop[aria-busy] label { opacity: .6; cursor: progress; }
 /* What a pack draws itself. The box holds it in: what's fixed or too wide stays here. Its own styles come later and win over these. */
 .cx-app { margin: 18px 0; contain: layout; overflow-x: clip; }
+.cx-app[data-covers]:not([data-failed]) ~ .cx-app-blocks { display: none; }
 .cx .cx-app-note { margin: 18px 0; font: 400 14px/1.5 var(--cx-sans); }
 :where(.cx-app) button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--cx-tint); color: var(--cx-ink); font: 550 14px/1.2 var(--cx-sans); }
 :where(.cx-app) button:where(:hover) { background: var(--cx-tint-strong); }

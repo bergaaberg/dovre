@@ -50,6 +50,21 @@ function client(reduced = false) {
   return { ridge, nodes, marks };
 }
 
+test("a pack's page gets the same tools: the text comes first, a drawing that throws ends, and reduced motion keeps still", () => {
+  const el = () => { const kids: unknown[] = []; return { textContent: "a", kids, append: (k: unknown) => kids.push(k), animate: () => ({}) }; };
+  const still = client(true).ridge.app;
+  const one = el();
+  still.count(one, "b");
+  assert.deepEqual([one.textContent, still.paint(one, "x", 100, () => {}), still.animate(one, [])], ["b", undefined, undefined]);
+  assert.deepEqual(one.kids, []);
+  const two = el();
+  const { app } = client().ridge;
+  app.count(two, "b");
+  assert.equal(two.textContent, "b");
+  assert.equal(typeof app.paint(two, "x", Infinity, () => { throw new Error("no"); }).cancel, "function");
+  assert.equal(typeof app.animate(two, [{ opacity: 0 }]), "object");
+});
+
 test("Ink animates only appended text, preserves whitespace and ignores rerenders and edits", () => {
   const { ridge, nodes } = client();
   const pieces: { textContent: string }[] = [];

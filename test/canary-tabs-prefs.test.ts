@@ -75,6 +75,19 @@ test("createShellPrefs persists skin and activeRepo across requests", async () =
   const later = await (await app.request("/?q=now", { headers: cookie })).text();
   assert.match(later, /data-skin="workbench"/);
 
+  // Only the switch names a skin: any other link would choose it again from an old tab.
+  assert.equal(later.match(/[?&;]skin=/g)?.length, 1);
+  assert.doesNotMatch(later, /name="skin"/);
+
+  // The switch's own links, there and back and there again, each kept.
+  let html = later;
+  for (const skin of ["editorial", "workbench"]) {
+    const href = html.match(/class="cx-skin-toggle" data-kept href="([^"]+)"/)![1].replaceAll("&amp;", "&");
+    assert.match(await (await app.request(href, { headers: cookie })).text(), new RegExp(`data-skin="${skin}"`));
+    html = await (await app.request("/?q=now", { headers: cookie })).text();
+    assert.match(html, new RegExp(`data-skin="${skin}"`));
+  }
+
   // Switching checkout persists activeRepo.
   const sw = await app.request("/checkout", {
     method: "POST",

@@ -326,6 +326,7 @@ export function createWorkspaceApp(
           "resolve" in resolve ? resolve : undefined,
           mergedSurfaces,
           Boolean(push),
+          Boolean(prefs),
         ),
         view ? 200 : 400,
       );
