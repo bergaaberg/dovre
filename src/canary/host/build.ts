@@ -41,14 +41,14 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
   const now = opts.now ?? Date.now;
   const timeZone = opts.timeZone ?? "UTC";
   const repos = [...new Set(opts.repos.map((r) => normalizeRepo(r, opts.owners)))];
-  if (repos.length === 0) throw new Error("At least one repository is required.");
+  if (repos.length === 0 && !opts.allowNoRepos) throw new Error("At least one repository is required.");
 
   const checkouts: CheckoutTarget[] = (opts.checkouts ?? []).map((c) => {
     const repo = normalizeRepo(c.repo, opts.owners);
     return { repo, cwd: c.cwd, ...(c.label ? { label: c.label } : {}) };
   });
 
-  let activeRepo = opts.activeRepo ? normalizeRepo(opts.activeRepo, opts.owners) : (checkouts[0]?.repo ?? repos[0]);
+  let activeRepo = opts.activeRepo ? normalizeRepo(opts.activeRepo, opts.owners) : (checkouts[0]?.repo ?? repos[0] ?? "");
   const getActiveCheckout = () => checkouts.find((c) => c.repo === activeRepo);
 
   const github = opts.github
@@ -70,14 +70,16 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     const gitLog = typeof statuses.git?.data === "string" ? statuses.git.data : "";
     const active = getActiveCheckout();
     const repo = activeRepo;
-    packs.push(
-      commitsPack(
-        gitLog,
-        active?.label ?? activeRepo,
-        opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(repo, sha) : undefined,
-        Boolean(statuses.git?.error),
-      ),
-    );
+    if (repo) {
+      packs.push(
+        commitsPack(
+          gitLog,
+          active?.label ?? activeRepo,
+          opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(repo, sha) : undefined,
+          Boolean(statuses.git?.error),
+        ),
+      );
+    }
 
     if (statuses.github?.data) {
       addPacks(packs, "github", () => {

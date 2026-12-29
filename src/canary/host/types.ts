@@ -25,6 +25,8 @@ export type CheckoutTarget = {
 export type WorkspaceHostOptions = {
   /** Portfolio repos (2C) projected across GitHub, Deploys, and Agents. */
   repos: readonly string[];
+  /** Starts without any repo, and then without Commits. Refused otherwise. */
+  allowNoRepos?: boolean;
   owners: string;
   /** Optional local checkouts selectable as the active working repo. */
   checkouts?: readonly CheckoutTarget[];
