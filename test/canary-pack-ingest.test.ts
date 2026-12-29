@@ -21,6 +21,7 @@ function inbox(id = "inbox") {
       async take(_ctx, input) {
         if (input.path === "boom") throw new Error("a secret reason");
         got.push(input);
+        if (input.path === "quiet") return { status: 204 };
         return input.path === "raw" ? { status: 202, body: new Uint8Array([1, 2]), contentType: "application/x-protobuf" } : { status: 200, body: "ok" };
       },
     },
@@ -74,6 +75,7 @@ test("the pack gets the body and its type, and the app gets how it went", async 
   assert.equal((await t.ingest("inbox", "x", { token }))!.status, 429, "the fourth in a minute");
   now += 60_000;
   assert.equal((await t.ingest("inbox", "x", { token }))!.status, 200);
+  assert.equal((await t.ingest("inbox", "quiet", { token }))!.status, 204, "an answer with no body");
 });
 
 test("a pack that takes nothing has no address", async () => {

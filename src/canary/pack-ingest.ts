@@ -15,7 +15,7 @@ const USED_MS = 60_000;
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const hashOf = async (token: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
 
-const answer = (status: number, body: BodyInit, more: Record<string, string> = {}) =>
+const answer = (status: number, body: BodyInit | null, more: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...more } });
 
 export function createPackIngest(o: { kv: KvStore; now: () => number; log: (line: string) => void }) {
@@ -61,7 +61,9 @@ export function createPackIngest(o: { kv: KvStore; now: () => number; log: (line
           await o.kv.put(usedKey(id), `${hash} ${o.now()}`);
         }
         const res = await def.take(ctx, { path, body, contentType: request.headers.get("content-type") ?? "", contentEncoding: request.headers.get("content-encoding") ?? "" });
-        return answer(res.status, (res.body ?? "") as BodyInit, res.contentType ? { "content-type": res.contentType } : {});
+        // Some answers can't have a body, and refusing one here would have the app send it all again.
+        const bare = res.status === 204 || res.status === 205 || res.status === 304;
+        return answer(res.status, bare ? null : ((res.body ?? "") as BodyInit), res.contentType ? { "content-type": res.contentType } : {});
       } catch (err) {
         // The app that sent it isn't who should read why.
         o.log(`Pack ${id}: couldn't take in what was sent: ${err instanceof Error ? err.message : String(err)}`);
