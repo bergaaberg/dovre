@@ -44,7 +44,10 @@ export function renderWorkspacePage(
   extraSurfaces?: SurfaceRegistry,
   /** Whether a phone can keep this as an app, which an iPhone wants before it shows notifications. */
   installable = false,
+  /** Whether the chosen skin is kept for whoever looks. Then no link carries it: an old tab's would choose it again. */
+  skinKept = false,
 ) {
+  const carried: Skin = skinKept ? "editorial" : skin;
   const { jumps, label } = views;
   const surfaces = views.surfaceRenderers?.size || extraSurfaces
     ? (() => {
@@ -60,7 +63,7 @@ export function renderWorkspacePage(
   const inspect = inspection(views, v, from);
   const href = (q: string, cli = terminal, source?: string, hash = "") => {
     const params = new URLSearchParams({ q, mode: cli ? "terminal" : "workspace" });
-    if (skin !== "editorial") params.set("skin", skin);
+    if (carried !== "editorial") params.set("skin", carried);
     if (source) params.set("from", source);
     return safeUrl("/?" + params + hash);
   };
@@ -86,7 +89,7 @@ export function renderWorkspacePage(
         <form method="post" action="/checkout" class="cx-repo-list">
           <input type="hidden" name="q" value="${v.command}">
           <input type="hidden" name="mode" value="${terminal ? "terminal" : "workspace"}">
-          ${skin !== "editorial" ? html`<input type="hidden" name="skin" value="${skin}">` : ""}
+          ${carried !== "editorial" ? html`<input type="hidden" name="skin" value="${carried}">` : ""}
           ${checkout.options.map((opt) =>
             html`<button type="submit" name="repo" value="${opt.repo}"${opt.repo === checkout.active ? html` aria-current="true"` : ""}>${opt.label}</button>`,
           )}
@@ -150,18 +153,19 @@ export function renderWorkspacePage(
   const drop = () => (v.files ? html`<div class="cx-drop" data-drop="${v.pack}" data-max="${String(v.files.maxBytes)}" data-max-text="${sizeText(v.files.maxBytes)}">
       <label><input type="file" multiple accept="${v.files.accept.join(",")}">${v.files.label}, or <u>choose one</u></label><p role="status"></p>
     </div>` : "");
-  const app = () => (!v.app ? "" : !v.app.script ? html`<p class="cx-app-note">${v.app.note}</p>` : html`<div class="cx-app" data-app="${v.pack}" data-script="${v.app.script}">
+  const app = () => (!v.app ? "" : !v.app.script ? html`<p class="cx-app-note">${v.app.note}</p>` : html`<div class="cx-app" data-app="${v.pack}" data-script="${v.app.script}"${v.app.covers ? html` data-covers` : ""}>
       ${v.app.styles ? html`<link rel="stylesheet" href="${v.app.styles}">` : ""}<div data-app-root></div>
     </div>`);
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
-  const actions = () => {
-    if (!v.rex && (v.actions?.length || actFeedback)) {
-      return renderActions(v.actions ?? [], {
+  const covers = !inspect && v.app?.script ? v.app.covers : undefined;
+  const actions = (list = v.actions ?? [], said: typeof actFeedback | null = actFeedback) => {
+    if (!v.rex && (list.length || said)) {
+      return renderActions(list, {
         command: v.command,
         terminal,
-        feedback: actFeedback,
-        skin,
+        feedback: said ?? undefined,
+        skin: carried,
         from: inspect?.source.command,
         menu: long,
       });
@@ -236,14 +240,15 @@ export function renderWorkspacePage(
   };
   const altSkin: Skin = skin === "workbench" ? "editorial" : "workbench";
   const skinParams = new URLSearchParams({ q: v.command, mode: terminal ? "terminal" : "workspace" });
-  if (altSkin !== "editorial") skinParams.set("skin", altSkin);
+  // Always named: left out, a kept skin would win and there'd be no way back.
+  skinParams.set("skin", altSkin);
   if (inspect?.source.command) skinParams.set("from", inspect.source.command);
   const skinHref = safeUrl("/?" + skinParams);
   const body = html`<div class="cx" data-terminal="${String(terminal)}" data-skin="${skin}" data-live="${String(live)}">
     <div id="cx-live-status" class="cx-live-banner" role="status" aria-live="polite"></div>
     <header><strong>${icon("brand")} Dovre</strong><small>Canary · ${label}</small>
     <button type="button" id="cx-find" aria-label="Search commands" aria-keyshortcuts="Control+k Meta+k">${icon("search")}<span>Jump to…</span><kbd>⌘ / Ctrl K</kbd></button>
-    <a class="cx-skin-toggle" href="${skinHref}" aria-label="Switch theme">${altSkin === "workbench" ? "Workbench" : "Editorial"}</a>
+    <a class="cx-skin-toggle"${skinKept ? html` data-kept` : ""} href="${skinHref}" aria-label="Switch theme">${altSkin === "workbench" ? "Workbench" : "Editorial"}</a>
     <button type="button" id="cx-shortcuts" aria-label="Keyboard shortcuts">?</button>
     <nav aria-label="Mode">${link(v.command, "Workspace", !terminal, false)}${link(v.command, "Terminal", terminal, true)}</nav></header>
     ${dialogs}
@@ -302,7 +307,9 @@ export function renderWorkspacePage(
         <h1>${v.layout === "directory" ? "Packs" : v.title}</h1>
         <p>${v.layout === "directory" ? directory.length + (directory.length === 1 ? " pack" : " packs") + " in your workspace" : v.summary}</p>
         ${v.layout === "overview" ? ridge : ""}
-      </div>`}${inspect ? "" : drop()}${inspect || after ? "" : actions()}${layout()}${app()}${after ? actions() : ""}</main></div>`}
+      </div>`}${covers
+        ? html`${actions([])}${app()}<div class="cx-app-blocks">${layout()}${covers === "page" ? actions(undefined, null) : ""}</div>${drop()}${covers === "page" ? "" : actions(undefined, null)}`
+        : html`${inspect ? "" : drop()}${inspect || after ? "" : actions()}${layout()}${app()}${after ? actions() : ""}`}</main></div>`}
     ${mobile}
   </div>`;
   return shell({ canary: true, frame: { nav: [], operator: label }, title: v.title + " · Dovre canary", body,

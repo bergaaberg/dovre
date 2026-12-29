@@ -6,6 +6,7 @@ import { filesScript } from "./pack-files.ts";
 import { panesScript } from "./panes.ts";
 import { pushScript } from "./push/surface.ts";
 import { partialNavScript } from "./partial-nav.ts";
+import { skinScript } from "./skin-client.ts";
 import { surfaceScript } from "./surface-client.ts";
 import { terminalScript } from "./terminal.ts";
 
@@ -151,6 +152,7 @@ ${assistScript}
 ${surfaceScript}
 ${appsScript}
 ${pushScript}
+${skinScript}
 ${partialNavScript}
 ${filesScript}
 

@@ -11,6 +11,7 @@ import { createLocalWorkspace } from "../src/canary/local.ts";
 import { CALL_MAX_BYTES, appsScript, cssCloses } from "../src/canary/pack-app.ts";
 import { createPackRuntime } from "../src/canary/pack-runtime.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
+import { CANARY_STYLE } from "../src/ui/style.ts";
 
 const ORIGIN = "http://127.0.0.1:4999";
 const engine = ((_routes: string[], q: string) => q) as unknown as CommandEngine;
@@ -128,6 +129,7 @@ test("an app that isn't right stops its pack, and a Dovre that runs none shows t
     [app({ styles: "p { color: red; }}\n.cx-frame aside { display: none; }\n.x {" }), /styles with a bracket/],
     [app({ script: " " }), /has no script/],
     [app({ styles: 1 as never }), /styles that aren't text/],
+    [app({ covers: true as never }), /covers something/],
     [app({ calls: { "a/b": { about: "", run: () => 1 } } }), /can't name a call/],
     [app({ calls: { a: { about: "" } as never } }), /has no run/],
   ] as const) {
@@ -164,10 +166,11 @@ test("the browser's part draws in its root, reads values as they come, and ends 
   const bad = el(file("bad.mjs", "export default () => { throw new Error('x'); }"));
   let page = [good, bad];
   g.document = { querySelectorAll: () => page };
-  const { syncPackApps } = await import(file("apps.mjs", `${appsScript}\nexport { syncPackApps };`)) as { syncPackApps(): void };
+  const { syncPackApps } = await import(file("apps.mjs", `const ridge = { app: { animate() {} } };\n${appsScript}\nexport { syncPackApps };`)) as { syncPackApps(): void };
   for (let i = 0; i < 100 && !good.root.textContent; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(good.root.textContent, "<b>hi æ");
   assert.match(bad.root.textContent, /couldn't be drawn/);
+  assert.deepEqual([good, bad].map((x) => "failed" in x.dataset), [false, true], "what it covers comes back");
   assert.deepEqual(seen, [1, 2, 3, 3, "Something went wrong. Dovre's log says why.", "Dovre didn't take it. Reload the page and try again."]);
   syncPackApps();
   assert.equal(seen.length, 6, "one that's there already isn't started again");
@@ -228,6 +231,22 @@ test("a write that carries on after the page is left is logged as perhaps done, 
   go();
   await new Promise((r) => setTimeout(r, 30));
   assert.match(await (await d.get("/?q=packs+slow")).text(), /Saved 1/);
+});
+
+test("one that covers its blocks comes first, with the blocks under it for when it fails and everywhere else", async (t) => {
+  const page = async (covers?: "blocks" | "page", q = "") => (await (await start(t, [draw(app({ covers }))])).get(`/?q=packs+draw${q}`)).text();
+  const plain = await page();
+  assert.ok(plain.indexOf("Before") < plain.indexOf('class="cx-app"'));
+  assert.doesNotMatch(plain, /cx-app-blocks/);
+  for (const covers of ["blocks", "page"] as const) {
+    const html = await page(covers);
+    assert.match(html, /data-script="[^"]+" data-covers>/);
+    assert.ok(html.indexOf('class="cx-app"') < html.indexOf('class="cx-app-blocks"') && html.indexOf('class="cx-app-blocks"') < html.indexOf("Before"));
+    const terminal = await page(covers, "&mode=terminal");
+    assert.match(terminal, /Before/);
+    assert.doesNotMatch(terminal, /cx-app-blocks/);
+  }
+  assert.match(CANARY_STYLE, /@media \(scripting: none\) \{ \.cx-app\[data-covers\][^{]*\.cx-app-blocks \{ display: block; \}/, "without scripts the blocks are there");
 });
 
 test("Terminal says there's more in Workspace", async (t) => {

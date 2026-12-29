@@ -10,7 +10,7 @@ import type { AnyPack, AppDefinition, PackContext } from "./contract.ts";
 export const CALL_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Where a page finds the script and the styles. Without a script, `note` is all there is to show. */
-export type AppShown = { script?: string; styles?: string; note: string };
+export type AppShown = { script?: string; styles?: string; /** What it's shown in place of, which stays under it for when it can't be drawn. */ covers?: "blocks" | "page"; note: string };
 export type AppFile = { body: string; type: string };
 /** How a call that writes went, for the list of what Dovre did. */
 export type CallDone = (ok: boolean, error?: string) => Promise<void>;
@@ -53,6 +53,7 @@ export function appProblem(def: AnyPack, nameOk: (name: string) => boolean): str
   const a = def.app;
   if (!a) return undefined;
   if (typeof a.script !== "string" || !a.script.trim()) return "its app has no script.";
+  if (a.covers !== undefined && a.covers !== "blocks" && a.covers !== "page") return "its app covers something that isn't \"blocks\" or \"page\".";
   if (a.styles !== undefined && typeof a.styles !== "string") return "its app has styles that aren't text.";
   if (a.styles && !cssCloses(a.styles)) return "its app has styles with a bracket, quote or comment that isn't closed, or one closed too often.";
   for (const [name, call] of Object.entries(a.calls ?? {})) {
@@ -74,7 +75,7 @@ export async function appFiles(id: string, app: AppDefinition): Promise<{ shown:
   const script = await add(app.script, "js", "text/javascript");
   // Its styles hold inside what it draws in, and nowhere else: not on the box around that either, which keeps it in place.
   const styles = app.styles?.trim() ? await add(`@scope (.cx-app[data-app="${id}"] > [data-app-root]) {\n${app.styles}\n}\n`, "css", "text/css") : undefined;
-  return { shown: { script, ...(styles ? { styles } : {}), note: APP_ELSEWHERE }, files };
+  return { shown: { script, ...(styles ? { styles } : {}), ...(app.covers ? { covers: app.covers } : {}), note: APP_ELSEWHERE }, files };
 }
 
 async function questionOf(request: Request): Promise<{ input: unknown } | { status: 400 | 413 | 415 }> {
@@ -220,10 +221,12 @@ function syncPackApps() {
     const call = (name, input, opts = {}) => callPack(id, name, input, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, stop.signal]) : stop.signal });
     try {
       const { default: mount } = await import(script);
-      if (!stop.signal.aborted) await mount({ root, call, signal: stop.signal, onChange: fn => { changed.add(fn); } });
+      if (!stop.signal.aborted) await mount({ root, call, signal: stop.signal, onChange: fn => { changed.add(fn); }, motion: ridge.app });
     } catch (err) {
       if (stop.signal.aborted) return;
       console.error(err);
+      // What it was in place of comes back.
+      el.dataset.failed = "";
       root.textContent = "This page couldn't be drawn. The browser's console says why.";
     }
   });

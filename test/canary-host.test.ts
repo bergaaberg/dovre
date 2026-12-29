@@ -161,7 +161,8 @@ test("missing providers stay offline without breaking host, and skin toggle pres
 
   const workbench = String(renderWorkspacePage(views, views.get("packs commits")!, true, false, undefined, undefined, undefined, "workbench"));
   assert.match(workbench, /class="cx-skin-toggle"[^>]*mode=terminal[^>]*>Editorial<\/a>/);
-  assert.doesNotMatch(workbench, /skin=editorial/);
+  assert.match(workbench, /class="cx-skin-toggle"[^>]*skin=editorial/, "the way back is named, or a kept skin wins");
+  assert.equal(workbench.match(/skin=editorial/g)?.length, 1);
 });
 
 test("host publishes once per changed or added commit on the same checkout", async () => {

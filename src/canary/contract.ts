@@ -134,10 +134,15 @@ export type CallDefinition = {
  */
 export type AppDefinition = {
   /**
-   * An ES module as text, with no imports: `export default function ({ root, call, signal, onChange })`. It
+   * An ES module as text, with no imports: `export default function ({ root, call, signal, onChange, motion })`. It
    * draws in `root` and asks with `await call(name, input, { signal, onValue })`, which gives the last value.
    * What it drew stays while the blocks around it are swapped for newer ones: `onChange(fn)` calls `fn`
    * after each time, to ask again for what may be out of date.
+   * `motion` is Dovre's own, and does nothing for someone who wants less of it or can't see the page:
+   * `animate(el, frames, ms, delay)` lets something settle, `count(el, text)` changes a number by its
+   * digits, and `paint(parent, name, ms, render)` adds a canvas (`canvas[data-ridge="name"]`, which the
+   * styles give a size) and calls `render({ ctx, w, h, p, t, line, dot, accent, muted, paper })` until
+   * `ms` has gone or its `cancel()` is called. With `Infinity` it waits for that, or for the page to be hidden.
    * It runs as Dovre's own page, so text from elsewhere goes in as `textContent`, never as HTML.
    */
   script: string;
@@ -147,6 +152,12 @@ export type AppDefinition = {
    * for the one main button, and `danger` for one that removes something.
    */
   styles?: string;
+  /**
+   * It shows what the page's `"blocks"` say and more, so Workspace has it in their place, first on the page.
+   * `"page"` is for one that can do all the page's actions too. Terminal, the CLI and a hosted Dovre have
+   * what it covers, and so does Workspace when the script fails or the browser runs none.
+   */
+  covers?: "blocks" | "page";
   calls?: Readonly<Record<string, CallDefinition>>;
 };
 

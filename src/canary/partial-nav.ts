@@ -75,6 +75,7 @@ if (!prompt) {
       const nextSkin = page.querySelector(".cx-skin-toggle");
       const curSkin = document.querySelector(".cx-skin-toggle");
       if (nextSkin && curSkin) curSkin.replaceWith(nextSkin);
+      syncSkin(page);
       syncSearchMenus(page);
       updateModes(page);
       document.title = page.title;

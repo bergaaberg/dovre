@@ -16,6 +16,9 @@ export const MOTION_CSS = String.raw`
 .cx .cx-stream-entry:first-child::before { top: 18px; }
 .cx .cx-stream-entry:last-child::before { bottom: calc(100% - 18px); }
 .cx .cx-stream-entry::after { left: -17px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--cx-accent); }
+/* The theme switch: one short fade of the whole page, which can still be pressed under it. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
 @media (prefers-reduced-motion: no-preference) {
   .cx .cx-stream-entry[data-ridge="trail"]::after { animation: cx-trail .65s cubic-bezier(.2,.75,.22,1); }
   .cx [data-ridge="beacon"] { position: relative; }
