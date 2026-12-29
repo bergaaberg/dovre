@@ -70,6 +70,7 @@ if (!prompt) {
       const before = method === "POST" ? ridge.snapshot() : null;
       curMain.replaceWith(nextMain);
       mountCanarySurfaces(document);
+      syncPackApps();
       const nextSkin = page.querySelector(".cx-skin-toggle");
       const curSkin = document.querySelector(".cx-skin-toggle");
       if (nextSkin && curSkin) curSkin.replaceWith(nextSkin);

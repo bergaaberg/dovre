@@ -52,6 +52,7 @@ export const CONTROLS_CSS = String.raw`
 .cx-drop[data-over], .cx-drop:focus-within { border-color: var(--cx-accent); }
 .cx-drop[data-over] { background: var(--cx-accent-wash); }
 .cx-drop[aria-busy] label { opacity: .6; cursor: progress; }
+.cx-app { margin: 18px 0; }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cx-action-form[aria-busy] :is(button, summary) { opacity: .6; cursor: progress; }

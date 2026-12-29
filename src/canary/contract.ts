@@ -107,6 +107,38 @@ export type FilesDefinition = {
   take(ctx: PackContext, file: { name: string; body: ReadableStream<Uint8Array> }): Promise<ActionOutcome>;
 };
 
+/** One thing a pack's own page can ask it for. */
+export type CallDefinition = {
+  /** What it does, in a few words. */
+  about: string;
+  /** It changes something: Dovre then logs that it ran and how it went, and nothing of what was in it. */
+  writes?: boolean;
+  /**
+   * `input` is whatever the page sent: check it. Answer with a value, or with several as they come (an
+   * async generator). They go to that page as JSON and nowhere else, so what should be read there, such
+   * as a refusal, is a value too. What it throws goes to Dovre's log, so keep what's private out of it.
+   * `signal` ends when the page is left or gives up.
+   */
+  run(ctx: PackContext, input: unknown, opts: { signal: AbortSignal }): unknown;
+};
+
+/**
+ * A page the pack draws itself in the browser, for what the blocks can't do: results while typing, or
+ * something that changes step by step. It's shown under the page's own blocks. Terminal and the
+ * CLI have the blocks only, so let those say what the page is for.
+ */
+export type AppDefinition = {
+  /**
+   * An ES module as text, with no imports: `export default function ({ root, call, signal })`. It draws
+   * in `root` and asks with `await call(name, input, { signal, onValue })`, which gives the last value.
+   * It runs as Dovre's own page, so text from elsewhere goes in as `textContent`, never as HTML.
+   */
+  script: string;
+  /** CSS, on Dovre's `--cx-…` tokens. It holds inside `root` only. */
+  styles?: string;
+  calls?: Readonly<Record<string, CallDefinition>>;
+};
+
 export type SourceDefinition<T> = {
   /** Its name on the status page; the key otherwise. */
   label?: string;
@@ -194,6 +226,8 @@ export type PackDefinition<S extends Record<string, unknown> = Record<string, un
   ingest?: IngestDefinition;
   /** Files dropped on its page. Local only. */
   files?: FilesDefinition;
+  /** A page it draws itself. Local only. */
+  app?: AppDefinition;
   /**
    * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
    * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view

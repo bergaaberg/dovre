@@ -1,6 +1,7 @@
 import { assistScript } from "./assist-client.ts";
 import { motionScript } from "./motion.ts";
 import { liveScript } from "./live-client.ts";
+import { appsScript } from "./pack-app.ts";
 import { filesScript } from "./pack-files.ts";
 import { panesScript } from "./panes.ts";
 import { pushScript } from "./push/surface.ts";
@@ -148,6 +149,7 @@ ${panesScript}
 ${liveScript}
 ${assistScript}
 ${surfaceScript}
+${appsScript}
 ${pushScript}
 ${partialNavScript}
 ${filesScript}

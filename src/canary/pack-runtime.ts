@@ -8,6 +8,7 @@ import type { ActionHandler, ActionResult } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
 import type { ActionOutcome, ActionUse, AnyPack, IngestAccess, PackContext, PackShown } from "./contract.ts";
 import { assertUrl } from "./blocks/validate-actions.ts";
+import { type AppFile, type AppShown, type CallDone, answerCall, appFiles, appProblem } from "./pack-app.ts";
 import { filesProblem, filesShown, takeFile } from "./pack-files.ts";
 import { createPackIngest } from "./pack-ingest.ts";
 import { createPackUi } from "./pack-ui.ts";
@@ -37,6 +38,8 @@ export type PackRuntimeOptions = {
   ingestBase?: string;
   /** Packs' pages can take files. They can't otherwise. */
   takesFiles?: boolean;
+  /** Packs can draw pages themselves. They show only their blocks otherwise. */
+  runsApps?: boolean;
   /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
   sourceMs?: number;
   now?: () => number;
@@ -64,13 +67,17 @@ export type PackRuntime = {
   ingest(id: string, path: string, request: Request): Promise<Response | undefined>;
   /** Gives a pack a file from its page. Undefined when no such pack takes any. */
   file(id: string, name: string, request: Request, refresh: (sourceId: string) => Promise<void>): Promise<ActionResult | undefined>;
+  /** A file of a page that a pack draws itself. Undefined when there's none by that name. */
+  appFile(id: string, name: string): AppFile | undefined;
+  /** Asks a pack what its own page wants to know. Undefined when it has no such call. `done` hears of one that writes. */
+  call(id: string, name: string, request: Request, done?: CallDone): Promise<Response | undefined>;
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
 
 /** `blocked`: why it doesn't run. `why` is for the log, when that says more. */
 type Blocked = { say: string; why?: string };
-type Loaded = { def: AnyPack; ctx: PackContext; blocked?: Blocked };
+type Loaded = { def: AnyPack; ctx: PackContext; blocked?: Blocked; app?: { shown: AppShown; files: ReadonlyMap<string, AppFile> } };
 
 /** Longest an opened record waits for its details. */
 const DETAILS_MS = 10_000;
@@ -192,6 +199,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       if (most !== undefined && !(Number.isFinite(most) && most > 0)) return { say: IN_LOG, why: "its ingest has a maxBytes that isn't a size." };
       const noFiles = filesProblem(def);
       if (noFiles) return { say: IN_LOG, why: noFiles };
+      const noApp = appProblem(def, (name) => PART_RE.test(name));
+      if (noApp) return { say: IN_LOG, why: noApp };
       if (!settings) return { say: `Its list of settings isn't right. ${IN_LOG}` };
       if (!settings.ok) return { say: `It needs settings: ${settings.missing.join(", ")}.` };
       if (!def.migrations?.length) return undefined;
@@ -210,7 +219,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
     };
     const stop = await blocked();
     if (stop) report(def.id, stop.why ?? stop.say);
-    return { def, ctx, ...(stop ? { blocked: stop } : {}) };
+    return { def, ctx, ...(stop ? { blocked: stop } : def.app && opts.runsApps ? { app: await appFiles(def.id, def.app) } : {}) };
   }
 
   for (const def of opts.packs) {
@@ -279,7 +288,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       stale: Boolean(failing),
       ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
     };
-    const built = { ...toPack(def, shown), contributions: contribution, ...(def.files && opts.takesFiles ? { files: filesShown(def.files) } : {}) };
+    const built = { ...toPack(def, shown), contributions: contribution, ...(def.files && opts.takesFiles ? { files: filesShown(def.files) } : {}), ...(pack.app ? { app: pack.app.shown } : {}) };
     if (def.details) built.loadView = detailsLoader(pack, at.viewer);
     // A workspace of its own: whatever the real one would refuse, it refuses here first.
     workspace(def.name, [built], () => {
@@ -391,6 +400,14 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       } finally {
         await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(id, key))));
       }
+    },
+
+    appFile: (id, name) => (hidden.has(id) ? undefined : loaded.get(id)?.app?.files.get(name)),
+
+    async call(id, name, request, done) {
+      const pack = loaded.get(id);
+      if (!pack?.app || hidden.has(id)) return undefined;
+      return answerCall(pack.def.app!, pack.ctx, name, request, (why) => log(`Pack ${id}: ${why}`), done);
     },
 
     handler: (refresh, others) => async (input, descriptor, view) => {

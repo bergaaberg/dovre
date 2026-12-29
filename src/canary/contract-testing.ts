@@ -25,10 +25,11 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     callbackBase: `${ORIGIN}/callback`,
     ingestBase: `${ORIGIN}/ingest`,
     takesFiles: true,
+    runsApps: true,
     ...(opts.noDb ? {} : { db }),
   });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
-  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh), files: (id, name, request) => runtime.file(id, name, request, host.refresh) }, host);
+  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh), files: (id, name, request) => runtime.file(id, name, request, host.refresh), apps: { file: runtime.appFile, call: runtime.call } }, host);
   const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
   return {
     host,
@@ -47,6 +48,14 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
       if (!res.ok) return undefined;
       const said = await res.json() as { ok: boolean; message: string; to: string };
       return { ...said, to: new URL(said.to, ORIGIN).searchParams };
+    },
+    /** What a page the pack draws itself gets when it calls: every value, and the error if it ended in one. Undefined where nothing answers. */
+    async call(id: string, name: string, input: unknown): Promise<{ values: unknown[]; error?: string } | undefined> {
+      const res = await app.request(`${ORIGIN}/call/${id}/${name}`, { method: "POST", headers: { ...headers, origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(input ?? null) });
+      if (!res.ok) return undefined;
+      const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l) as { value?: unknown; done?: true; error?: string });
+      const { error } = lines.pop()!;
+      return { values: lines.map((l) => l.value), ...(error ? { error } : {}) };
     },
     /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. `goTo` is where it sends the browser. */
     async act(form: Record<string, string>): Promise<URLSearchParams> {

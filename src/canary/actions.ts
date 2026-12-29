@@ -7,6 +7,7 @@
 import { logAction } from "../actions/deploys.ts";
 import type { D1 } from "../db.ts";
 import type { ActionDescriptor, ActionField } from "./blocks.ts";
+import type { PackRuntime } from "./pack-runtime.ts";
 import { openView, type View, type Workspace } from "./pack.ts";
 
 export type ActionInput = {
@@ -38,6 +39,8 @@ export type ActionConfig = {
   handle: ActionHandler;
   /** Gives a pack a file from its page. Undefined when no such pack takes any. */
   files?: (id: string, name: string, request: Request) => Promise<ActionResult | undefined>;
+  /** Pages that packs draw themselves: their files, and what those pages ask for. */
+  apps?: Pick<PackRuntime, "call"> & { file: PackRuntime["appFile"] };
   db?: D1;
   clicks?: Map<string, string>;
 };
