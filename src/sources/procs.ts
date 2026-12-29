@@ -43,5 +43,20 @@ export function commandLines(names: string[], timeoutMs = 15_000): Promise<ProcR
   });
 }
 
+/** When a process started (ms since 1970), or undefined when it's gone or this machine won't say. */
+export function processStart(pid: number, timeoutMs = 15_000): Promise<number | undefined> {
+  if (!Number.isSafeInteger(pid) || pid < 1) return Promise.resolve(undefined);
+  // CIM, not Get-Process: that one won't say for a service's process.
+  const [bin, args] = process.platform === "win32"
+    ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToUniversalTime().ToString('o')`]] as const
+    : ["ps", ["-o", "lstart=", "-p", String(pid)]] as const;
+  return new Promise((resolve) => {
+    execFile(bin, [...args], { timeout: timeoutMs, windowsHide: true, env: { ...process.env, TZ: "UTC", LC_ALL: "C" } }, (err, out) => {
+      const at = err ? NaN : Date.parse(process.platform === "win32" ? out.trim() : `${out.trim()} UTC`);
+      resolve(Number.isFinite(at) ? at : undefined);
+    });
+  });
+}
+
 /** A command line split into words, double quotes grouping. */
 export const argvOf = (commandLine: string): string[] => [...commandLine.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);

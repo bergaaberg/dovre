@@ -18,6 +18,7 @@ import { CLAUDE_EFFORTS, claudeHarness } from "./harnesses/claude/harness.ts";
 import { mcpConfig, mcpEnv } from "./harnesses/shared.ts";
 import type { TurnDiff, TurnDiffer } from "./turndiff.ts";
 import { type SandboxBox, type SandboxEngine, type SandboxOut, type SandboxReady, type SandboxState, sandboxBranch } from "./sandbox.ts";
+import { processStart } from "../sources/procs.ts";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -203,6 +204,8 @@ export function createRunner(opts: {
   const runs = new Map<string, Run>();
   const children = new Map<string, ChildProcess>();
   const pids = new Map<string, number>();
+  /** Runs picked up from disk: the system may have given their pid to another program since. */
+  const pickedUp = new Set<string>();
   /** Each turn's MCP token (run id → token): kept apart from the run, so it's never drawn or sent to the Worker. */
   const mcpTokens = new Map<string, string>();
   const changed = (r: Run) => opts.onChange?.(r);
@@ -292,6 +295,14 @@ export function createRunner(opts: {
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === "EPERM";
     }
+  };
+  /** Whether a picked-up run's pid is still its host, which started when the run did; undefined when this machine won't say. */
+  const stillIts = async (run: Run): Promise<boolean | undefined> => {
+    const pid = pids.get(run.id);
+    if (!pid) return false;
+    const at = await processStart(pid);
+    if (at === undefined) return alive(pid) ? undefined : false;
+    return Math.abs(at - run.startedAt) < 60_000;
   };
   /** Reads what the host has written since last time; ends the run when the host says it's done. */
   function follow(run: Run, h: Harness) {
@@ -386,7 +397,10 @@ export function createRunner(opts: {
           if (pid) pids.set(run.id, pid);
           if (typeof mcp === "string" && run.status === "running") mcpTokens.set(run.id, mcp);
           if (run.status === "running") {
+            pickedUp.add(run.id);
             follow(run, h);
+            // Another program's pid: the host is gone, and `follow` ends the run.
+            void stillIts(run).then((its) => its === false && pids.delete(run.id));
             capped(run, (id) => api.stop(id));
           } else {
             boxEnded(run);
@@ -521,17 +535,32 @@ export function createRunner(opts: {
       const pid = child?.pid ?? pids.get(id);
       if (!run || run.status !== "running" || (!child && !pid)) return false;
       run.status = "stopped";
-      if (host) keep(run);
+      // One picked up is kept as stopped once it is: a Dovre that ends before that finds it running.
+      if (host && !pickedUp.has(id)) keep(run);
       // The container is a VM of its own: ending its client may leave it running.
       if (run.sandbox) opts.sandbox?.kill(run.sandbox);
-      // The agent's own children (builds, tests) go too.
-      if (process.platform === "win32" && pid) spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
-      else if (child) child.kill();
-      else if (pid) {
-        try {
-          process.kill(pid);
-        } catch {}
-      }
+      const end = () => {
+        // The agent's own children (builds, tests) go too.
+        if (process.platform === "win32" && pid) spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+        else if (child) child.kill();
+        else if (pid) {
+          try {
+            process.kill(pid);
+          } catch {}
+        }
+      };
+      if (!pickedUp.has(id)) end();
+      else void stillIts(run).then((its) => {
+        if (its) end();
+        else if (its === false) pids.delete(id);
+        else if (!run.endedAt) {
+          // Never end a program that may not be the agent. It's still followed, and can be stopped again.
+          run.status = "running";
+          run.events.push({ t: "error", text: "Not stopped: Dovre couldn't tell whether this agent's process is still its own. Try again, or end it yourself." });
+        }
+        if (host) keep(run);
+        changed(run);
+      });
       changed(run);
       return true;
     },
