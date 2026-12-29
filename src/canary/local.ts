@@ -147,6 +147,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     callbackBase: `${origin}/callback`,
     ingestBase: `${origin}/ingest`,
     takesFiles: true,
+    runsApps: true,
     sourceMs: PACK_SOURCE_MS,
     now,
     log,
@@ -213,7 +214,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const plugins = opts.engine
     ? []
     : defaultSurfacePlugins({ markdown: wasm("markdown"), diff: wasm("diff"), logs: wasm("logs"), db: wasm("db"), json: wasm("json") });
-  const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle, files: (id, name, request) => packs.file(id, name, request, (source) => host.refresh(source)) }, host, createShellPrefs(kv), undefined, plugins);
+  const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle, files: (id, name, request) => packs.file(id, name, request, (source) => host.refresh(source)), apps: { file: packs.appFile, call: (id, name, request, done) => packs.call(id, name, request, (source) => host.refresh(source), done) } }, host, createShellPrefs(kv), undefined, plugins);
 
   /**
    * A sign-in coming back from another site. The browser leaves Dovre's cookie out of that request,

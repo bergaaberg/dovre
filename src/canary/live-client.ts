@@ -131,7 +131,9 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
         const curList = document.querySelector(".cx-inspect")?.firstElementChild;
         if (curList && nextInspect?.firstElementChild) curList.replaceWith(nextInspect.firstElementChild);
       } else if (nextMain && curMain) {
-        curMain.replaceWith(nextMain);
+        // What a pack draws itself stays, and the rest of its page is swapped around it.
+        if (!keepPackApp(curMain, nextMain)) curMain.replaceWith(nextMain);
+        syncPackApps();
       }
       updateSearchMenus(page);
       updateModes(page);

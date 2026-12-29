@@ -1,6 +1,6 @@
 # Dovre 2.0 Canary Pack SDK (`src/canary/blocks.ts`)
 
-This private contract lets canary pack authors compose pages from typed, serializable blocks, record properties, and actions without authoring HTML, scripts, or inline styles. It does **not** change the public `PACK_API`.
+This private contract lets canary pack authors compose pages from typed, serializable blocks, record properties, and actions without authoring HTML, scripts, or inline styles. Blocks are the way to draw a page, since every view of Dovre can show them. The one exception is `app` (below), for a part of a page that blocks can't do. It does **not** change the public `PACK_API`.
 
 ## Minimal pack
 
@@ -134,6 +134,8 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - A pack that signs in elsewhere has `signIn`. An action makes the address and answers with it as `goTo` (https only), so pressing it goes straight to the other site. The browser comes back to `ctx.callbackUrl` (`/callback/<id>`), and on to the pack's page when it went well. Nobody is signed in to Dovre there, so `finish` takes only a one-time state the pack made itself. Local only so far.
 - A pack that other apps send data to, such as telemetry, has `ingest`. They post to `ctx.ingest.url` (`/ingest/<id>/…`) with a bearer token instead of Dovre's cookie, and the host checks the token, the size and the rate before `take` sees the body. `ctx.ingest.newToken()` makes the one token, in an action, and it can only be read then. It lets an app send and never read. Local only so far.
 - A pack that opens files has `files`: a label and the endings it takes, such as `.csv`. Its page then has a place to drop them, or choose them, and the whole page takes a drop. `take` gets each file's name and its bytes as they arrive, a copy, and `next` opens what became of it. Only Dovre's own page can send one. Local only so far.
+- A pack that needs more than blocks, such as results while typing or something that changes step by step, has `app`: a script (an ES module as text, its default export called with `{ root, call, signal, onChange }`), its styles, and the `calls` the script can make. It's drawn under the page's blocks, in Workspace only: Terminal, the CLI and a hosted Dovre have the blocks, and a line that says there's more. A call answers with one value or several as they come, and what's in it isn't logged or kept. Mark one that changes something `writes`: Dovre logs that it ran and how it went, and reads the pack's sources again. A call runs on the first press and Dovre doesn't check that the page was up to date, so check the real thing first, and keep what can't be undone, or what reaches a customer or the public, an action with `clicks: "twice"`.
+- What `app` draws stays in its own box, and its styles hold in there only; one with a bracket that isn't closed, or closed too often, stops the pack. Buttons and fields have Dovre's look without any styles. Live updates and actions swap the blocks around it and leave what's drawn alone; `onChange(fn)` hears of each. The script runs as Dovre's own page, so it can do whatever the person can there, other packs' actions included: run only packs you trust, and put text from elsewhere in as `textContent`, never as HTML. That's why it's local only: a hosted Dovre needs a limit on this first.
 
 ## An instance on your own machine (draft)
 

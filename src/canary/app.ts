@@ -81,7 +81,8 @@ export function createWorkspaceApp(
     const isCheckoutPost = hasSwitcher && c.req.method === "POST" && c.req.path === "/checkout";
     const isFormatPost = c.req.method === "POST" && c.req.path === "/api/format";
     const isFilesPost = act?.files && c.req.method === "POST" && c.req.path.startsWith("/files/");
-    const action = isRexPost || isActPost || isFilesPost || isCheckoutPost || isFormatPost || (push && c.req.method === "POST" && isPushPost(c.req.path));
+    const isCallPost = act?.apps && c.req.method === "POST" && c.req.path.startsWith("/call/");
+    const action = isCallPost || isRexPost || isActPost || isFilesPost || isCheckoutPost || isFormatPost || (push && c.req.method === "POST" && isPushPost(c.req.path));
     if (!action && !["GET", "HEAD"].includes(c.req.method)) return c.notFound();
     const res = await auth.authenticate(c.req.raw, new URL(c.req.url));
     if (res.kind === "login") {
@@ -174,6 +175,20 @@ export function createWorkspaceApp(
       if (act.db) await logAction(act.db, { kind: `${id}.files`, target: `packs ${id}`, ok: res.ok, ...(res.ok ? {} : { error: "The file wasn't taken in." }) });
       const to = "/?" + new URLSearchParams({ q: (res.ok && res.next) || `packs ${id}`, act: res.ok ? "ok" : "err", msg: res.message.slice(0, 200) });
       return c.json({ ok: res.ok, message: res.message.slice(0, 200), to });
+    });
+  }
+  if (act?.apps) {
+    const apps = act.apps;
+    app.get("/apps/:id/:file", (c) => {
+      const file = apps.file(c.req.param("id"), c.req.param("file"));
+      return file ? c.body(file.body, 200, { "Content-Type": file.type }) : c.notFound();
+    });
+    app.post("/call/:id/:name", strictOrigin, async (c) => {
+      const { id, name } = c.req.param();
+      const res = await apps.call(id, name, c.req.raw, async (ok, error) => {
+        if (act.db) await logAction(act.db, { kind: `${id}.${name}`, target: `packs ${id}`, ok, ...(error ? { error } : {}) });
+      });
+      return res ?? c.notFound();
     });
   }
   if (push) attachPush(app, push);
