@@ -75,6 +75,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
         gitLog,
         active?.label ?? activeRepo,
         opts.loadCommitDiff ? (sha) => opts.loadCommitDiff!(repo, sha) : undefined,
+        Boolean(statuses.git?.error),
       ),
     );
 

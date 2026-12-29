@@ -140,7 +140,7 @@ test("Git history that can't be read shows as failed, and a repo before its firs
   const git = d.host.statuses().git!;
   assert.equal(git.state, "error");
   assert.match(git.error ?? "", /Could not read the checkout.s Git history/);
-  assert.equal((await d.get("/?q=packs+commits")).status, 200);
+  assert.equal(d.host.current().get("packs commits")!.summary, "Commits couldn't be read · shop", "a failed read isn't an empty repo");
   const fresh = join(d.codeDir, "fresh");
   execFileSync("git", ["init", "-q", fresh]);
   assert.equal(await gitLog(fresh), "");
