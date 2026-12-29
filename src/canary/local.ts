@@ -147,6 +147,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     },
     reserved: RESERVED,
     callbackBase: `${origin}/callback`,
+    ingestBase: `${origin}/ingest`,
     sourceMs: PACK_SOURCE_MS,
     now,
     log,
@@ -236,8 +237,12 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     db,
     login: `${origin}/login?tk=${opts.token}`,
     async fetch(request: Request): Promise<Response> {
-      const id = /^\/callback\/([a-z][a-z0-9-]*)$/.exec(new URL(request.url).pathname)?.[1];
+      const { pathname } = new URL(request.url);
+      const id = /^\/callback\/([a-z][a-z0-9-]*)$/.exec(pathname)?.[1];
       if (id && request.method === "GET" && isLocal(request)) return callback(request, id);
+      // An app that sends has a token of its own instead of the cookie (`pack-ingest.ts`).
+      const sent = /^\/ingest\/([a-z][a-z0-9-]*)\/(.+)$/.exec(pathname);
+      if (sent && request.method === "POST" && isLocal(request)) return (await packs.ingest(sent[1]!, sent[2]!, request)) ?? new Response("Not found", { status: 404 });
       return app.fetch(request);
     },
   };

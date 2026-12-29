@@ -325,10 +325,11 @@ test("a source or an action that isn't one stops its own pack, not the host", as
     unchecked("noload", { sources: { a: { label: "A" } } }),
     unchecked("norun", { actions: { go: null } }),
     unchecked("settings", { settings: [null] }),
+    unchecked("notake", { ingest: {} }),
     null as unknown as AnyPack,
     notesPack(),
   ]);
-  for (const id of ["empty", "noload", "norun", "settings"]) {
+  for (const id of ["empty", "noload", "norun", "settings", "notake"]) {
     assert.equal(t.host.current().get(`packs ${id}`)!.summary, "Not running", id);
     assert.ok(t.lines.some((l) => l.startsWith(`Pack ${id}:`)), id);
   }

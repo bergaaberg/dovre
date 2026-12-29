@@ -23,6 +23,7 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
   const runtime = await createPackRuntime({
     packs, runtime: "local", env: opts.env, services: opts.services, now, log: (line) => lines.push(line),
     callbackBase: `${ORIGIN}/callback`,
+    ingestBase: `${ORIGIN}/ingest`,
     ...(opts.noDb ? {} : { db }),
   });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
@@ -36,6 +37,9 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     get: (command: string) => app.request(`${ORIGIN}/?q=${encodeURIComponent(command)}`, { headers }),
     /** A sign-in that comes back from another site. */
     callback: (id: string, params: Record<string, string>) => runtime.callback(id, params, host.refresh),
+    /** What an app posts to a pack's address, `path` being what comes after it. Undefined where nothing takes it. */
+    ingest: (id: string, path: string, init: { token?: string; body?: string | Uint8Array<ArrayBuffer>; headers?: Record<string, string> } = {}) =>
+      runtime.ingest(id, path, new Request(`${ORIGIN}/ingest/${id}/${path}`, { method: "POST", body: init.body ?? "", headers: { ...init.headers, ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } })),
     /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. */
     async act(form: Record<string, string>): Promise<URLSearchParams> {
       const res = await app.request(`${ORIGIN}/act`, {
