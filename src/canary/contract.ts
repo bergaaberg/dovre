@@ -37,6 +37,8 @@ export type PackContext = HostServices & {
   readonly kv: KvStore;
   /** Where a sign-in on another site comes back to, for a pack with `signIn`. Reading it throws for any other, and hosted. */
   readonly callbackUrl: string;
+  /** Where apps send to, and the token they need, for a pack with `ingest`. Reading it throws for any other, and hosted. */
+  readonly ingest: IngestAccess;
   now(): number;
   log(line: string): void;
 };
@@ -51,6 +53,37 @@ export type SignInDefinition = {
    * a one-time state that this pack made, not long ago. The message is shown to whoever came.
    */
   finish(ctx: PackContext, params: Readonly<Record<string, string>>): Promise<{ ok: boolean; message: string }>;
+};
+
+/** A pack's address for apps to send to, and its one token. */
+export type IngestAccess = {
+  /** What an app posts to, with a path of its own after it: `<url>/v1/traces`. */
+  readonly url: string;
+  /** When its token was made and last used. Undefined without one: then nothing gets in. */
+  token(): Promise<{ madeAt: number; usedAt?: number } | undefined>;
+  /**
+   * Makes the token, in place of any earlier one. This is the only time it can be read, as Dovre keeps
+   * a hash: show it on the page for a short while, from memory. Never log it or put it in a message.
+   */
+  newToken(): Promise<string>;
+  /** Shuts the address. */
+  revoke(): Promise<void>;
+};
+
+/** What an app sent. Its token, address and other headers stay with the host. */
+export type IngestInput = { path: string; body: Uint8Array; contentType: string; contentEncoding: string };
+
+/**
+ * Takes what other apps post, such as telemetry, at `ctx.ingest.url`. The host has checked the token,
+ * the size and the rate. The token only lets an app send: answer with no more than how that went.
+ * What came in shows when the pack's sources next read.
+ */
+export type IngestDefinition = {
+  /** The largest body, 4 MB otherwise. It's counted as sent, so a pack that unpacks has its own limit. */
+  maxBytes?: number;
+  /** Requests a minute, 600 otherwise. */
+  perMinute?: number;
+  take(ctx: PackContext, input: IngestInput): Promise<{ status: number; body?: string | Uint8Array; contentType?: string }>;
 };
 
 export type SourceDefinition<T> = {
@@ -135,6 +168,7 @@ export type PackDefinition<S extends Record<string, unknown> = Record<string, un
   details?: DetailsDefinition<any>;
   actions?: Readonly<Record<string, ActionDefinition>>;
   signIn?: SignInDefinition;
+  ingest?: IngestDefinition;
   /**
    * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
    * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view

@@ -5,7 +5,8 @@
 import type { D1 } from "../db.ts";
 import type { ActionHandler } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
-import type { ActionUse, AnyPack, PackContext, PackShown } from "./contract.ts";
+import type { ActionUse, AnyPack, IngestAccess, PackContext, PackShown } from "./contract.ts";
+import { createPackIngest } from "./pack-ingest.ts";
 import { createPackUi } from "./pack-ui.ts";
 import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
 import { type Pack, type PackViewLoader, workspace } from "./pack.ts";
@@ -29,6 +30,8 @@ export type PackRuntimeOptions = {
   reserved?: ReadonlySet<string>;
   /** Where sign-ins come back to; a pack's own is this and its id. Packs can't have any without it. */
   callbackBase?: string;
+  /** Where apps send to; a pack's own is this and its id. Packs can't take anything in without it. */
+  ingestBase?: string;
   /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
   sourceMs?: number;
   now?: () => number;
@@ -52,6 +55,8 @@ export type PackRuntime = {
   shared(statuses: Record<string, SourceStatus>, now: number): PackContribution[];
   /** Gives a pack the sign-in that came back to its address. Undefined when no pack waits for one there. */
   callback(id: string, params: Record<string, string>, refresh: (sourceId: string) => Promise<void>): Promise<{ ok: boolean; message: string } | undefined>;
+  /** Gives a pack what an app posted to its address. Undefined when no pack takes anything there. */
+  ingest(id: string, path: string, request: Request): Promise<Response | undefined>;
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
@@ -120,6 +125,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => console.error(line));
   const kv = opts.kv ?? createMemoryKv({ now });
+  const inbox = createPackIngest({ kv, now, log });
   const loaded = new Map<string, Loaded>();
   // `show` runs often, so a failure is logged when it starts or changes, not every time.
   const said = new Map<string, string>();
@@ -142,6 +148,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       get callbackUrl(): string {
         if (!def.signIn || !opts.callbackBase) throw new Error("This Dovre has nowhere for a sign-in to come back to.");
         return `${opts.callbackBase}/${def.id}`;
+      },
+      get ingest(): IngestAccess {
+        if (!def.ingest || !opts.ingestBase) throw new Error("This Dovre has nowhere for apps to send to.");
+        return inbox.access(def.id, `${opts.ingestBase}/${def.id}`);
       },
       kv: scopedKv(kv, def.id),
       now,
@@ -325,6 +335,12 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         log(`Pack ${id}: a sign-in failed: ${messageOf(err)}`);
         return { ok: false, message: "The sign-in couldn't be finished. Dovre's log says why." };
       }
+    },
+
+    async ingest(id, path, request) {
+      const pack = loaded.get(id);
+      if (!pack?.def.ingest || pack.blocked || hidden.has(id) || !opts.ingestBase) return undefined;
+      return inbox.receive(id, pack.def.ingest, pack.ctx, path, request);
     },
 
     handler: (refresh, others) => async (input, descriptor, view) => {

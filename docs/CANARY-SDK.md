@@ -131,6 +131,7 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - A pack whose id is one of Dovre's own (`tasks`, `commits`, or `todo`, which Tasks replaces) is left out, and the log says which one has it.
 - A pack links only to its own commands. A fact can lead out of Dovre instead, with an https `url`, and opens in a tab of its own.
 - A pack that signs in elsewhere has `signIn`. An action makes the address to go to, which the page shows as a fact with a `url`, and the browser comes back to `ctx.callbackUrl` (`/callback/<id>`). Nobody is signed in to Dovre there, so `finish` takes only a one-time state the pack made itself. Local only so far.
+- A pack that other apps send data to, such as telemetry, has `ingest`. They post to `ctx.ingest.url` (`/ingest/<id>/…`) with a bearer token instead of Dovre's cookie, and the host checks the token, the size and the rate before `take` sees the body. `ctx.ingest.newToken()` makes the one token, in an action, and it can only be read then. It lets an app send and never read. Local only so far.
 
 ## An instance on your own machine (draft)
 
