@@ -304,3 +304,61 @@ test("packs are loaded from the modules named, and a bad one doesn't stop the re
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** A pack from JavaScript, or one whose types nobody checked. */
+const unchecked = (id: string, more: Record<string, unknown>) => ({ ...simple(id), ...more }) as unknown as AnyPack;
+
+test("a pack with an icon Dovre doesn't have says so, and every page still opens", async () => {
+  const t = await start([unchecked("odd", { icon: "no-such-icon" }), unchecked("none", { icon: undefined }), notesPack()]);
+  for (const q of ["now", "packs", "packs notes"]) assert.equal((await t.get(q)).status, 200, q);
+  for (const id of ["odd", "none"]) assert.match(await (await t.get(`packs ${id}`)).text(), /icon Dovre doesn/, id);
+  assert.equal((await t.act(add("Still here"))).get("act"), "ok");
+});
+
+test("a source or an action that isn't one stops its own pack, not the host", async () => {
+  let reads = 0;
+  const t = await start([
+    unchecked("empty", { sources: { a: null, b: { load: async () => ++reads } } }),
+    unchecked("noload", { sources: { a: { label: "A" } } }),
+    unchecked("norun", { actions: { go: null } }),
+    notesPack(),
+  ]);
+  for (const id of ["empty", "noload", "norun"]) {
+    assert.equal(t.host.current().get(`packs ${id}`)!.summary, "Not running", id);
+    assert.ok(t.lines.some((l) => l.startsWith(`Pack ${id}:`)), id);
+  }
+  assert.equal(reads, 0);
+  assert.equal((await t.act(add("Still here"))).get("act"), "ok");
+});
+
+test("what a pack shows can't take another pack's place or draw for it", async () => {
+  const t = await start([
+    unchecked("grabs", { show: () => ({ summary: "fine", replaces: ["commits", "notes"], surfaces: { diff: () => "x" }, defaultClicks: { "notes.done": "once" } }) }),
+    notesPack(),
+  ]);
+  for (const id of ["commits", "notes", "grabs"]) assert.ok(t.host.current().has(`packs ${id}`), id);
+  assert.equal(t.host.current().get("packs grabs")!.summary, "fine");
+  assert.equal(t.host.current().surfaceRenderers.size, 0);
+  assert.equal(t.host.current().defaultClicks.get("notes.done"), "twice");
+});
+
+test("what an action throws stays in Dovre's log", async () => {
+  const show: AnyPack["show"] = ({ ui }) => ({ page: { blocks: [], actions: [ui.act("go", { label: "Go", question: "Go?" })] } });
+  let reads = 0;
+  const t = await start([
+    simple("writes", { sources: { a: { load: async () => ++reads } }, actions: { go: { about: "Go", run: async () => { throw new Error("secret-token-42"); } } }, show }),
+    unchecked("mute", { actions: { go: { about: "Go", run: async () => undefined } }, show }),
+  ]);
+  const before = reads;
+  for (const id of ["writes", "mute"]) {
+    const said = await t.act({ command: `packs ${id}`, actionId: "go", op: `${id}.go`, version: "1" });
+    assert.equal(said.get("act"), "err", id);
+    assert.match(said.get("msg")!, /check before you try again/, id);
+    assert.doesNotMatch(said.get("msg")!, /secret-token|undefined/, id);
+  }
+  assert.equal(reads, before + 1, "it may have come some of the way, so the pack is read again");
+  const logged = await t.db.prepare("SELECT error FROM actions").all<{ error: string }>();
+  assert.equal(logged.results.length, 2);
+  assert.doesNotMatch(JSON.stringify(logged.results), /secret-token/);
+  assert.ok(t.lines.includes("Pack writes: go failed: secret-token-42"));
+});
