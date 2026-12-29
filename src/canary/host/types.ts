@@ -50,6 +50,8 @@ export type WorkspaceHostOptions = {
   rexControlEnabled?: boolean;
   timeZone?: string;
   refreshMs?: number;
+  /** False on a Worker: see `createSnapshotStore`. */
+  shareReads?: boolean;
   label?: string;
   hub?: Hub;
   now?: () => number;

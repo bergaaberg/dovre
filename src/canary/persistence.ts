@@ -135,7 +135,7 @@ export async function applyPackMigrations(
       await db.prepare(stmt).run();
     }
     await db
-      .prepare("INSERT INTO canary_pack_migrations (pack_id, id, applied_at) VALUES (?, ?, ?)")
+      .prepare("INSERT OR IGNORE INTO canary_pack_migrations (pack_id, id, applied_at) VALUES (?, ?, ?)")
       .bind(id, migration.id, now())
       .run();
     done.add(migration.id);
@@ -147,21 +147,14 @@ export async function applyPackMigrations(
 /** D1-backed KV store with lazy `canary_kv` table creation and TTL expiry (#695). */
 export function d1Kv(db: D1, opts?: { now?: () => number }): KvStore {
   const now = opts?.now ?? Date.now;
-  let ready: Promise<void> | undefined;
-  const ensure = () => {
-    if (!ready) {
-      ready = db
-        .prepare(
-          "CREATE TABLE IF NOT EXISTS canary_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)",
-        )
-        .run()
-        .then(() => undefined)
-        .catch((err) => {
-          ready = undefined;
-          throw err;
-        });
-    }
-    return ready;
+  // Not a promise: one from a request that has ended never settles.
+  let ready = false;
+  const ensure = async () => {
+    if (ready) return;
+    await db
+      .prepare("CREATE TABLE IF NOT EXISTS canary_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)")
+      .run();
+    ready = true;
   };
   return {
     async get(key) {

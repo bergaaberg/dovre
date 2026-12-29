@@ -106,6 +106,14 @@ type Runtime = {
 const DEFAULT_REFRESH_TTL_MS = 60_000;
 /** The first page waits for every source, so a pack's that hangs is given up on. */
 const PACK_SOURCE_MS = 15_000;
+/** Longer than Cloudflare lets work go on after its request (30 s), so a refresh this old was cut off. */
+const ABANDONED_MS = 60_000;
+
+/** Lets `work` finish after its request has been answered, or its visitor has left. */
+function keepGoing(ctx: unknown, work: Promise<unknown>): void {
+  const c = ctx as { waitUntil?(p: Promise<unknown>): void } | undefined;
+  if (typeof c?.waitUntil === "function") c.waitUntil(work);
+}
 
 type RawCommit = { sha?: string; commit?: { message?: string; author?: { date?: string } } };
 type RawCommitDetail = { files?: { filename?: unknown; status?: unknown; patch?: unknown }[] };
@@ -167,7 +175,9 @@ function parseRepos(env: HostedBindings, fallback?: readonly string[]): { repos:
 export function createHostedWorker(opts: HostedWorkerOptions) {
   const now = opts.now ?? Date.now;
   const refreshTtlMs = opts.refreshTtlMs ?? DEFAULT_REFRESH_TTL_MS;
-  let runtimePromise: Promise<Runtime> | undefined;
+  // Only what has finished is kept between requests, never a promise: one started by a request that has
+  // since ended (its visitor left) never settles, and everyone who waits on it is stuck.
+  let runtime: Runtime | undefined;
 
   async function init(env: HostedBindings): Promise<Runtime> {
     const engine = resolver(opts.wasm);
@@ -244,12 +254,13 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
       apps: createAppsReader(appsFromEnv(env, opts.fetchFn), { now }),
       refreshActionEnabled: true,
       rexControlEnabled: false,
+      shareReads: false,
       extraPacks: () => [...(signals ? [signals.pack()] : []), ...instance.packs(), ...customPacks],
       muted: signals?.muted,
     });
 
     let lastRefreshAt = now();
-    let inFlightRefresh: Promise<void> | undefined;
+    let refreshingSince: number | undefined;
 
     const refreshAll = async () => {
       await Promise.all([instance.refresh(), signals?.load()]);
@@ -259,14 +270,16 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     };
 
     const maybeRevalidate = (ctx?: unknown) => {
-      if (refreshTtlMs <= 0 || inFlightRefresh || now() - lastRefreshAt < refreshTtlMs) return;
-      inFlightRefresh = refreshAll()
+      const at = now();
+      if (refreshTtlMs <= 0 || at - lastRefreshAt < refreshTtlMs) return;
+      // One at a time, but one that was cut off never says so.
+      if (refreshingSince !== undefined && at - refreshingSince < ABANDONED_MS) return;
+      refreshingSince = at;
+      keepGoing(ctx, refreshAll()
         .catch(() => {})
         .finally(() => {
-          inFlightRefresh = undefined;
-        });
-      const waitUntil = (ctx as { waitUntil?(p: Promise<unknown>): void } | undefined)?.waitUntil;
-      if (typeof waitUntil === "function") waitUntil.call(ctx, inFlightRefresh);
+          if (refreshingSince === at) refreshingSince = undefined;
+        }));
     };
 
     const actionHandler = outside.handler((id) => host.refresh(id), createHostedActionHandler({
@@ -312,21 +325,19 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     };
   }
 
-  const ensure = (env: HostedBindings): Promise<Runtime> => {
-    if (!runtimePromise) {
-      runtimePromise = init(env).catch((err) => {
-        runtimePromise = undefined;
-        throw err;
-      });
-    }
-    return runtimePromise;
+  /** Requests that come before the first start-up is done each do their own, and the first to finish is kept. */
+  const ensure = async (env: HostedBindings, ctx?: unknown): Promise<Runtime> => {
+    if (runtime) return runtime;
+    const starting = init(env).then((rt) => (runtime ??= rt));
+    keepGoing(ctx, starting.catch(() => {}));
+    return starting;
   };
 
   return {
     async fetch(request: Request, env: HostedBindings, ctx?: unknown): Promise<Response> {
       let rt: Runtime;
       try {
-        rt = await ensure(env);
+        rt = await ensure(env, ctx);
       } catch (err) {
         // Nobody is signed in yet at this point, so say no more than that; the next request starts afresh.
         console.error("Start-up failed:", err);
@@ -341,9 +352,9 @@ export function createHostedWorker(opts: HostedWorkerOptions) {
     async scheduled(
       _event: unknown,
       env: HostedBindings,
-      _ctx?: unknown,
+      ctx?: unknown,
     ): Promise<{ refreshed: boolean; notified: number; delivered: number }> {
-      const rt = await ensure(env);
+      const rt = await ensure(env, ctx);
       await rt.refreshAll();
       if (!rt.signals) return { refreshed: true, notified: 0, delivered: 0 };
       const apps = rt.host.statuses().apps;

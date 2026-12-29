@@ -37,21 +37,19 @@ export function createDbSchemaCache(
   const ttlMs = opts.ttlMs ?? DEFAULT_CACHE_TTL_MS;
   const now = opts.now ?? Date.now;
   let cached: { schema: SqlSchemaCatalog; at: number; complete: boolean } | undefined;
-  let inflight: Promise<SqlSchemaCatalog> | undefined;
-  let unread = 0;
 
-  async function safeRead<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
-    try {
-      return await fn();
-    } catch (err) {
-      unread += 1;
-      console.error(`db schema cache ${what} failed:`, err);
-      return undefined;
+  async function load(): Promise<{ schema: SqlSchemaCatalog; complete: boolean }> {
+    let unread = 0;
+    async function safeRead<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
+      try {
+        return await fn();
+      } catch (err) {
+        unread += 1;
+        console.error(`db schema cache ${what} failed:`, err);
+        return undefined;
+      }
     }
-  }
 
-  async function load(): Promise<SqlSchemaCatalog> {
-    unread = 0;
     const master = await safeRead("sqlite_master", () =>
       db
         .prepare(
@@ -60,7 +58,7 @@ export function createDbSchemaCache(
         .all<MasterObjRow>(),
     );
     // The last schema that was read beats an empty one.
-    if (!master && cached) return cached.schema;
+    if (!master && cached) return { schema: cached.schema, complete: false };
     const tables: SqlSchemaTable[] = (master?.results ?? [])
       .filter((r) => insertable(r.name))
       .map((r) => ({ name: r.name, kind: r.type === "view" ? "view" : "table" }));
@@ -92,23 +90,17 @@ export function createDbSchemaCache(
       }
     }
     const schema = { tables, columns: colLists.flat(), choices };
-    return schema;
+    return { schema, complete: unread === 0 };
   }
 
   return {
     async get() {
       const ts = now();
       if (cached && ts - cached.at < (cached.complete ? ttlMs : Math.min(ttlMs, FAILED_READ_TTL_MS))) return cached.schema;
-      if (inflight) return inflight;
-      inflight = load()
-        .then((schema) => {
-          cached = { schema, at: now(), complete: unread === 0 };
-          return schema;
-        })
-        .finally(() => {
-          inflight = undefined;
-        });
-      return inflight;
+      // Each request reads for itself: one that waited on another's would hang if that one ended.
+      const { schema, complete } = await load();
+      cached = { schema, at: now(), complete };
+      return schema;
     },
     clear() {
       cached = undefined;
