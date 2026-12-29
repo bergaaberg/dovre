@@ -55,6 +55,8 @@ Both skins use the same transitions, with colors resolved from the active skin.
 
 Where the choice is kept per viewer, the header's switch changes the skin in place (`skin-client.ts`) with one short fade: a pack's page isn't started again and typed text stays. Only the switch's own link names a skin there.
 
+A page that takes more than a quarter of a second to come has a thin line moving under the header until it's there. A quicker one shows nothing, and reduced motion keeps the line still.
+
 | Cue | Trigger | Behavior |
 | --- | --- | --- |
 | Ink | New transcript turn or appended text | Only the new tail settles into ink. Earlier text stays still. |

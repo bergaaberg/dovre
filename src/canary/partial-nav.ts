@@ -42,20 +42,23 @@ if (!prompt) {
   }
   async function swapPage(url, opts) {
     navController?.abort();
-    navController = new AbortController();
+    // Its own: a press after this one ends it, and must not have it load its page after all.
+    const mine = navController = new AbortController();
+    const root = document.querySelector(".cx");
+    root.dataset.going = "";
     const scrollY = window.scrollY;
     const streams = captureStreamScroll();
     const panes = capturePanes();
     const method = opts.method || "GET";
     try {
-      const fetchOpts = { method, redirect: "follow", signal: navController.signal };
+      const fetchOpts = { method, redirect: "follow", signal: mine.signal };
       if (opts.body) {
         fetchOpts.body = opts.body;
         fetchOpts.headers = { "Content-Type": "application/x-www-form-urlencoded" };
       }
       const res = await fetch(url, fetchOpts);
-      if (navController.signal.aborted) return;
       const html = await res.text();
+      if (mine.signal.aborted) return;
       if (!res.ok) { location.assign(res.url || url); return; }
       const page = new DOMParser().parseFromString(html, "text/html");
       // A sign-in on another site: straight there, not through a page that can't be swapped in.
@@ -99,7 +102,9 @@ if (!prompt) {
       // The clicked row went with the old page: space and the arrow keys now scroll the record.
       if (method === "GET") document.querySelector("#cx-record")?.focus({ preventScroll: true });
     } catch {
-      if (!navController.signal.aborted) location.assign(url);
+      if (!mine.signal.aborted) location.assign(url);
+    } finally {
+      if (navController === mine) delete root.dataset.going;
     }
   }
   document.addEventListener("click", e => {
