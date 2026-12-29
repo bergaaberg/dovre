@@ -1,5 +1,6 @@
 /** Agent turns run apart from the server (the agent host): they survive a restart, and what's kept of them is only what's shown. */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -7,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRunner, type Harness, type Run } from "../src/agents/runner.ts";
 import { apply } from "../src/agents/harnesses/claude/harness.ts";
+import { processStart } from "../src/sources/procs.ts";
 
 const exe = fileURLToPath(new URL(`../bin/dovre${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
 const skip = existsSync(exe) ? false : "the launcher isn't built (pwsh scripts/install.ps1, or go build in launcher/)";
@@ -102,4 +104,39 @@ test("a host that ends without an exit note is a failed run with a reason, not a
   await until(() => run.status !== "running");
   assert.equal(run.status, "failed");
   assert.ok(run.events.some((e) => e.t === "error" && e.text.length > 0));
+});
+
+/** A program of its own, and a run on disk from before a restart that has its pid. */
+function leftBehind(t: { after(fn: () => void): void }, startedAt: number) {
+  const dir = mkdtempSync(join(tmpdir(), "dovre-runs-"));
+  const program = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  t.after(() => void program.kill());
+  writeFileSync(join(dir, "r1.json"), JSON.stringify({ id: "r1", harness: "claude", forked: false, cwd: dir, repo: "x", prompt: "p", mode: "default", model: "", allowed: [], status: "running", startedAt, cost: 0, pid: program.pid }));
+  writeFileSync(join(dir, "r1.out.jsonl"), "");
+  const runner = createRunner({ harnesses: { claude: fakeAgent(dir) }, host: { exe: "unused", dir } });
+  return { program, runner, run: runner.get("r1")! };
+}
+const gone = (p: { exitCode: number | null; signalCode: string | null }) => p.exitCode !== null || p.signalCode !== null;
+
+test("a pid another program has since got isn't the run's: the run ends, and stop leaves that program alone", async (t) => {
+  const a = leftBehind(t, Date.now() - 86_400_000);
+  assert.equal(a.runner.stop("r1"), true, "stopped before its pid was looked at");
+  const b = leftBehind(t, Date.now() - 86_400_000);
+  await until(() => b.run.status !== "running");
+  assert.equal(b.run.status, "failed");
+  assert.equal(b.runner.stop("r1"), false);
+  await until(() => a.run.endedAt !== undefined);
+  assert.equal(a.run.status, "stopped");
+  assert.ok(!gone(a.program) && !gone(b.program));
+});
+
+test("a run picked up after a restart that is still going can be stopped", async (t) => {
+  const { program, runner, run } = leftBehind(t, Date.now());
+  assert.ok(Math.abs((await processStart(program.pid!))! - Date.now()) < 30_000);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(run.status, "running");
+  assert.equal(runner.stop("r1"), true);
+  await until(() => gone(program) && run.endedAt !== undefined);
+  assert.equal(run.status, "stopped");
+  assert.equal(await processStart(program.pid!), undefined, "a program that ended has no start");
 });
