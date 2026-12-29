@@ -44,6 +44,7 @@ export const CONTROLS_CSS = String.raw`
 .cx-rex .confirm-body p { font-size: 14px; }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cx-action-form[aria-busy] :is(button, summary) { opacity: .6; cursor: progress; }
 .cx-action-form:has(textarea) { flex: 1 1 100%; }
 .cx-action-field, .cx .cx-rex label { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; font: 500 13px var(--cx-sans); color: var(--cx-muted); white-space: nowrap; }
 .cx .cx-rex .cx-action-long { display: flex; flex: 1 1 100%; flex-direction: column; align-items: stretch; white-space: normal; }

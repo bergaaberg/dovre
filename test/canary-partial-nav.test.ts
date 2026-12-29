@@ -44,6 +44,7 @@ test("a record and its list scroll on their own, and keep their place across swa
   const js = await (await app.request("/canary.js", { headers })).text();
   assert.equal(js.match(/= capturePanes\(\)/g)?.length, 2, "navigation and live updates");
   assert.match(js, /closest\?\.\("\.cx-rex summary"\)[\s\S]{0,200}scrollIntoView\(\{ block: "nearest"/, "a question opened under the edge comes into view");
+  assert.match(js, /if \(form\.dataset\.sending\) return;/, "a second press waits for the first");
   assert.equal(js.match(/ restorePanes\(panes\)/g)?.length, 2);
   const views = catalog();
   const html = String(renderWorkspacePage(views, views.get("packs tasks show FJ-82")!, false, false, "packs tasks"));
