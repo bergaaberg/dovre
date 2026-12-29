@@ -59,6 +59,8 @@ export type LocalOptions = {
 
 /** Reading a repo takes a few calls, and one more for each open pull request. */
 const MAX_REPOS = 12;
+/** Longest a pack's source may read, so one that hangs can't keep Dovre from starting. */
+const PACK_SOURCE_MS = 60_000;
 const WASM = join(import.meta.dirname, "..", "..", "dist", "canary");
 /** Who the person at the machine is, as `auth.ts` calls them. */
 const ME = "local";
@@ -132,6 +134,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     },
     reserved: RESERVED,
     callbackBase: `${origin}/callback`,
+    sourceMs: PACK_SOURCE_MS,
     now,
     log,
   });

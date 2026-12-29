@@ -1,9 +1,11 @@
 /** Dovre 2.0 on one's own machine: an instance's packs, checkouts and code host, and sign-ins that come back. */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { gitLog } from "../src/canary/checkout-git.ts";
 import { definePack, type PackContext, source } from "../src/canary/contract.ts";
 import { createLocalWorkspace, type LocalOptions } from "../src/canary/local.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
@@ -131,4 +133,30 @@ test("a field leads out over https, in a tab of its own, or nowhere", async (t) 
     assert.throws(() => validateFields([{ label: "a", value: "b", url }]), /Invalid address/, String(url));
   }
   assert.throws(() => validateFields([{ label: "a", value: "b", url: "https://example.com", command: "now" }]), /one place/);
+});
+
+test("Git history that can't be read shows as failed, and a repo before its first commit as empty", async (t) => {
+  const d = await start(t);
+  const git = d.host.statuses().git!;
+  assert.equal(git.state, "error");
+  assert.match(git.error ?? "", /Could not read the checkout.s Git history/);
+  assert.equal((await d.get("/?q=packs+commits")).status, 200);
+  const fresh = join(d.codeDir, "fresh");
+  execFileSync("git", ["init", "-q", fresh]);
+  assert.equal(await gitLog(fresh), "");
+  await assert.rejects(gitLog(join(d.codeDir, "gone")), /Could not read/);
+});
+
+test("a write from another site is refused, and packs aren't given the raw MCP calls", async (t) => {
+  const d = await start(t);
+  const res = await d.fetch(new Request(`${ORIGIN}/act`, {
+    method: "POST",
+    headers: { cookie: "dovre_canary=secret", origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Not mine" }),
+  }));
+  assert.ok(res.status >= 400, String(res.status));
+  assert.doesNotMatch(await (await d.get("/?q=packs+tasks")).text(), /Not mine/);
+  // Which server a pack may call is its manifest's to say, and Dovre's to check: the calls behind that aren't for a pack to import.
+  const { exports } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { exports: Record<string, string> };
+  assert.deepEqual(Object.values(exports).filter((file) => /mcp|tools\.ts/.test(file)), []);
 });

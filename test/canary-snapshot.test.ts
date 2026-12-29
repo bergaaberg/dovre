@@ -76,7 +76,8 @@ test("snapshot store renders immediately, isolates failures, and distinguishes o
 
 test("snapshot store reports error without cache, coalesces overlapping refreshes, and discards post-stop results", async () => {
   let calls = 0;
-  let pending = deferred<string>();
+  let value = "v1";
+  let pending = deferred<void>();
   let fail = true;
   const events: string[][] = [];
   const store = createSnapshotStore({
@@ -89,7 +90,9 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
         load: async () => {
           calls++;
           if (calls === 1 && fail) throw new Error("boom");
-          return pending.promise;
+          const snapshot = value;
+          await pending.promise;
+          return snapshot;
         },
       },
     ],
@@ -102,20 +105,25 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
   assert.equal((store.current() as SourceStatus).data, null);
   const eventsAfterErr = events.length;
 
-  // Two overlapping refreshes coalesce into one in-flight call + one queued follow-up.
+  // Overlapping refreshes coalesce into one in-flight call + one queued follow-up.
   fail = false;
   const p1 = store.refresh("src");
-  const p2 = store.refresh("src");
+  // A write lands while the first read still holds the pre-write value.
+  value = "v2";
+  let afterWrite = "";
+  const p2 = store.refresh("src").then(() => { afterWrite = String(store.current().data); });
+  const p3 = store.refresh("src");
   assert.equal(calls, 2);
   const first = pending;
-  pending = deferred<string>();
-  first.resolve("v1");
-  await Promise.all([p1, p2]);
-  // Give the queued follow-up a tick to run and settle.
-  await new Promise((r) => setTimeout(r, 10));
+  pending = deferred<void>();
+  first.resolve();
+  await p1;
+  assert.equal(afterWrite, "");
   assert.equal(calls, 3);
-  pending.resolve("v2");
-  await new Promise((r) => setTimeout(r, 10));
+  pending.resolve();
+  await Promise.all([p2, p3]);
+  assert.equal(afterWrite, "v2");
+  assert.equal(calls, 3);
   assert.equal(store.statuses().src.data, "v2");
   assert.ok(events.length > eventsAfterErr);
 
@@ -144,4 +152,45 @@ test("snapshot store reports error without cache, coalesces overlapping refreshe
   // Cross-workspace isolation.
   assert.equal(store.statuses().src.data, "v2");
   assert.equal(lateStore.statuses().slow.data, null);
+});
+
+test("a projection failure keeps the last view without blaming the successful read", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  let value = 0;
+  const store = createSnapshotStore({
+    scope: { repos: ["owner/web"], activeRepo: "owner/web" },
+    sources: [{ id: "data", label: "Data", load: async () => ++value }],
+    build: (s) => {
+      if (s.data.data === 2) throw new Error("broken projection");
+      return s.data.data;
+    },
+  });
+  await store.refresh();
+  await store.refresh();
+  assert.equal(store.current(), 1);
+  assert.equal(store.statuses().data.state, "ok");
+  assert.equal(store.statuses().data.data, 2);
+  assert.equal(log.mock.callCount(), 1);
+  await store.refresh();
+  assert.equal(store.current(), 3);
+});
+
+test("a text that only grows older is not a change, but anything else in it is", async () => {
+  let at = 0;
+  let note = "Ada";
+  const store = createSnapshotStore({
+    scope: { repos: ["owner/web"], activeRepo: "owner/web" },
+    sources: [{ id: "data", label: "Data", load: async () => 1 }],
+    build: () => new Map([["status", `${note}, ${["just now", "3m ago", "12 min ago", "2h ago", "3 h ago", "4 d ago"][at]}`]]),
+  });
+  await store.refresh();
+  let events = 0;
+  store.hub.subscribe(() => events++);
+  for (at = 1; at < 6; at++) await store.refresh();
+  at = 5;
+  assert.equal(events, 0);
+  assert.equal(store.current().get("status"), "Ada, 4 d ago");
+  note = "Bo";
+  await store.refresh();
+  assert.equal(events, 1);
 });
