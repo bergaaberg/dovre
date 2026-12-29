@@ -59,6 +59,8 @@ type InternalSource = {
   lastAttemptAt: number | null;
   error: string | null;
   generation: number;
+  /** The newest read, seed or invalidation that counted: anything older is dropped. */
+  settled: number;
   inFlight: Promise<void> | null;
   queued: PromiseWithResolvers<void> | null;
   timer: ReturnType<typeof setInterval> | null;
@@ -97,6 +99,11 @@ export function createSnapshotStore<TView>(opts: {
   hub?: Hub;
   now?: () => number;
   defaultStaleMs?: number;
+  /**
+   * False makes every refresh read for itself instead of waiting for another's. A Worker needs that: a read
+   * whose request has ended never settles, so whoever waited on it would hang.
+   */
+  shareReads?: boolean;
 }): SnapshotStore<TView> {
   const now = opts.now ?? Date.now;
   const hub = opts.hub ?? createHub(now);
@@ -119,6 +126,7 @@ export function createSnapshotStore<TView>(opts: {
       lastAttemptAt: null,
       error: null,
       generation: 0,
+      settled: 0,
       inFlight: null,
       queued: null,
       timer: null,
@@ -189,21 +197,25 @@ export function createSnapshotStore<TView>(opts: {
     }
     const gen = ++entry.generation;
     entry.lastAttemptAt = now();
-    const work = (async () => {
+    const read = async () => {
       try {
         const data = await entry.spec.load();
-        if (stopped || gen !== entry.generation) return;
+        if (stopped || gen < entry.settled) return;
+        entry.settled = gen;
         entry.data = data;
         entry.hasData = true;
         entry.updatedAt = now();
         entry.error = null;
         rebuildAndPublish(entry.spec.id);
       } catch (err) {
-        if (stopped || gen !== entry.generation) return;
+        if (stopped || gen < entry.settled) return;
+        entry.settled = gen;
         entry.error = messageOf(err);
         rebuildAndPublish(entry.spec.id);
       }
-    })().finally(() => {
+    };
+    if (opts.shareReads === false) return read();
+    const work = read().finally(() => {
       entry.inFlight = null;
       const queued = entry.queued;
       entry.queued = null;
@@ -228,7 +240,7 @@ export function createSnapshotStore<TView>(opts: {
       if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
       if (stopped) return;
       // A new scope cannot reuse stale data or accept the previous scope's read.
-      entry.generation++;
+      entry.settled = ++entry.generation;
       entry.hasData = false;
       entry.data = entry.updatedAt = entry.lastAttemptAt = entry.error = null;
       rebuildAndPublish(id);
@@ -237,7 +249,7 @@ export function createSnapshotStore<TView>(opts: {
       const entry = entries.get(id);
       if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
       if (stopped || entry.spec.enabled === false) return;
-      entry.generation++;
+      entry.settled = ++entry.generation;
       entry.data = data;
       entry.hasData = true;
       entry.updatedAt = now();

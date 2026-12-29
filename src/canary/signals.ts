@@ -40,7 +40,9 @@ export function createSignals(opts: SignalsOptions): Signals {
 
   const load = async () => {
     try {
-      const [open, resolved, digests] = await Promise.all([store.open(), store.resolved(), store.digests()]);
+      // The first read sets the tables up, so the others follow it.
+      const open = await store.open();
+      const [resolved, digests] = await Promise.all([store.resolved(), store.digests()]);
       state = { open, resolved, digests };
     } catch (err) {
       console.error("Signals couldn't be read:", err);

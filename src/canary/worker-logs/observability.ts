@@ -165,7 +165,7 @@ export function createLogsReader(opts: {
   const fetchFn = opts.fetchFn ?? ((input, init) => fetch(input, init));
   const now = opts.now ?? Date.now;
   const missing = [...(account ? [] : ["CF_ACCOUNT_ID"]), ...(token ? [] : ["CF_API_TOKEN"])];
-  const recent = new Map<string, { at: number; answer: Promise<Answer<unknown>> }>();
+  const recent = new Map<string, { at: number; answer: Answer<unknown> }>();
 
   /** One query. Never throws: a refusal or failure is a sentence for the page. */
   async function ask(w: LogWindow, view: "events" | "calculations", limit: number, parameters: Obj): Promise<Answer<Obj>> {
@@ -214,16 +214,14 @@ export function createLogsReader(opts: {
   }
 
   /** The same question again within seconds, such as the page read again before a search from it. */
-  function reuse<T>(key: string, read: () => Promise<Answer<T>>): Promise<Answer<T>> {
+  async function reuse<T>(key: string, read: () => Promise<Answer<T>>): Promise<Answer<T>> {
     const hit = recent.get(key);
-    if (hit && now() - hit.at < REUSE_MS) return hit.answer as Promise<Answer<T>>;
-    const answer = read();
+    if (hit && now() - hit.at < REUSE_MS) return hit.answer as Answer<T>;
+    const answer = await read();
     recent.delete(key);
+    if (!answer.ok) return answer;
     recent.set(key, { at: now(), answer });
     if (recent.size > KEEP) recent.delete(recent.keys().next().value!);
-    void answer.then((a) => {
-      if (!a.ok && recent.get(key)?.answer === answer) recent.delete(key);
-    });
     return answer;
   }
 

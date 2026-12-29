@@ -194,3 +194,22 @@ test("a text that only grows older is not a change, but anything else in it is",
   await store.refresh();
   assert.equal(events, 1);
 });
+
+test("without shared reads every refresh reads for itself, and an older answer never replaces a newer one", async () => {
+  const answers: ReturnType<typeof deferred<string>>[] = [];
+  const store = createSnapshotStore({
+    scope: { repos: ["owner/web"], activeRepo: "owner/web" },
+    shareReads: false,
+    sources: [{ id: "src", label: "Source", load: () => (answers.push(deferred<string>()), answers.at(-1)!.promise) }],
+    build: (s) => s.src.data,
+  });
+  void store.refresh("src"); // Its request ends, so it never answers.
+  const older = store.refresh("src");
+  const newer = store.refresh("src");
+  assert.equal(answers.length, 3);
+  answers[2]!.resolve("new");
+  await newer;
+  answers[1]!.resolve("old");
+  await older;
+  assert.equal(store.current(), "new");
+});

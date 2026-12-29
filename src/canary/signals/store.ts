@@ -67,12 +67,13 @@ export function isDue(s: Signal, now: number): boolean {
 }
 
 export function createSignalsStore(db: D1, now: () => number) {
-  let ready: Promise<unknown> | undefined;
-  const migrated = () =>
-    (ready ??= applyPackMigrations(db, "signals", MIGRATIONS, { now }).catch((err) => {
-      ready = undefined;
-      throw err;
-    }));
+  // Not a promise: one from a request that has ended never settles. Doing it twice is harmless.
+  let ready = false;
+  const migrated = async () => {
+    if (ready) return;
+    await applyPackMigrations(db, "signals", MIGRATIONS, { now });
+    ready = true;
+  };
   const rows = async (sql: string, ...params: (string | number)[]) => {
     await migrated();
     return (await db.prepare(sql).bind(...params).all<ItemRow>()).results.map(signalOf);

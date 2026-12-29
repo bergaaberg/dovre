@@ -236,7 +236,13 @@ export function createAccessVerifier(cfg: AccessConfig): AccessVerifier {
   /** Waits on the keys' fetch at most `waitMs`, with the timer in this request. */
   const load = async (): Promise<void> => {
     let t: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([fetchKeys(), new Promise<void>((res) => (t = setTimeout(res, waitMs)))]).finally(() => clearTimeout(t));
+    const shared = fetchKeys();
+    // It never fails by itself, so this is Cloudflare saying that its request has ended.
+    const got = shared.catch(() => {
+      if (inflight?.p === shared) inflight = undefined;
+      return fetchKeys().catch(() => {});
+    });
+    await Promise.race([got, new Promise<void>((res) => (t = setTimeout(res, waitMs)))]).finally(() => clearTimeout(t));
   };
 
   const keyFor = async (kid: string): Promise<CryptoKey | undefined> => {

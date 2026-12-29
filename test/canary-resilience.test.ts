@@ -166,3 +166,56 @@ test("hosted worker survives unmigrated D1, loads GitHub commits, coalesces SWR,
   await Promise.all(pending);
   assert.equal(commitCalls, before + 1);
 });
+
+test("a request that ends during start-up or a refresh leaves nobody else waiting on it", async (t) => {
+  const wasmPath = "dist/canary/resolve.wasm";
+  if (!existsSync(wasmPath)) {
+    t.skip("dist/canary/resolve.wasm not built");
+    return;
+  }
+  const wasm = await WebAssembly.compile(readFileSync(wasmPath));
+  let clock = Date.UTC(2026, 11, 29, 8, 0, 0);
+  let reads = 0;
+  let ended = true;
+  // On a Worker, what a request was reading when it ended never answers.
+  const fetchFn: typeof fetch = async (input) => {
+    if (String(input).includes("/commits")) {
+      reads += 1;
+      if (ended) return new Promise<Response>(() => {});
+    }
+    return new Response("[]", { status: 200 });
+  };
+  const worker = createHostedWorker({ wasm, fetchFn, now: () => clock, refreshTtlMs: 30_000 });
+  const env: HostedBindings = { CANARY_REPOS: "owner/app", REPO_OWNERS: "owner", GITHUB_TOKEN: "fake-token" };
+  const kept: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (p: Promise<unknown>) => void kept.push(p) };
+  const load = () => worker.fetch(new Request("https://dovre.example.com/"), env, ctx);
+  const settle = () => new Promise((done) => setTimeout(done, 20));
+
+  void load();
+  await settle();
+  assert.equal(reads, 1);
+  assert.equal(kept.length, 1, "start-up goes on after its visitor has left");
+  ended = false;
+  // Access isn't set up here, so a Worker that started answers 404, and one that didn't 503.
+  assert.equal((await load()).status, 404);
+  assert.equal(reads, 2);
+
+  // A refresh that's cut off holds the next one back for a minute, not for good, and never cron.
+  ended = true;
+  clock += 31_000;
+  await load();
+  await settle();
+  assert.equal(reads, 3);
+  ended = false;
+  clock += 31_000;
+  await load();
+  await settle();
+  assert.equal(reads, 3);
+  assert.equal((await worker.scheduled({}, env, ctx)).refreshed, true);
+  assert.equal(reads, 4);
+  clock += 61_000;
+  await load();
+  await settle();
+  assert.equal(reads, 5);
+});
