@@ -4,7 +4,13 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** The last 30 commits as `hash, time, subject`, NUL between. Empty when Git can't say. */
+/** Whether a repo has no commits yet: Git reads it, and its HEAD leads nowhere. */
+async function isNew(cwd: string): Promise<boolean> {
+  return run("git", ["-C", cwd, "rev-parse", "--verify", "--quiet", "HEAD"], { encoding: "utf8", timeout: 5000 })
+    .then(() => false, (err: { code?: unknown }) => err.code === 1);
+}
+
+/** The last 30 commits as `hash, time, subject`, NUL between. Empty before the first commit. Throws when Git can't say, so that shows as failed. */
 export async function gitLog(cwd: string): Promise<string> {
   try {
     const { stdout } = await run(
@@ -14,7 +20,8 @@ export async function gitLog(cwd: string): Promise<string> {
     );
     return stdout;
   } catch {
-    return "";
+    if (await isNew(cwd)) return "";
+    throw new Error("Could not read the checkout’s Git history.");
   }
 }
 

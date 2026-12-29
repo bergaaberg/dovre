@@ -16,6 +16,7 @@ await build({
       import jsonWasm from "./json.wasm";
       import tasksWasm from "./tasks.wasm";
       import { createWorker, createHostedWorker } from "./src/canary/worker.ts";
+      import { definePack, source } from "./src/canary/sdk.ts";
       import { hostedAccessAuth } from "./src/canary/auth.ts";
       import { workspace } from "./src/canary/pack.ts";
       import { resolver } from "./src/canary/resolve.ts";
@@ -113,10 +114,30 @@ await build({
           if ((await hosted.fetch(new Request("https://canary.example.com/", { headers: { "x-test-user": "alice@example.com" } }))).status !== 200) throw Error("hosted user");
           let reads = 0;
           const shop = () => ({ id: "shop", refresh: async () => { reads++; }, pack: () => ({ id: "shop", name: "Shop", icon: "chart", about: "A shop.", entries: [] }) });
-          const hostedWorker = createHostedWorker({ wasm, tasksWasm, plugins, packs: [shop] });
+          const shelf = definePack({ id: "shelf", name: "Shelf", icon: "pen", about: "Books.", sources: { books: source({ load: async () => ["<b>Dune</b>"] }) },
+            show: ({ sources, viewer, ui }) => ({ summary: viewer + " has " + (sources.books.data ?? []).length, entries: (sources.books.data ?? []).map((title) => ui.record({ id: "B-1", title, group: "All" })) }) });
+          const broken = definePack({ id: "broken", name: "Broken", icon: "pen", about: "Breaks.", show: () => { throw new Error("private words"); } });
+          const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+          const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k", alg: "RS256", use: "sig" };
+          const hostedWorker = createHostedWorker({ wasm, tasksWasm, plugins, packs: [shop, shelf, broken] });
           if ((await hostedWorker.fetch(new Request("https://canary.example.com/"), {})).status !== 404) throw Error("hosted worker closed");
           const tick = await hostedWorker.scheduled({}, {});
           if (!tick.refreshed || tick.notified !== 0 || reads !== 2) throw Error("hosted worker scheduled");
+          const b64 = (data) => btoa(String.fromCharCode(...new Uint8Array(data))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+          const part = (value) => b64(new TextEncoder().encode(JSON.stringify(value)));
+          const claims = part({ alg: "RS256", typ: "JWT", kid: "k" }) + "." + part({ iss: "https://team.cloudflareaccess.com", aud: "aud", exp: Math.floor(Date.now() / 1000) + 300, email: "alice@example.com" });
+          const jwt = claims + "." + b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(claims)));
+          const env = { CF_ACCESS_TEAM: "team", CF_ACCESS_AUD: "aud", ALLOWED_EMAILS: "alice@example.com", CANARY_REPOS: "o/app", REPO_OWNERS: "o" };
+          // One of its own: a Worker copy keeps the settings it started with.
+          const signedIn = createHostedWorker({ wasm, tasksWasm, plugins, packs: [shelf, broken], authOverrides: { fetchFn: async () => Response.json({ keys: [jwk] }) } });
+          const open = async (q) => {
+            const res = await signedIn.fetch(new Request("https://canary.example.com/?q=" + encodeURIComponent(q), { headers: { "cf-access-jwt-assertion": jwt } }), env);
+            return res.status + " " + (await res.text());
+          };
+          const books = await open("packs shelf");
+          if (!books.startsWith("200 ") || !books.includes("alice@example.com has 1") || !books.includes("Dune") || books.includes("<b>Dune")) throw Error("contract pack: " + books.slice(0, 300));
+          const failed = await open("packs broken");
+          if (!failed.startsWith("200 ") || failed.includes("private words")) throw Error("contract pack that throws: " + failed.slice(0, 300));
         }
       };
     `,

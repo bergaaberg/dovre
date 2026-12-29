@@ -126,7 +126,9 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - `input.target` comes from the page the server built. Check it against the real thing before writing.
 - `viewer` is a verified email when hosted and missing locally. `show` without one is the view everyone shares, so leave out what's one person's own. Signals keeps what that view flags and rings everyone for it.
 - Hosted, a pack's settings are the Worker's vars and secrets, its tables and small state are in `DB`, and there are no checkouts. Nothing runs on a timer: every refresh reads every source, whatever its `everyMs`, and a source has 15 seconds before it counts as failed.
-- A pack that throws, shows something invalid or can't run becomes a page that says why. Other packs carry on.
+- A pack that throws or shows something invalid becomes a page that says it can't be shown, and Dovre's log says why: everyone signed in reads the page, so an exception's text never goes there. One that can't run, for want of a setting say, says so on its page. Other packs carry on. What a source's read throws is shown on the status page, like core's own sources, so keep secrets out of it.
+- `show` answers at once. One that answers with a promise can't be shown.
+- A pack whose id is one of Dovre's own (`tasks`, `commits`, or `todo`, which Tasks replaces) is left out, and the log says which one has it.
 - A pack links only to its own commands. A fact can lead out of Dovre instead, with an https `url`, and opens in a tab of its own.
 - A pack that signs in elsewhere has `signIn`. An action makes the address to go to, which the page shows as a fact with a `url`, and the browser comes back to `ctx.callbackUrl` (`/callback/<id>`). Nobody is signed in to Dovre there, so `finish` takes only a one-time state the pack made itself. Local only so far.
 
@@ -140,6 +142,6 @@ import { startLocal } from "dovre/canary/local.ts";
 await startLocal({ packs, owners: "acme", forgeHost: "acme.ghe.com", forgeToken, codeDir, dbPath: "data/2.0/dovre.sqlite", token, port: 4850 });
 ```
 
-Run `pnpm canary:build` in core first. Give it a database of its own, never one an older Dovre uses. It follows the twelve checkouts used last, unless `repos` names others. Without `forgeToken` there are no pull requests, issues or deploys.
+Run `pnpm canary:build` in core first. A pack's source has a minute before it counts as failed. Give it a database of its own, never one an older Dovre uses. It follows the twelve checkouts used last, unless `repos` names others. Without `forgeToken` there are no pull requests, issues or deploys.
 
 With `rex: { session: "work" }` it shows the agents running in that Rex session, by its name or id, starts one in the repo in front, and hands one a task with its own words; without it there are no agents. It offers those of `claude`, `codex` and `agy` that are on the PATH, on Windows only as an `.exe`: a `.cmd` shim runs through cmd.exe, which would read a task's text as commands. An agent works in the repo's main checkout. A task whose pane is gone can be started again. `src/bridge/rex.ts` picks every command and folder.
