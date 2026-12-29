@@ -9,6 +9,8 @@ type Rex = (root: string, ...args: string[]) => Promise<string>;
 type Git = (cwd: string) => Promise<string>;
 type Proc = { pid?: number; name?: string; path?: string; argv0?: string; cwd?: string };
 type Record = { id?: string; state?: string; effective_app?: string; app?: string; owner?: Proc; title?: string; updated_at?: string };
+/** A pane that is there, but whose program Rex didn't tell us about. */
+export type UnreadPane = { pane: string; label?: string };
 type Block = { block_id: string; label?: string; creator_name?: string; placement?: string };
 
 const harnessOf = (p: Proc) => {
@@ -21,7 +23,8 @@ const harnessOf = (p: Proc) => {
 
 export function rexActivity(root: string, owners: string, rex: Rex, origin: Git, includeClaude = false, host = "github.com") {
   const read = async <T>(...args: string[]) => JSON.parse(await rex(root, ...args)) as T;
-  const pane = async (id: string, label?: string): Promise<Session | undefined> => {
+  /** The agent in a pane: undefined when there's none (of mine), null when there is one and where it works can't be told. */
+  const pane = async (id: string, label?: string): Promise<Session | null | undefined> => {
     if (!REX_PANE.test(id)) return undefined;
     const [process, status] = await Promise.all([
       read<{ foreground?: Proc; ancestors?: Proc[]; last_exit?: unknown }>("block", "call", "-b", id, "process"),
@@ -33,9 +36,9 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git,
     const harness = harnessOf(agent)!;
     if (harness === "claude" && !includeClaude) return;
     const dir = agent.cwd ?? process.foreground.cwd;
-    if (!dir) return;
+    if (!dir) return null;
     const cwd = await realpath(dir).catch(() => undefined);
-    if (!cwd) return undefined;
+    if (!cwd) return null;
     const rel = relative(root, cwd);
     if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined;
     const repo = repoOfUrl(await origin(cwd), host)?.toLowerCase();
@@ -62,16 +65,26 @@ export function rexActivity(root: string, owners: string, rex: Rex, origin: Git,
     return live ? { live, session: info.session_id! } : undefined;
   };
 
-  const list = async (session?: string) => {
+  /** `unread`: told of each pane that couldn't be read, which isn't the same as a pane that's gone. */
+  const list = async (session?: string, unread?: (pane: UnreadPane) => void) => {
     const { sessions } = await read<{ sessions?: { session_id: string }[] }>("ls", "--json");
     const selected = session ? (sessions ?? []).filter(s => s.session_id === session) : sessions ?? [];
     if (session && !selected.length) throw new Error("Rex session unavailable");
     const lists = await Promise.all(selected.slice(0, 12).map(({ session_id }) =>
-      read<{ blocks?: Block[] }>("block", "ls", "-s", session_id, "--json").then((r) => r.blocks ?? []).catch(() => [])));
-    const blocks = lists.flat().filter((b) => b.creator_name === "com.superlogical.terminal" && b.placement === "placed").slice(0, 48);
+      read<{ blocks?: Block[] }>("block", "ls", "-s", session_id, "--json").then((r) => r.blocks ?? []).catch((err) => {
+        if (unread) throw err;
+        return [];
+      })));
+    const placed = lists.flat().filter((b) => b.creator_name === "com.superlogical.terminal" && b.placement === "placed");
+    const blocks = placed.slice(0, 48);
+    const missed = (b: Block) => unread?.({ pane: b.block_id, ...(b.label ? { label: b.label } : {}) });
+    placed.slice(48).forEach(missed);
     const active: Session[] = [];
     for (let i = 0; i < blocks.length; i += 6) {
-      const batch = await Promise.all(blocks.slice(i, i + 6).map((b) => pane(b.block_id, b.label).catch(() => undefined)));
+      const batch = await Promise.all(blocks.slice(i, i + 6).map((b) => pane(b.block_id, b.label).catch(() => null).then((s) => {
+        if (s === null) missed(b);
+        return s ?? undefined;
+      })));
       active.push(...batch.filter((s) => s !== undefined));
     }
     return active;

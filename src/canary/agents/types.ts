@@ -13,6 +13,7 @@ export type AgentLifecycleState =
   | "working"
   | "needs_input"
   | "idle"
+  | "unknown"
   | "disconnected"
   | "ended";
 
@@ -71,6 +72,7 @@ export const AGENT_STATE_LABEL: Record<AgentLifecycleState, string> = {
   needs_input: "Needs input",
   working: "Working",
   idle: "Idle",
+  unknown: "Unknown",
   disconnected: "Disconnected",
   ended: "Ended",
 };
@@ -79,6 +81,7 @@ export const AGENT_STATE_TONE: Record<AgentLifecycleState, Tone> = {
   needs_input: "bad",
   working: "accent",
   idle: "ok",
+  unknown: "neutral",
   disconnected: "warn",
   ended: "neutral",
 };
@@ -87,6 +90,7 @@ export const AGENT_STATE_ORDER: readonly AgentLifecycleState[] = [
   "needs_input",
   "working",
   "idle",
+  "unknown",
   "disconnected",
   "ended",
 ];

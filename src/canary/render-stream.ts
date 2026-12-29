@@ -14,12 +14,14 @@ const STATUS_LABEL: Record<StreamStatus, string> = {
   live: "Live",
   idle: "Idle",
   ended: "Ended",
+  unknown: "Unknown",
 };
 
 const STATUS_TONE: Record<StreamStatus, Tone> = {
   live: "accent",
   idle: "ok",
   ended: "neutral",
+  unknown: "neutral",
 };
 
 /** Letters between people, in reading order. */

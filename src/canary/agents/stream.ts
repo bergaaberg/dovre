@@ -13,6 +13,7 @@ function sanitizeStreamText(raw: string): string {
 function streamStatusFor(state: AgentSessionRecord["state"]): StreamStatus {
   if (state === "working" || state === "needs_input") return "live";
   if (state === "ended") return "ended";
+  if (state === "unknown") return "unknown";
   return "idle";
 }
 
@@ -41,6 +42,8 @@ export function agentStreamBlock(session: AgentSessionRecord): StreamBlock {
           ? "Session ended. No buffered turn transcript attached."
           : session.state === "disconnected"
             ? "Pane disconnected. Waiting for reconnection."
+          : session.state === "unknown"
+            ? "Rex didn't say what this session is doing. Return to its pane to see."
             : `Connected to ${session.harness} (${session.repo}). Waiting for turn output.`,
         timestamp: formatTime(session.updatedAt),
         tone: AGENT_STATE_TONE[session.state],
