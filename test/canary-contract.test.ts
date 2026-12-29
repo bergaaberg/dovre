@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { loadOutsidePacks, packPaths } from "../scripts/canary-packs.ts";
 import { type AnyPack, definePack, details, source } from "../src/canary/contract.ts";
 import { startPacks, type TestPacksOptions } from "../src/canary/contract-testing.ts";
+import { createWorkspaceHost } from "../src/canary/host.ts";
+import { createPackRuntime } from "../src/canary/pack-runtime.ts";
 import { createForgeService } from "../src/canary/services.ts";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
@@ -125,14 +127,18 @@ test("a pack that fails is its own page, and the others carry on", async () => {
   const odd = simple("odd", { show: () => ({ page: { blocks: [{ kind: "metrics", items: [{ label: title, value: "1" }] }] } }) });
   const t = await start([
     simple("throws", { show: () => { throw new Error("no luck"); } }),
+    simple("later", { show: (async () => ({ summary: "late" })) as never }),
     simple("lost", { show: () => ({ page: { blocks: [], actions: [{ do: "nope", id: "x", label: "X", question: "X?", version: "1" }] } }) }),
     simple("link", { show: () => ({ page: { blocks: [{ kind: "metrics", items: [{ label: "A", value: "1", command: "packs gone" }] }] } }) }),
     odd,
     notesPack(),
   ]);
   const views = () => t.host.current();
-  for (const id of ["throws", "lost", "link"]) assert.equal(views().get(`packs ${id}`)!.summary, "Can't be shown", id);
+  for (const id of ["throws", "later", "lost", "link"]) assert.equal(views().get(`packs ${id}`)!.summary, "Can't be shown", id);
   assert.notEqual(views().get("packs odd")!.summary, "Can't be shown");
+  assert.doesNotMatch(await (await t.get("packs throws")).text(), /no luck/, "everyone signed in can read the page");
+  assert.ok(t.lines.includes("Pack throws: no luck"));
+  assert.ok(t.lines.some((l) => /^Pack later: show must answer at once/.test(l)));
 
   title = "<script>alert(1)</script>";
   await t.act(add("Still here"));
@@ -166,6 +172,8 @@ test("a pack that can't run says why, reads nothing and takes no writes", async 
   assert.match(await why("setup"), /SETUP_URL/);
   assert.match(await why("cloud"), /only runs hosted/);
   assert.match(await why("tables"), /couldn.{1,6}t be set up/);
+  assert.doesNotMatch(await why("tables"), /other_things|must be named/);
+  assert.ok(t.lines.some((l) => /^Pack tables: Its tables couldn't be set up: ./.test(l)), "the log says what was wrong");
   assert.equal(reads, 0);
 
   const n = await start([notesPack()], { noDb: true });
@@ -178,6 +186,40 @@ test("ids and shortcuts that clash don't stop the host", async () => {
   assert.equal(t.host.current().jumps.get("packs one"), "q");
   assert.ok(t.host.current().has("packs two") && !t.host.current().jumps.has("packs two"));
   assert.equal(t.lines.length, 3);
+});
+
+test("a pack with an id Tasks has taken over is refused, and the log says who has it", async () => {
+  const lines: string[] = [];
+  const packs = await createPackRuntime({ packs: [simple("todo"), simple("fine")], runtime: "local", now: () => NOW, log: (l) => lines.push(l) });
+  const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now: () => NOW, packs, loadTasks: async () => ({ tasks: [], runs: [] }) });
+  assert.ok(!host.current().has("packs todo"));
+  assert.ok(host.current().has("packs tasks") && host.current().has("packs fine"));
+  assert.deepEqual(lines, ['Pack todo: left out, because Dovre\'s own Tasks has the id "todo". Give the pack another id.']);
+});
+
+test("a change that only one person sees reaches open pages, and the same data again doesn't", async () => {
+  let title = "Mine";
+  const loop: { self?: unknown } = {};
+  let cyclic = false;
+  const t = await start([
+    simple("own", {
+      sources: { items: { load: async () => (cyclic ? loop : [{ owner: "a@x.no", title }]) } },
+      show: ({ sources, viewer }) => ({ summary: viewer && Array.isArray(sources.items!.data) ? (sources.items!.data as { title: string }[])[0]!.title : "Nothing" }),
+    }),
+  ]);
+  let events = 0;
+  t.host.hub.subscribe(() => events++);
+  await t.host.refresh("own:items");
+  assert.equal(events, 0);
+  title = "Mine, changed";
+  await t.host.refresh("own:items");
+  assert.equal(events, 1);
+  assert.match(t.host.forViewer("a@x.no").get("packs own")!.summary, /changed/);
+  assert.equal(t.host.current().get("packs own")!.summary, "Nothing");
+  loop.self = loop;
+  cyclic = true;
+  await t.host.refresh("own:items");
+  assert.equal(t.host.forViewer("a@x.no").get("packs own")!.summary, "Nothing", "data that can't be written down doesn't stop the workspace");
 });
 
 test("a pack without migrations can't reach the database, and gets only its own settings", async () => {

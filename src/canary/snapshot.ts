@@ -44,6 +44,7 @@ export type SnapshotStore<TView> = {
   hub: Hub;
   current(): TView;
   statuses(): Record<string, SourceStatus>;
+  invalidate(id: string): void;
   seed<T>(id: string, data: T): void;
   refresh(id?: string): Promise<void>;
   start(): void;
@@ -59,7 +60,7 @@ type InternalSource = {
   error: string | null;
   generation: number;
   inFlight: Promise<void> | null;
-  queued: boolean;
+  queued: PromiseWithResolvers<void> | null;
   timer: ReturnType<typeof setInterval> | null;
 };
 
@@ -70,14 +71,21 @@ function messageOf(err: unknown): string {
   return String(err || "Source unavailable");
 }
 
-function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
+// "3m ago", "12 min ago", "just now": they move on their own, so they aren't a change.
+const RELATIVE_AGE = /\b(?:just now|\d+ ?(?:min|[mhd]) ago)\b/g;
+
+export function defaultSignature(view: unknown, statuses: Record<string, SourceStatus>): string {
   const hash = createHash("sha1");
   const statusSummary = Object.values(statuses).map((s) => ({
     id: s.id,
     state: s.state,
     error: s.error,
   }));
-  hash.update(JSON.stringify({ statuses: statusSummary, view }));
+  // A workspace is a Map with additional own properties. Preserve both.
+  hash.update(JSON.stringify({ statuses: statusSummary, view }, (_, value) => {
+    if (typeof value === "string") return value.replace(RELATIVE_AGE, "ago");
+    return value instanceof Map ? { properties: { ...value }, entries: [...value] } : value;
+  }));
   return hash.digest("base64url");
 }
 
@@ -112,7 +120,7 @@ export function createSnapshotStore<TView>(opts: {
       error: null,
       generation: 0,
       inFlight: null,
-      queued: false,
+      queued: null,
       timer: null,
     });
   }
@@ -151,9 +159,18 @@ export function createSnapshotStore<TView>(opts: {
 
   function rebuildAndPublish(changedSource?: string): void {
     const statuses = snapshotStatuses();
-    const nextView = opts.build(statuses, scope);
-    cachedView = nextView;
-    const nextSig = sigFn(nextView, statuses);
+    let nextSig: string;
+    try {
+      const nextView = opts.build(statuses, scope);
+      nextSig = sigFn(nextView, statuses);
+      cachedView = nextView;
+    } catch (err) {
+      // A projection failure is independent of the source read. Keep the last
+      // complete view on background refresh, and retry on the next rebuild.
+      if (!lastSig) throw err;
+      console.error("Workspace rebuild failed. Keeping the previous snapshot:", err);
+      return;
+    }
     if (nextSig !== lastSig) {
       lastSig = nextSig;
       if (!stopped) {
@@ -166,8 +183,9 @@ export function createSnapshotStore<TView>(opts: {
   function runOne(entry: InternalSource): Promise<void> {
     if (stopped || entry.spec.enabled === false) return Promise.resolve();
     if (entry.inFlight) {
-      entry.queued = true;
-      return entry.inFlight;
+      // Callers arriving during this read all need the next read's result.
+      entry.queued ??= Promise.withResolvers<void>();
+      return entry.queued.promise;
     }
     const gen = ++entry.generation;
     entry.lastAttemptAt = now();
@@ -184,14 +202,13 @@ export function createSnapshotStore<TView>(opts: {
         if (stopped || gen !== entry.generation) return;
         entry.error = messageOf(err);
         rebuildAndPublish(entry.spec.id);
-      } finally {
-        entry.inFlight = null;
-        if (entry.queued && !stopped && entry.spec.enabled !== false) {
-          entry.queued = false;
-          void runOne(entry);
-        }
       }
-    })();
+    })().finally(() => {
+      entry.inFlight = null;
+      const queued = entry.queued;
+      entry.queued = null;
+      if (queued) queued.resolve(runOne(entry));
+    });
     entry.inFlight = work;
     return work;
   }
@@ -206,6 +223,16 @@ export function createSnapshotStore<TView>(opts: {
       return cachedView!;
     },
     statuses: snapshotStatuses,
+    invalidate(id: string): void {
+      const entry = entries.get(id);
+      if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
+      if (stopped) return;
+      // A new scope cannot reuse stale data or accept the previous scope's read.
+      entry.generation++;
+      entry.hasData = false;
+      entry.data = entry.updatedAt = entry.lastAttemptAt = entry.error = null;
+      rebuildAndPublish(id);
+    },
     seed<T>(id: string, data: T): void {
       const entry = entries.get(id);
       if (!entry) throw new Error(`Unknown snapshot source "${id}"`);
@@ -245,7 +272,8 @@ export function createSnapshotStore<TView>(opts: {
           clearInterval(entry.timer);
           entry.timer = null;
         }
-        entry.queued = false;
+        entry.queued?.resolve();
+        entry.queued = null;
       }
     },
   };
