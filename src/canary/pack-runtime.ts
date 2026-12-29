@@ -38,11 +38,13 @@ export type PackRuntimeOptions = {
 export type PackRuntime = {
   /** The packs' sources, for the host's snapshot store. */
   sources(everyMs: number): SnapshotSource[];
-  /** Every pack as it is now. One that can't be shown is a page that says why. */
+  /** Every pack as it is now, with what it flags. One that can't be shown is a page that says so; the log says why. */
   show(
     statuses: Record<string, SourceStatus>,
     at: { viewer?: string; now: number; taken: readonly Pack[] },
-  ): { packs: Pack[]; contributions: PackContribution[] };
+  ): Pack[];
+  /** What the packs have read, so a change that only one person sees still counts as one. */
+  digest(statuses: Record<string, SourceStatus>): string[];
   /**
    * What the packs flag for everyone, for a list that's shared and kept (`signals.ts`). A pack that
    * can't be shown is stale here, so nothing takes its silence for good news.
@@ -54,7 +56,9 @@ export type PackRuntime = {
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
 
-type Loaded = { def: AnyPack; ctx: PackContext; blocked?: string };
+/** `blocked`: why it doesn't run. `why` is for the log, when that says more. */
+type Blocked = { say: string; why?: string };
+type Loaded = { def: AnyPack; ctx: PackContext; blocked?: Blocked };
 
 /** Longest an opened record waits for its details. */
 const DETAILS_MS = 10_000;
@@ -79,18 +83,12 @@ const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.m
 const personOf = (viewer: string | undefined) => (!viewer || viewer === "local" ? {} : { viewer });
 const sourceId = (pack: string, key: string) => `${pack}:${key}`;
 
-/** The page a pack gets when it can't be shown. */
-function standIn(def: AnyPack, summary: string, why: string): Pack {
-  const page = (value: string) => ({
-    blocks: validateBlocks([{ kind: "properties", title: summary, fields: [{ label: "Why", value, tone: "warn" }] }]),
-  });
-  const base = { id: def.id, name: def.name, icon: def.icon, about: def.about, summary, entries: [] };
-  try {
-    return { ...base, page: page(why.slice(0, 300)) };
-  } catch {
-    // The reason can quote the very text that was refused.
-    return { ...base, page: page("The reason is in Dovre's log.") };
-  }
+const IN_LOG = "The reason is in Dovre's log.";
+
+/** The page a pack gets when it can't be shown. `why` is Dovre's own words, never an exception's: everyone signed in reads it. */
+function standIn(def: AnyPack, summary: string, why = IN_LOG): Pack {
+  const blocks = (value: string) => validateBlocks([{ kind: "properties", title: summary, fields: [{ label: "Why", value, tone: "warn" }] }]);
+  return { id: def.id, name: def.name, icon: def.icon, about: def.about, summary, entries: [], page: { blocks: blocks(why) } };
 }
 
 function describe(def: AnyPack, uses: readonly ActionUse[] | undefined): ActionDescriptor[] | undefined {
@@ -149,16 +147,16 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       now,
       log: (line: string) => log(`Pack ${def.id}: ${line}`),
     }, Object.getOwnPropertyDescriptors(serviceGetters(opts.services))) as PackContext;
-    const blocked = async (): Promise<string | undefined> => {
+    const blocked = async (): Promise<Blocked | undefined> => {
       if (!isExecutionAllowed(def.execution, opts.runtime)) {
-        return def.execution === "local-only" ? "It only runs on your own machine." : "It only runs hosted.";
+        return { say: def.execution === "local-only" ? "It only runs on your own machine." : "It only runs hosted." };
       }
       for (const name of [...Object.keys(def.sources ?? {}), ...Object.keys(def.actions ?? {})]) {
-        if (!PART_RE.test(name)) return `"${name}" can't name a source or an action.`;
+        if (!PART_RE.test(name)) return { say: IN_LOG, why: `"${name}" can't name a source or an action.` };
       }
-      if (!settings.ok) return `It needs settings: ${settings.missing.join(", ")}.`;
+      if (!settings.ok) return { say: `It needs settings: ${settings.missing.join(", ")}.` };
       if (!def.migrations?.length) return undefined;
-      if (!opts.db) return "It needs a database.";
+      if (!opts.db) return { say: "It needs a database." };
       const migrate = () => applyPackMigrations(opts.db!, def.id, def.migrations!, { now });
       try {
         // Two copies of a Worker can start at once, and the one that comes second finds the table there.
@@ -168,12 +166,12 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         });
         return undefined;
       } catch (err) {
-        return `Its tables couldn't be set up: ${messageOf(err)}`;
+        return { say: `Its tables couldn't be set up. ${IN_LOG}`, why: `Its tables couldn't be set up: ${messageOf(err)}` };
       }
     };
-    const why = await blocked();
-    if (why) report(def.id, why);
-    return { def, ctx, ...(why ? { blocked: why } : {}) };
+    const stop = await blocked();
+    if (stop) report(def.id, stop.why ?? stop.say);
+    return { def, ctx, ...(stop ? { blocked: stop } : {}) };
   }
 
   for (const def of opts.packs) {
@@ -222,6 +220,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       }),
     );
     const shown = def.show({ sources, now: at.now, ui: createPackUi(def.id), ...personOf(at.viewer) });
+    if (typeof (shown as { then?: unknown } | undefined)?.then === "function") {
+      void Promise.resolve(shown).catch(() => {});
+      throw new Error("show must answer at once, not with a promise.");
+    }
     const failing = Object.values(sources).find((s) => s.state === "stale" || s.state === "error");
     const contribution: PackContribution = {
       ...shown.home,
@@ -230,14 +232,14 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       stale: Boolean(failing),
       ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
     };
-    const built = toPack(def, shown);
+    const built = { ...toPack(def, shown), contributions: contribution };
     if (def.details) built.loadView = detailsLoader(pack, at.viewer);
     // A workspace of its own: whatever the real one would refuse, it refuses here first.
     workspace(def.name, [built], () => {
       const home = projectHomeViews([contribution], { now: at.now, timeZone: "UTC" });
       return [home.now, home.today, home.needs];
     });
-    return { built, contribution };
+    return built;
   }
 
   return {
@@ -254,37 +256,47 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         })),
       ),
 
+    digest: (statuses) =>
+      [...loaded.values()].flatMap(({ def }) => Object.keys(def.sources ?? {}).map((key) => {
+        const s = statuses[sourceId(def.id, key)];
+        try {
+          return JSON.stringify(s?.data, (_, v) => (v instanceof Map || v instanceof Set ? [...v] : typeof v === "bigint" ? `${v}n` : v)) ?? "";
+        } catch {
+          // Data that can't be written down counts as changed whenever it's read.
+          return String(s?.updatedAt);
+        }
+      })),
+
     show(statuses, at) {
       const packs: Pack[] = [];
-      const contributions: PackContribution[] = [];
-      const ids = new Set(at.taken.map((p) => p.id));
+      // A pack that `replaces` an id has that one too: without this the pack would be gone with no word of why.
+      const ids = new Map<string, string>(at.taken.flatMap((p) => [p.id, ...(p.replaces ?? [])].map((id) => [id, p.name] as const)));
       const keys = new Set(["h", "y", "x", ...at.taken.map((p) => p.shortcut)]);
       for (const pack of loaded.values()) {
         const { def } = pack;
         if (ids.has(def.id)) {
           hidden.add(def.id);
-          report(def.id, "left out, because Dovre has a pack with that id.");
+          report(def.id, `left out, because Dovre's own ${ids.get(def.id)} has the id "${def.id}". Give the pack another id.`);
           continue;
         }
         hidden.delete(def.id);
         if (pack.blocked) {
-          packs.push(standIn(def, "Not running", pack.blocked));
+          packs.push(standIn(def, "Not running", pack.blocked.say));
           continue;
         }
         try {
-          const { built, contribution } = showOne(pack, statuses, at);
+          const built = showOne(pack, statuses, at);
           // The first pack to ask for a key gets it.
           if (built.shortcut && keys.has(built.shortcut)) delete built.shortcut;
           else keys.add(built.shortcut);
           packs.push(built);
-          contributions.push(contribution);
           said.delete(def.id);
         } catch (err) {
           report(def.id, messageOf(err));
-          packs.push(standIn(def, "Can't be shown", messageOf(err)));
+          packs.push(standIn(def, "Can't be shown"));
         }
       }
-      return { packs, contributions };
+      return packs;
     },
 
     shared: (statuses, now) =>
@@ -293,7 +305,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         const silent: PackContribution = { packId: def.id, packName: def.name, stale: true };
         if (pack.blocked) return silent;
         try {
-          return showOne(pack, statuses, { now }).contribution;
+          return showOne(pack, statuses, { now }).contributions;
         } catch {
           // `show` has already logged why.
           return silent;
