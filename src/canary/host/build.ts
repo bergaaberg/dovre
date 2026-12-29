@@ -102,6 +102,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           viewer: activeViewer ?? "",
           rexEnabled: opts.rexControlEnabled !== false,
           harnesses: opts.rexAgents,
+          repos: opts.rexControlEnabled ? repos : undefined,
           now: at,
           tasksEngine: opts.tasksEngine,
         }),

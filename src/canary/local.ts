@@ -2,7 +2,7 @@
  * Dovre 2.0 on your own machine, for an instance: its packs, its checkouts and its code host, with
  * nothing made up. (`scripts/canary-live.ts` is the harness for trying core itself, with samples.)
  *
- * What isn't set up isn't shown: no token, no pull requests or deploys. Agents aren't here yet.
+ * What isn't set up isn't shown: no token, no pull requests or deploys; no Rex session, no agents.
  */
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -14,12 +14,15 @@ import { type D1, openDb } from "../db.ts";
 import { html } from "../html.ts";
 import { createGhe, type Deploy, loadDeploys, viewer as whoIs } from "../sources/ghe.ts";
 import { createWorkspaceApp } from "./app.ts";
+import { installedAgents, rexBridge } from "../bridge/rex.ts";
 import { gitCommitDiff, gitLog } from "./checkout-git.ts";
+import type { AgentHarness } from "./agents.ts";
 import type { AnyPack } from "./contract.ts";
 import { type CheckoutTarget, createWorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
 import { RESERVED } from "./instance.ts";
 import { createPackRuntime } from "./pack-runtime.ts";
+import { type AgentBridge, createLocalAgents } from "./local-agents.ts";
 import { d1Kv } from "./persistence.ts";
 import { defaultSurfacePlugins } from "./plugins.ts";
 import { createShellPrefs } from "./prefs.ts";
@@ -39,6 +42,11 @@ export type LocalOptions = {
   codeDir: string;
   /** The repos to read pull requests, issues and deploys from; the checkouts used last otherwise. */
   repos?: readonly string[];
+  /**
+   * The Rex session to show agents from and start them in, by its name or id; without it there are
+   * none. Only the agents on the PATH are offered.
+   */
+  rex?: { session: string; client?: string; agents?: readonly AgentHarness[]; bridge?: AgentBridge };
   /** The packs' settings. */
   env?: Record<string, string | undefined>;
   /** Its own database file; in memory without one. Never one an older Dovre uses. */
@@ -139,6 +147,18 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     log,
   });
 
+  const agents = opts.rex
+    ? createLocalAgents({
+        bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: opts.rex.session, client: opts.rex.client, host: forgeHost }),
+        installed: opts.rex.agents ?? installedAgents(),
+        checkouts,
+        tasks,
+        viewer: ME,
+        now,
+      })
+    : undefined;
+  if (agents && !agents.installed.length) log("No agents on the PATH (claude, codex or agy), so none can be started.");
+
   const host = await createWorkspaceHost({
     packs,
     repos,
@@ -157,7 +177,9 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     approveDeploys: Boolean(ghe),
     loadTasks: () => tasks.list(ME),
     refreshActionEnabled: true,
-    rexControlEnabled: false,
+    loadSessions: agents?.load,
+    rexAgents: agents?.installed,
+    rexControlEnabled: Boolean(agents?.installed.length),
     refreshMs: opts.refreshMs ?? 0,
     timeZone: opts.timeZone,
     label: opts.label,
@@ -166,15 +188,22 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     now,
   });
 
-  const handle = packs.handler((id) => host.refresh(id), createHostedActionHandler({
+  const act = createHostedActionHandler({
     owners: opts.owners,
     tasks,
+    ...(agents ? { agents: { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: false } } : {}),
     deploys: ghe
       ? { ghe, db, list: () => (host.statuses().deploys?.data as { deploys?: Deploy[] } | null)?.deploys ?? [] }
       : undefined,
     onMutate: () => host.refresh(),
     now,
-  }));
+  });
+  const handle = packs.handler((id) => host.refresh(id), async (input, descriptor, view) => {
+    if (!agents || !input.op.startsWith("agents.")) return act(input, descriptor, view);
+    const res = await agents.act(input, host.activeCheckout());
+    await host.refresh("agents");
+    return res;
+  });
   const plugins = opts.engine
     ? []
     : defaultSurfacePlugins({ markdown: wasm("markdown"), diff: wasm("diff"), logs: wasm("logs"), db: wasm("db"), json: wasm("json") });

@@ -1,15 +1,17 @@
 /** Dovre 2.0 on one's own machine: an instance's packs, checkouts and code host, and sign-ins that come back. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { InteractiveTask } from "../src/bridge/rex.ts";
 import { gitLog } from "../src/canary/checkout-git.ts";
 import { definePack, type PackContext, source } from "../src/canary/contract.ts";
 import { createLocalWorkspace, type LocalOptions } from "../src/canary/local.ts";
 import type { CommandEngine } from "../src/canary/resolve.ts";
 import { validateFields } from "../src/canary/blocks.ts";
+import type { Session } from "../src/sources/claude.ts";
 
 const ORIGIN = "http://127.0.0.1:4999";
 const engine = ((_routes: string[], q: string) => q) as unknown as CommandEngine;
@@ -133,6 +135,96 @@ test("a field leads out over https, in a tab of its own, or nowhere", async (t) 
     assert.throws(() => validateFields([{ label: "a", value: "b", url }]), /Invalid address/, String(url));
   }
   assert.throws(() => validateFields([{ label: "a", value: "b", url: "https://example.com", command: "now" }]), /one place/);
+});
+
+/** A Rex with one session: what it's asked to open is kept, and shows up as a pane when `open`. */
+function fakeRex() {
+  const opened: { repo: string; cwd: string; task: InteractiveTask }[] = [];
+  const panes: Session[] = [];
+  const rex = {
+    opened, panes, down: false, open: true,
+    sessions: async () => {
+      if (rex.down) throw new Error("Rex did not answer.");
+      return [...panes];
+    },
+    interactive: async (repo: string, cwd: string, task: InteractiveTask) => {
+      if (rex.down) throw new Error("Rex did not answer.");
+      opened.push({ repo, cwd, task });
+      if (task.kind === "resume" || !rex.open) return;
+      const target = task.kind === "session" ? "session" : `${task.kind}-${task.kind === "task" ? task.id : task.number}`;
+      panes.push(pane(panes.length + 1, repo, `Dovre ${repo.split("/")[1]} · ${target} · ${task.agent} [0123456789ab]`));
+    },
+  };
+  return rex;
+}
+const pane = (n: number, repo: string, rexLabel: string): Session => {
+  const id = `00000000-0000-0000-0000-00000000000${n}`;
+  return { sessionId: id, rexPane: `block:${id}`, rexLabel, kind: "rex", live: true, harness: "claude", repo, status: "busy", title: rexLabel, prs: [], subagentsRunning: 0 };
+};
+
+test("agents: starts one in the repo in front, and goes back to a pane", async (t) => {
+  const bridge = fakeRex();
+  bridge.panes.push(pane(9, "acme/shop", "<b>mine</b>"));
+  const d = await start(t, { rex: { session: "work", agents: ["claude"], bridge } });
+  const page = await (await d.get("/?q=packs+agents")).text();
+  assert.match(page, /mine/, "a pane can be called anything");
+  assert.doesNotMatch(page, /<b>mine|value="codex"/);
+
+  const ok = async (form: Record<string, string>) => /act=ok/.test((await d.act(form)).headers.get("location") ?? "");
+  const begin = { command: "packs agents", actionId: "start-session", op: "agents.start", version: "agents" };
+  assert.ok(await ok({ ...begin, field_harness: "claude" }));
+  assert.deepEqual(bridge.opened.map((o) => [o.repo, o.cwd, o.task]), [["acme/shop", realpathSync.native(join(d.codeDir, "shop")), { kind: "session", agent: "claude" }]]);
+  assert.ok(!(await ok({ ...begin, field_harness: "codex" })), "not installed");
+
+  const id = bridge.panes[0]!.sessionId;
+  assert.ok(await ok({ command: `packs agents show ${id}`, actionId: "resume", op: "agents.resume", version: `block:${id}` }));
+  assert.deepEqual(bridge.opened.at(-1)!.task, { kind: "resume", pane: `block:${id}` });
+  assert.ok(!(await ok({ command: `packs agents show ${id}`, actionId: "resume", op: "agents.resume", version: "block:other" })));
+  assert.equal(bridge.opened.length, 2);
+
+  bridge.down = true;
+  assert.ok(!(await ok({ ...begin, field_harness: "claude" })));
+  assert.match(d.host.statuses().agents!.state, /stale|error/, "a Rex that doesn't answer isn't an empty one");
+});
+
+test("agents: a task goes over with its own words, once, until its pane is gone", async (t) => {
+  let at = Date.parse("2026-12-28T10:00:00Z");
+  const bridge = fakeRex();
+  const d = await start(t, { rex: { session: "work", agents: ["claude"], bridge }, now: () => at });
+  const make = (repo: string) => d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mend the till", field_kind: "task", field_priority: "normal", field_notes: "It sticks", field_repo: repo });
+  assert.match((await make("acme/foreign")).headers.get("location")!, /act=(?!ok)/);
+  assert.match((await make("acme/shop")).headers.get("location")!, /act=ok/);
+  const view = () => d.host.current().get("packs tasks show T-1")!;
+  const go = async () => {
+    const a = view().actions?.find((x) => x.op === "tasks.start_agent");
+    return a ? (await d.act({ command: "packs tasks show T-1", actionId: a.id, op: a.op, version: a.version, field_harness: "claude" })).headers.get("location")! : "not offered";
+  };
+
+  bridge.down = true;
+  assert.match(await go(), /act=(?!ok)/, "nothing is said to run when Rex doesn't answer");
+  bridge.down = false;
+  assert.match(await go(), /act=ok/);
+  const { task } = bridge.opened[0]!;
+  assert.ok(task.kind === "task" && task.id === "T-1");
+  assert.match(task.prompt, /Mend the till\n\nIt sticks/);
+  assert.doesNotMatch(task.prompt, /tasks_claim|issues\//, "no tools it doesn't have, and no issue of the same number");
+  assert.equal(await go(), "not offered");
+  assert.match(await (await d.get(`/?q=packs+agents+show+${bridge.panes[0]!.sessionId}`)).text(), /<a[^>]*href="[^"]*packs(?:\+|%20)tasks(?:\+|%20)show(?:\+|%20)T-1[^"]*"[^>]*><code>T-1</, "it leads back to the task");
+
+  bridge.panes.length = 0;
+  const settle = async () => { await d.host.refresh("agents"); await d.host.refresh("tasks"); };
+  await settle();
+  assert.equal(await go(), "not offered", "a pane gets a moment to show up");
+  at += 120_000;
+  await settle();
+  assert.match(await go(), /act=ok/, "let go, it can be started again");
+});
+
+test("agents: without a Rex session there are none, and without an agent none can be started", async (t) => {
+  const d = await start(t, { rex: { session: "work", agents: [], bridge: fakeRex() } });
+  assert.match(d.lines.join(), /No agents on the PATH/);
+  assert.ok(d.host.current().has("packs agents") && !d.host.current().get("packs agents")!.actions?.length);
+  assert.ok(!(await start(t)).host.current().has("packs agents"));
 });
 
 test("Git history that can't be read shows as failed, and a repo before its first commit as empty", async (t) => {

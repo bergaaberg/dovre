@@ -7,11 +7,13 @@ import type { D1 } from "../db.ts";
 import type { Deploy, Ghe } from "../sources/ghe.ts";
 import type { ActionHandler } from "./actions.ts";
 import { decideHostedDeploy, executeDeployAction, rejectHostedSuperseded, type DeployActionOp } from "./deploys.ts";
-import { executeTaskAction, type TasksStore } from "./tasks.ts";
+import { executeTaskAction, type TaskActionDeps, type TasksStore } from "./tasks.ts";
 
 export type HostedActionDeps = {
   owners: string;
   tasks?: TasksStore;
+  /** Starting agents on tasks, where there's a Rex to start them in. */
+  agents?: Pick<TaskActionDeps, "launchRex" | "harnesses" | "taskTools">;
   /** The instance's pack that does an op, when one does (`instance.ts`). */
   instance?: (op: string) => ActionHandler | undefined;
   /** Mute, unmute and resolve on Signals. */
@@ -40,6 +42,7 @@ export function createHostedActionHandler(deps: HostedActionDeps): ActionHandler
         viewer: input.viewer ?? "",
         owners: deps.owners,
         now: deps.now,
+        ...deps.agents,
       });
       if (res.ok) await deps.onMutate?.();
       return res;
