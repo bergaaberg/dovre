@@ -178,9 +178,8 @@ export function deploysPack(input: DeployProjectionInput): Pack {
     summary,
     badge: { text: String(waitingCount), tone: waitingCount > 0 ? "bad" : "ok" },
     defaultClicks: {
+      // This one goes to production. A rejected run can be run again from GitHub.
       "deploy.approve": "twice",
-      "deploy.reject": "twice",
-      "deploy.reject-superseded": "twice",
     },
     entries,
     page: {
