@@ -19,6 +19,8 @@ export function filesProblem(def: AnyPack): string | undefined {
   if (typeof f.take !== "function") return "its files has no take.";
   if (!Array.isArray(f.accept) || !f.accept.length || f.accept.some((e) => typeof e !== "string" || !EXT_RE.test(e))) return "its files doesn't say which endings it takes, such as .csv.";
   if (typeof f.label !== "string" || !f.label || f.label.length > 120) return "its files needs a label, of 120 characters at most.";
+  // A limit that isn't a number would let any size through.
+  if (f.maxBytes !== undefined && !(Number.isFinite(f.maxBytes) && f.maxBytes > 0)) return "its files has a maxBytes that isn't a size.";
   return undefined;
 }
 
@@ -72,8 +74,10 @@ if (!prompt) {
   const dropZone = () => document.querySelector(".cx-drop");
   const hasFiles = e => [...(e.dataTransfer?.types ?? [])].includes("Files");
   let sendingFiles = false, dragDepth = 0;
-  function sayDrop(text, bad) {
-    const p = dropZone()?.querySelector("p");
+  // Its own page's place to drop, unless the person has gone to another page meanwhile.
+  const zoneOf = id => { const zone = dropZone(); return zone?.dataset.drop === id ? zone : null; };
+  function sayDrop(id, text, bad) {
+    const p = zoneOf(id)?.querySelector("p");
     if (!p) return;
     p.textContent = text;
     p.className = bad ? "cx-tone-bad" : "";
@@ -87,7 +91,7 @@ if (!prompt) {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/files/" + id + "?name=" + encodeURIComponent(file.name));
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
-      xhr.upload.onprogress = e => sayDrop("Adding " + file.name + at + (e.lengthComputable && e.loaded < e.total ? ", " + Math.floor(e.loaded / e.total * 100) + "%" : "…"));
+      xhr.upload.onprogress = e => sayDrop(id, "Adding " + file.name + at + (e.lengthComputable && e.loaded < e.total ? ", " + Math.floor(e.loaded / e.total * 100) + "%" : "…"));
       xhr.onload = () => {
         try { done(JSON.parse(xhr.responseText)); }
         catch { done({ ok: false, message: "Dovre didn't take it. Reload the page and try again." }); }
@@ -102,18 +106,23 @@ if (!prompt) {
     if (!zone || sendingFiles || !files.length) return;
     const { drop: id, max, maxText } = zone.dataset;
     const big = files.find(f => f.size > Number(max));
-    if (big) return sayDrop(big.name + " is too big: " + maxText + " is the most.", true);
+    if (big) return sayDrop(id, big.name + " is too big: " + maxText + " is the most.", true);
     sendingFiles = true;
     zone.setAttribute("aria-busy", "true");
-    let last;
+    let last, added = 0;
     for (const [i, file] of files.entries()) {
       last = await sendFile(id, file, files.length > 1 ? " (" + (i + 1) + " of " + files.length + ")" : "");
-      if (!last.ok) { sayDrop(file.name + ": " + last.message, true); break; }
+      if (!last.ok) { sayDrop(id, file.name + ": " + last.message, true); break; }
+      added++;
     }
     sendingFiles = false;
-    dropZone()?.removeAttribute("aria-busy");
-    if (!last.ok) return;
-    location.assign(files.length > 1 ? "/?" + new URLSearchParams({ q: "packs " + id, act: "ok", msg: "Added " + files.length + " files." }) : last.to);
+    const here = zoneOf(id);
+    here?.removeAttribute("aria-busy");
+    // Someone who went on to another page stays there.
+    if (!here || (!last.ok && !added)) return;
+    const packPage = (act, msg) => "/?" + new URLSearchParams({ q: "packs " + id, act, msg });
+    if (!last.ok) location.assign(packPage("err", "Added " + added + " of " + files.length + ". " + files[added].name.slice(0, 80) + ": " + last.message));
+    else location.assign(files.length > 1 ? packPage("ok", "Added " + files.length + " files.") : last.to);
   }
   document.addEventListener("dragenter", e => { if (dropZone() && hasFiles(e)) { dragDepth++; showDragging(true); } });
   document.addEventListener("dragleave", e => { if (dropZone() && hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; showDragging(false); } });

@@ -244,6 +244,7 @@ test("a file dropped on a pack's page goes to that pack: from Dovre's own page o
   assert.ok(!(await (await (await start(t, { packs: [box(undefined)] })).get("/?q=packs+box")).text()).includes('class="cx-drop"'));
   const wrong = await start(t, { packs: [box({ ...takes, accept: ["csv"] })] });
   assert.match(wrong.lines.join(), /which endings/);
+  for (const maxBytes of [NaN, 0, "10"]) assert.match((await start(t, { packs: [box({ ...takes, maxBytes })] })).lines.join(), /isn't a size/, "a limit that isn't one would let anything in");
 });
 
 test("a field leads out over https, in a tab of its own, or nowhere", async (t) => {

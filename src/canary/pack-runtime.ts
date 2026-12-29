@@ -188,6 +188,8 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
         if (typeof a?.run !== "function") return { say: IN_LOG, why: `the action "${name}" has no run.` };
       }
       if (def.ingest && typeof def.ingest.take !== "function") return { say: IN_LOG, why: "its ingest has no take." };
+      const most = def.ingest?.maxBytes;
+      if (most !== undefined && !(Number.isFinite(most) && most > 0)) return { say: IN_LOG, why: "its ingest has a maxBytes that isn't a size." };
       const noFiles = filesProblem(def);
       if (noFiles) return { say: IN_LOG, why: noFiles };
       if (!settings) return { say: `Its list of settings isn't right. ${IN_LOG}` };
