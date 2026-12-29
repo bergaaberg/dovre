@@ -1,4 +1,5 @@
 /** Private read models for trusted canary adapters. No pack markup or command handlers. */
+import type { FilesShown } from "./pack-files.ts";
 import type { IconName } from "../ui/icons.ts";
 import type { ExecutionMode } from "./hosted.ts";
 import type { PackContribution } from "./projections.ts";
@@ -36,6 +37,8 @@ export type View = {
   badge?: ViewBadge;
   blocks?: Block[];
   actions?: ActionDescriptor[];
+  /** Files that can be dropped on this page. */
+  files?: FilesShown;
   /** Seconds between looks while the page is open and in sight, for what changes by the minute. */
   refreshEvery?: number;
   rex?: { kind: "session" | "issue" | "review" | "resume"; repo: string; version: string; agents: string[] };
@@ -106,6 +109,8 @@ export type Pack = {
   assist?: PackAssistHandler;
   /** Optional read-only input autoformat handler served at POST /api/format. */
   format?: PackFormatHandler;
+  /** Files its page takes. */
+  files?: FilesShown;
   badge?: ViewBadge;
   execution?: ExecutionMode;
   defaultClicks?: Readonly<Record<string, "once" | "twice">>;
@@ -202,6 +207,7 @@ export function workspace(label: string, packs: Pack[],
       pack: p.id,
       sections,
       ...(p.badge ? { badge: p.badge } : {}),
+      ...(p.files ? { files: p.files } : {}),
     };
     if (p.page) pendingValidation.push({ view: packView, page: p.page });
     add(packView);

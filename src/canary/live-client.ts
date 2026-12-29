@@ -73,8 +73,9 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
       }
     } catch {}
   }
-  // Something typed and not sent: a refresh would throw it away, so it waits.
+  // Something typed and not sent, or a file on its way: a refresh would throw it away, so it waits.
   function writing() {
+    if (document.querySelector(".cx-drop[aria-busy]")) return true;
     const typed = [...document.querySelectorAll(".cx-actions textarea, .cx-actions input[type=text]")].some(el => el.value !== el.defaultValue);
     if (typed) setLiveStatus("Updates are waiting until you've sent what you're writing.");
     return typed;

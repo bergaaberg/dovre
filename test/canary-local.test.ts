@@ -191,6 +191,61 @@ test("an action sends the browser to the other site's sign-in, over https and on
   for (to of ["http://login.example.com/", "javascript:alert(1)", "//login.example.com", "https://a:b@login.example.com", ""]) assert.match(await refused(), /Invalid address/, to);
 });
 
+test("a file dropped on a pack's page goes to that pack: from Dovre's own page only, whole, and no bigger than it says", async (t) => {
+  const got: [string, string][] = [];
+  const box = (files: object | undefined) => definePack({
+    id: "box", name: "Box", icon: "db", about: "Takes files.",
+    ...(files ? { files: files as never } : {}),
+    sources: { n: source({ load: async () => got.length }) },
+    show: ({ sources, ui }) => ({ summary: `${sources.n.data} in`, page: { blocks: [ui.facts("Box", [{ label: "In", value: sources.n.data ?? 0 }])] } }),
+  });
+  const takes = {
+    label: "Drop a <b>CSV</b>", accept: [".csv"], maxBytes: 10,
+    take: async (_ctx: PackContext, f: { name: string; body: ReadableStream<Uint8Array> }) => {
+      if (f.name === "boom.csv") throw new Error("a secret reason");
+      got.push([f.name, await new Response(f.body).text()]);
+      return { ok: true, message: "In the box." };
+    },
+  };
+  const d = await start(t, { packs: [box(takes)] });
+  const send = (name: string, body: BodyInit | null, o: { path?: string; headers?: Record<string, string> } = {}) =>
+    d.fetch(new Request(`${ORIGIN}${o.path ?? "/files/box"}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { cookie: "dovre_canary=secret", origin: ORIGIN, ...o.headers }, body, duplex: "half" } as RequestInit));
+  const page = await (await d.get("/?q=packs+box")).text();
+  assert.match(page, /<div class="cx-drop" data-drop="box" data-max="10"/);
+  assert.match(page, /accept="\.csv">Drop a &lt;b&gt;CSV&lt;\/b&gt;, or/);
+  assert.doesNotMatch(await (await d.get("/?q=packs+tasks")).text(), /cx-drop"/);
+
+  assert.deepEqual(await (await send("C:\\fake\\A.CSV", "a,b")).json(), { ok: true, message: "In the box.", to: "/?q=packs+box&act=ok&msg=In+the+box." });
+  assert.deepEqual(got, [["A.CSV", "a,b"]]);
+  assert.match(d.host.current().get("packs box")!.summary, /^1 in/, "the page is fresh");
+
+  assert.equal((await send("a.csv", "x", { headers: { cookie: "" } })).status, 404);
+  assert.equal((await send("a.csv", "x", { headers: { origin: "https://evil.example" } })).status, 403);
+  assert.equal((await send("a.csv", "x", { headers: { "sec-fetch-site": "cross-site" } })).status, 404);
+  for (const path of ["/files/tasks", "/files/nope", "/files"]) assert.equal((await send("a.csv", "x", { path })).status, 404, path);
+
+  const refused = async (name: string, body: BodyInit) => {
+    const r = await (await send(name, body)).json() as { ok: boolean; message: string };
+    assert.equal(r.ok, false);
+    return r.message;
+  };
+  assert.match(await refused("a.txt", "x"), /It takes \.csv/);
+  assert.match(await refused("a\n.csv", "x"), /can't be used/);
+  assert.match(await refused("a.csv", "12345678901"), /too big/);
+  const unsaid = new ReadableStream({ start(c) { for (let i = 0; i < 4; i++) c.enqueue(new TextEncoder().encode("12345")); c.close(); } });
+  assert.match(await refused("a.csv", unsaid), /too big/, "also when it doesn't say how big it is");
+  const boom = await refused("boom.csv", "x");
+  assert.ok(!boom.includes("secret") && d.lines.some((l) => l.includes("a secret reason")));
+  assert.equal(got.length, 1);
+  const log = JSON.stringify((await d.db.prepare("SELECT * FROM actions").all()).results);
+  assert.match(log, /box\.files/);
+  assert.doesNotMatch(log, /\.csv/i, "what a file is called isn't kept");
+
+  assert.ok(!(await (await (await start(t, { packs: [box(undefined)] })).get("/?q=packs+box")).text()).includes('class="cx-drop"'));
+  const wrong = await start(t, { packs: [box({ ...takes, accept: ["csv"] })] });
+  assert.match(wrong.lines.join(), /which endings/);
+});
+
 test("a field leads out over https, in a tab of its own, or nowhere", async (t) => {
   const page = await (await (await start(t)).get("/?q=packs+gate")).text();
   assert.match(page, /<a class="" href="https:\/\/example\.com\/a\?b=c" target="_blank" rel="noopener noreferrer">Go ↗<\/a>/);

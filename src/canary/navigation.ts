@@ -1,6 +1,7 @@
 import { assistScript } from "./assist-client.ts";
 import { motionScript } from "./motion.ts";
 import { liveScript } from "./live-client.ts";
+import { filesScript } from "./pack-files.ts";
 import { panesScript } from "./panes.ts";
 import { pushScript } from "./push/surface.ts";
 import { partialNavScript } from "./partial-nav.ts";
@@ -149,6 +150,7 @@ ${assistScript}
 ${surfaceScript}
 ${pushScript}
 ${partialNavScript}
+${filesScript}
 
 // Move the existing inspector into the top layer on phones. Keep a single copy of
 // the record and its navigation, including when rotating or resizing a window.

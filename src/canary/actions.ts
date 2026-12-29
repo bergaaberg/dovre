@@ -36,6 +36,8 @@ export type ActionHandler = (
 
 export type ActionConfig = {
   handle: ActionHandler;
+  /** Gives a pack a file from its page. Undefined when no such pack takes any. */
+  files?: (id: string, name: string, request: Request) => Promise<ActionResult | undefined>;
   db?: D1;
   clicks?: Map<string, string>;
 };

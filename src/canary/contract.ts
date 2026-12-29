@@ -87,6 +87,26 @@ export type IngestDefinition = {
   take(ctx: PackContext, input: IngestInput): Promise<{ status: number; body?: string | Uint8Array; contentType?: string }>;
 };
 
+/**
+ * Files a person drops on the pack's page, or picks there. They come one at a time, from a signed-in
+ * page of Dovre's own, and only with one of the endings in `accept`. A browser never says where a file
+ * was, so what the pack gets is a copy.
+ */
+export type FilesDefinition = {
+  /** What to drop, such as "Drop a CSV or Parquet file". */
+  label: string;
+  /** Endings in small letters, with the dot: `.csv`. The name says nothing sure about what's inside. */
+  accept: readonly string[];
+  /** The largest file, 256 MB otherwise. */
+  maxBytes?: number;
+  /**
+   * `name` is what the person's file is called: clean it before it's part of a path. `body` fails when
+   * the file is too big or stops halfway, so put it in its place only when it has ended. The host
+   * reads the pack's sources again afterwards, and `next` opens what became of it.
+   */
+  take(ctx: PackContext, file: { name: string; body: ReadableStream<Uint8Array> }): Promise<ActionOutcome>;
+};
+
 export type SourceDefinition<T> = {
   /** Its name on the status page; the key otherwise. */
   label?: string;
@@ -172,6 +192,8 @@ export type PackDefinition<S extends Record<string, unknown> = Record<string, un
   actions?: Readonly<Record<string, ActionDefinition>>;
   signIn?: SignInDefinition;
   ingest?: IngestDefinition;
+  /** Files dropped on its page. Local only. */
+  files?: FilesDefinition;
   /**
    * Everything it shows, for one viewer. Its links go to its own commands. Called on every change
    * and once per viewer, so leave out what `viewer` may not see. Without a `viewer` it's the view
