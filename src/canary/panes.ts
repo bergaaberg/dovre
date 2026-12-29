@@ -54,5 +54,10 @@ const captureOpened = () => new Set([...document.querySelectorAll(".cx-rex detai
 function restoreOpened(keys) {
   document.querySelectorAll(".cx-rex details").forEach(el => { if (keys.has(openedKey(el))) el.open = true; });
 }
+// A question that opens under the edge of what scrolls is brought into view; one put back by a live update isn't.
+document.addEventListener("click", e => {
+  const asked = e.target.closest?.(".cx-rex summary")?.parentElement;
+  if (asked) requestAnimationFrame(() => { if (asked.open) asked.scrollIntoView({ block: "nearest", behavior: "instant" }); });
+});
 if (!prompt) { showCurrentRow(); showCurrentTab(); }
 `;
