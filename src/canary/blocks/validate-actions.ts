@@ -90,7 +90,8 @@ export function assertCommand(
   return value;
 }
 
-function assertUrl(value: unknown, path: string): string {
+/** An address outside Dovre: https, and no sign-in in it. */
+export function assertUrl(value: unknown, path: string): string {
   const url = typeof value === "string" && value.length <= 2000 && URL.canParse(value) ? new URL(value) : undefined;
   if (url?.protocol !== "https:" || url.username || url.password) throw new Error(`Invalid address at ${path}`);
   return url.href;

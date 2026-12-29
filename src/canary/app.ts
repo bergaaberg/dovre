@@ -16,6 +16,7 @@ import { navigation } from "./navigation.ts";
 import { completeFallback } from "./operations.ts";
 import { openView } from "./pack.ts";
 import { catalog } from "./model.ts";
+import { plainPage } from "./plain-page.ts";
 import type { ShellPrefs } from "./prefs.ts";
 import { composePlugins, type Plugin } from "./plugin.ts";
 import { attachPush, isPushPost, type PushConfig } from "./push.ts";
@@ -144,6 +145,10 @@ export function createWorkspaceApp(
       const data = new URLSearchParams(await c.req.text());
       const run = () => dispatchAction(views, data, act.handle, { db: act.db, viewer });
       const result = c.get("authMode") === "hosted" ? await actingAs({ email: viewer }, run) : await run();
+      // A page of Dovre's own that moves on: `form-action` stops a redirect from a form to another site.
+      if (result.ok && result.goTo) {
+        return c.html(plainPage({ title: "On to the sign-in", text: result.message, link: { href: result.goTo, label: `Go to ${new URL(result.goTo).host}`, away: true }, then: true }));
+      }
       if (result.redirect && result.redirect.startsWith("/")) return c.redirect(result.redirect, 303);
       const query = new URLSearchParams({
         q: result.command ?? "now",

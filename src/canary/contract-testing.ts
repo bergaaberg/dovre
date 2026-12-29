@@ -40,13 +40,15 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     /** What an app posts to a pack's address, `path` being what comes after it. Undefined where nothing takes it. */
     ingest: (id: string, path: string, init: { token?: string; body?: string | Uint8Array<ArrayBuffer>; headers?: Record<string, string> } = {}) =>
       runtime.ingest(id, path, new Request(`${ORIGIN}/ingest/${id}/${path}`, { method: "POST", body: init.body ?? "", headers: { ...init.headers, ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } })),
-    /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. */
+    /** Posts a confirmed action, and answers with what the page would say: `act` is `ok` or `err`. `goTo` is where it sends the browser. */
     async act(form: Record<string, string>): Promise<URLSearchParams> {
       const res = await app.request(`${ORIGIN}/act`, {
         method: "POST",
         headers: { ...headers, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(form),
       });
+      const away = /<a data-leave href="([^"]*)"/.exec(res.headers.has("location") ? "" : await res.text())?.[1];
+      if (away) return new URLSearchParams({ act: "ok", goTo: away.replaceAll("&amp;", "&") });
       return new URL(res.headers.get("location") ?? "/", ORIGIN).searchParams;
     },
   };

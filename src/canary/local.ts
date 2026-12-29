@@ -12,7 +12,6 @@ import { isLocal } from "../access.ts";
 import { recentActions } from "../actions/deploys.ts";
 import { checkouts as checkoutsIn } from "../checkouts.ts";
 import { type D1, openDb } from "../db.ts";
-import { html } from "../html.ts";
 import { createGhe, type Deploy, loadDeploys, viewer as whoIs } from "../sources/ghe.ts";
 import { createWorkspaceApp } from "./app.ts";
 import { installedAgents, rexBridge } from "../bridge/rex.ts";
@@ -25,6 +24,7 @@ import { RESERVED } from "./instance.ts";
 import { createPackRuntime } from "./pack-runtime.ts";
 import { type AgentBridge, createLocalAgents } from "./local-agents.ts";
 import { d1Kv } from "./persistence.ts";
+import { plainPage } from "./plain-page.ts";
 import { defaultSurfacePlugins } from "./plugins.ts";
 import { createShellPrefs } from "./prefs.ts";
 import { type CommandEngine, resolver } from "./resolve.ts";
@@ -105,8 +105,6 @@ function checkoutTargets(opts: LocalOptions, host: string): CheckoutTarget[] {
   }
   return [...byRepo.values()].map((c) => ({ c, at: usedAt(c.cwd) })).sort((a, b) => b.at - a.at).map(({ c }) => c);
 }
-
-const page = (title: string, text: string, command?: string) => html`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} · Dovre</title><link rel="stylesheet" href="/canary.css"></head><body class="cx"><main><section class="cx-section"><h1>${title}</h1><p>${text}</p>${command ? html`<p><a href="/?q=${encodeURIComponent(command)}">Back to Dovre</a></p>` : ""}</section></main></body></html>`;
 
 export async function createLocalWorkspace(opts: LocalOptions) {
   const now = opts.now ?? Date.now;
@@ -219,7 +217,8 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   /**
    * A sign-in coming back from another site. The browser leaves Dovre's cookie out of that request,
    * so nobody is signed in here: what it carries is the pack's to check, and the answer says no more
-   * than whether it went well.
+   * than whether it went well. When it did, the page goes on to the pack's, and that request, coming
+   * from Dovre itself, has the cookie.
    */
   async function callback(request: Request, id: string): Promise<Response> {
     const url = new URL(request.url);
@@ -229,7 +228,9 @@ export async function createLocalWorkspace(opts: LocalOptions) {
       "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     };
     if (!res) return new Response("Not found", { status: 404 });
-    return new Response(String(page(res.ok ? "Signed in" : "That didn't work", res.message, `packs ${id}`)), { status: res.ok ? 200 : 400, headers });
+    const query = new URLSearchParams({ q: `packs ${id}`, ...(res.ok ? { act: "ok", msg: res.message.slice(0, 200) } : {}) });
+    const body = plainPage({ title: res.ok ? "Signed in" : "That didn't work", text: res.message, link: { href: `/?${query}`, label: "Back to Dovre" }, then: res.ok });
+    return new Response(String(body), { status: res.ok ? 200 : 400, headers });
   }
 
   return {

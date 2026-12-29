@@ -24,6 +24,8 @@ export type ActionResult = {
   redirect?: string;
   /** The command to show afterwards, when the one it was done from is gone or done with. */
   next?: string;
+  /** An https address outside Dovre to go to instead of a page here. The host has checked it. */
+  goTo?: string;
 };
 
 export type ActionHandler = (

@@ -45,12 +45,13 @@ export type PackContext = HostServices & {
 
 /**
  * A sign-in on another site, such as OAuth, that ends with the browser sent to `ctx.callbackUrl`.
- * An action starts it: it makes the address to go to, and the page shows that as a link (`url`).
+ * An action starts it: it makes the address to go to and answers with it as `goTo`.
  */
 export type SignInDefinition = {
   /**
    * Anyone can call this address, and nobody is known to be signed in. Take it only when `params` has
-   * a one-time state that this pack made, not long ago. The message is shown to whoever came.
+   * a one-time state that this pack made, not long ago. The message is shown to whoever came, and when
+   * it went well the browser goes on to the pack's page.
    */
   finish(ctx: PackContext, params: Readonly<Record<string, string>>): Promise<{ ok: boolean; message: string }>;
 };
@@ -141,6 +142,8 @@ export type ActionOutcome = {
   message: string;
   /** The command to show afterwards, when the one it was done from is gone. */
   next?: string;
+  /** An https address to send the browser to: the other site's own page, for a pack with `signIn`. */
+  goTo?: string;
 };
 
 export type ActionDefinition = {

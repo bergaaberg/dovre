@@ -7,6 +7,7 @@ import { isIcon } from "../ui/icons.ts";
 import type { ActionHandler } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
 import type { ActionOutcome, ActionUse, AnyPack, IngestAccess, PackContext, PackShown } from "./contract.ts";
+import { assertUrl } from "./blocks/validate-actions.ts";
 import { createPackIngest } from "./pack-ingest.ts";
 import { createPackUi } from "./pack-ui.ts";
 import { type RuntimeKind, isExecutionAllowed, resolvePackSettings } from "./hosted.ts";
@@ -380,6 +381,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       const action = pack.def.actions && Object.hasOwn(pack.def.actions, name) ? pack.def.actions[name] : undefined;
       if (!action || pack.blocked) return { ok: false, message: "Action is no longer available." };
       let res: ActionOutcome;
+      let goTo: string | undefined;
       try {
         res = await action.run(pack.ctx, {
           target: descriptor.target ?? {},
@@ -388,11 +390,17 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
           ...personOf(input.viewer),
         });
         if (typeof res?.message !== "string") throw new Error("it answered without a message.");
+        if (res.ok && res.goTo !== undefined) {
+          if (!pack.def.signIn || !opts.callbackBase) throw new Error("only a pack with a sign-in can send the browser elsewhere.");
+          goTo = assertUrl(res.goTo, "goTo");
+        }
       } catch (err) {
         // The answer goes to the page's address and the kept log of writes, so the reason doesn't.
         log(`Pack ${pack.def.id}: ${name} failed: ${messageOf(err)}`);
         res = { ok: false, message: "Something went wrong. It may have gone through in part, so check before you try again. Dovre's log says why." };
       }
+      // Nothing has changed yet, and the browser is on its way out.
+      if (goTo) return { ok: true, message: res.message, goTo };
       // Also after a refusal: that usually means the page was behind.
       await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(pack.def.id, key))));
       return { ok: res.ok, message: res.message, ...(res.next ? { next: res.next } : {}) };
