@@ -136,9 +136,14 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
   };
 
   async function load(def: AnyPack): Promise<Loaded> {
-    const settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
+    let settings: ReturnType<typeof resolvePackSettings> | undefined;
+    try {
+      settings = resolvePackSettings(def.settings ?? [], opts.env ?? {});
+    } catch (err) {
+      log(`Pack ${def.id}: its settings: ${messageOf(err)}`);
+    }
     const ctx: PackContext = Object.defineProperties({
-      settings: Object.freeze(settings.values),
+      settings: Object.freeze(settings?.values ?? {}),
       get db(): D1 {
         if (!def.migrations?.length) throw new Error("A pack needs migrations to use the database.");
         return opts.db!;
@@ -166,6 +171,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       for (const [name, a] of Object.entries(def.actions ?? {})) {
         if (typeof a?.run !== "function") return { say: IN_LOG, why: `the action "${name}" has no run.` };
       }
+      if (!settings) return { say: `Its list of settings isn't right. ${IN_LOG}` };
       if (!settings.ok) return { say: `It needs settings: ${settings.missing.join(", ")}.` };
       if (!def.migrations?.length) return undefined;
       if (!opts.db) return { say: "It needs a database." };
@@ -188,6 +194,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
 
   for (const def of opts.packs) {
     // Without an id of its own a pack has no page to say anything on.
+    if (typeof def?.id !== "string") {
+      log("A pack is left out: it has no id.");
+      continue;
+    }
     if (!PACK_ID_RE.test(def.id) || loaded.has(def.id) || opts.reserved?.has(def.id)) {
       log(`Pack ${JSON.stringify(def.id)} is left out: its id is ${PACK_ID_RE.test(def.id) ? "taken" : "invalid"}.`);
       continue;
@@ -235,6 +245,10 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
     if (typeof (shown as { then?: unknown } | undefined)?.then === "function") {
       void Promise.resolve(shown).catch(() => {});
       throw new Error("show must answer at once, not with a promise.");
+    }
+    // Now and Needs draw these, so an unknown one would take them down.
+    for (const row of shown.home?.attention ?? []) {
+      if (row.icon !== undefined && !isIcon(row.icon)) throw new Error(`there's no icon ${JSON.stringify(row.icon)}.`);
     }
     const failing = Object.values(sources).find((s) => s.state === "stale" || s.state === "error");
     const contribution: PackContribution = {

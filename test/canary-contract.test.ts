@@ -310,8 +310,10 @@ test("packs are loaded from the modules named, and a bad one doesn't stop the re
 const unchecked = (id: string, more: Record<string, unknown>) => ({ ...simple(id), ...more }) as unknown as AnyPack;
 
 test("a pack with an icon Dovre doesn't have says so, and every page still opens", async () => {
-  const t = await start([unchecked("odd", { icon: "no-such-icon" }), unchecked("none", { icon: undefined }), notesPack()]);
-  for (const q of ["now", "packs", "packs notes"]) assert.equal((await t.get(q)).status, 200, q);
+  const flags = unchecked("flags", { show: () => ({ summary: "s", home: { attention: [{ id: "a", kind: "pending_decision", title: "T", timestamp: NOW, command: "packs flags", icon: "no-such-icon" }] } }) });
+  const t = await start([unchecked("odd", { icon: "no-such-icon" }), unchecked("none", { icon: undefined }), flags, notesPack()]);
+  assert.equal(t.host.current().get("packs flags")!.summary, "Can't be shown");
+  for (const q of ["now", "needs", "packs", "packs notes"]) assert.equal((await t.get(q)).status, 200, q);
   for (const id of ["odd", "none"]) assert.match(await (await t.get(`packs ${id}`)).text(), /icon Dovre doesn/, id);
   assert.equal((await t.act(add("Still here"))).get("act"), "ok");
 });
@@ -322,9 +324,11 @@ test("a source or an action that isn't one stops its own pack, not the host", as
     unchecked("empty", { sources: { a: null, b: { load: async () => ++reads } } }),
     unchecked("noload", { sources: { a: { label: "A" } } }),
     unchecked("norun", { actions: { go: null } }),
+    unchecked("settings", { settings: [null] }),
+    null as unknown as AnyPack,
     notesPack(),
   ]);
-  for (const id of ["empty", "noload", "norun"]) {
+  for (const id of ["empty", "noload", "norun", "settings"]) {
     assert.equal(t.host.current().get(`packs ${id}`)!.summary, "Not running", id);
     assert.ok(t.lines.some((l) => l.startsWith(`Pack ${id}:`)), id);
   }
@@ -334,13 +338,13 @@ test("a source or an action that isn't one stops its own pack, not the host", as
 
 test("what a pack shows can't take another pack's place or draw for it", async () => {
   const t = await start([
-    unchecked("grabs", { show: () => ({ summary: "fine", replaces: ["commits", "notes"], surfaces: { diff: () => "x" }, defaultClicks: { "notes.done": "once" } }) }),
+    unchecked("grabs", { show: () => ({ summary: "fine", replaces: ["commits", "notes"], surfaces: { diff: () => "x" }, defaultClicks: { "notes.add": "once" } }) }),
     notesPack(),
   ]);
   for (const id of ["commits", "notes", "grabs"]) assert.ok(t.host.current().has(`packs ${id}`), id);
   assert.equal(t.host.current().get("packs grabs")!.summary, "fine");
   assert.equal(t.host.current().surfaceRenderers.size, 0);
-  assert.equal(t.host.current().defaultClicks.get("notes.done"), "twice");
+  assert.equal(t.host.current().defaultClicks.get("notes.add"), "twice");
 });
 
 test("what an action throws stays in Dovre's log", async () => {
