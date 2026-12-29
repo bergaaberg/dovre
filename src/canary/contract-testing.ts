@@ -29,7 +29,7 @@ export async function startPacks(packs: readonly AnyPack[], opts: TestPacksOptio
     ...(opts.noDb ? {} : { db }),
   });
   const host = await createWorkspaceHost({ repos: ["o/a"], owners: "o", now, packs: runtime });
-  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh), files: (id, name, request) => runtime.file(id, name, request, host.refresh), apps: { file: runtime.appFile, call: runtime.call } }, host);
+  const app = createWorkspaceApp((_routes, q) => q, "secret", host.current(), undefined, { db, handle: runtime.handler(host.refresh), files: (id, name, request) => runtime.file(id, name, request, host.refresh), apps: { file: runtime.appFile, call: (id, name, request, done) => runtime.call(id, name, request, host.refresh, done) } }, host);
   const headers = { host: "127.0.0.1:4849", cookie: "dovre_canary=secret" };
   return {
     host,

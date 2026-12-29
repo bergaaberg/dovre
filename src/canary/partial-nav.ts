@@ -68,7 +68,8 @@ if (!prompt) {
       const curAside = document.querySelector(".cx-frame aside");
       if (nextAside && curAside) curAside.replaceWith(nextAside);
       const before = method === "POST" ? ridge.snapshot() : null;
-      curMain.replaceWith(nextMain);
+      // After a press on its page, what a pack draws itself stays too.
+      if (method !== "POST" || !keepPackApp(curMain, nextMain)) curMain.replaceWith(nextMain);
       mountCanarySurfaces(document);
       syncPackApps();
       const nextSkin = page.querySelector(".cx-skin-toggle");

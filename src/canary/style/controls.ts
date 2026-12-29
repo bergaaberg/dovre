@@ -52,7 +52,18 @@ export const CONTROLS_CSS = String.raw`
 .cx-drop[data-over], .cx-drop:focus-within { border-color: var(--cx-accent); }
 .cx-drop[data-over] { background: var(--cx-accent-wash); }
 .cx-drop[aria-busy] label { opacity: .6; cursor: progress; }
-.cx-app { margin: 18px 0; }
+/* What a pack draws itself. The box holds it in: what's fixed or too wide stays here. Its own styles come later and win over these. */
+.cx-app { margin: 18px 0; contain: layout; overflow-x: clip; }
+.cx .cx-app-note { margin: 18px 0; font: 400 14px/1.5 var(--cx-sans); }
+:where(.cx-app) button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--cx-tint); color: var(--cx-ink); font: 550 14px/1.2 var(--cx-sans); }
+:where(.cx-app) button:where(:hover) { background: var(--cx-tint-strong); }
+:where(.cx-app) button:where(.primary) { background: var(--cx-accent); color: var(--cx-accent-ink); }
+:where(.cx-app) button:where(.danger) { background: var(--cx-bad-wash); color: var(--cx-bad); }
+:where(.cx-app) button:where(:disabled) { opacity: .6; cursor: default; }
+:where(.cx-app) :is(input, select, textarea):where(:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file])) { max-width: 100%; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 12px; background: var(--cx-fill); color: var(--cx-ink); font: 400 14px var(--cx-sans); }
+:where(.cx-app) textarea { padding: 12px 14px; font: 400 15px/1.5 var(--cx-sans); }
+:where(.cx-app) option { background: var(--cx-raised); color: var(--cx-ink); }
+:where(.cx-app) ::placeholder { color: var(--cx-muted); opacity: 1; }
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cx-action-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cx-action-form[aria-busy] :is(button, summary) { opacity: .6; cursor: progress; }
@@ -90,6 +101,7 @@ ${rows(".cx .cx-rex .cx-act-menu > .cx-actions")}
   .cx-rex :is(button, summary) { min-height: 46px; font-size: 16px; }
   .cx-rex :is(input[type="text"], select, textarea) { min-height: 46px; font-size: 16px; }
   .cx-rex .confirm-body { position: static; width: auto; margin-top: 8px; box-shadow: none; }
+  :where(.cx-app) button, :where(.cx-app) :is(input, select, textarea):where(:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file])) { min-height: 46px; font-size: 16px; }
   .cx-tabs-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--cx-pad) * -1); padding-inline: var(--cx-pad); }
   .cx .cx-tab { flex: none; min-height: 44px; font-size: 15px; }
   ${rows(".cx .cx-rex .cx-actions:not(:has(label))")}

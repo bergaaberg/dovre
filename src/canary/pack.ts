@@ -1,4 +1,4 @@
-/** Private read models for trusted canary adapters. No pack markup or command handlers. */
+/** Private read models for trusted canary adapters. No pack markup or command handlers: a page a pack draws itself is only named here (`pack-app.ts`). */
 import type { AppShown } from "./pack-app.ts";
 import type { FilesShown } from "./pack-files.ts";
 import type { IconName } from "../ui/icons.ts";

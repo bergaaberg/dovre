@@ -130,9 +130,9 @@ if (liveRoot?.dataset.live === "true" && typeof EventSource === "function") {
         if (curStep && nextStep) curStep.replaceChildren(...nextStep.childNodes);
         const curList = document.querySelector(".cx-inspect")?.firstElementChild;
         if (curList && nextInspect?.firstElementChild) curList.replaceWith(nextInspect.firstElementChild);
-      } else if (nextMain && curMain && !curMain.querySelector(".cx-app")) {
-        // A page the pack draws itself keeps what's on it: it asks for what's new when it wants to.
-        curMain.replaceWith(nextMain);
+      } else if (nextMain && curMain) {
+        // What a pack draws itself stays, and the rest of its page is swapped around it.
+        if (!keepPackApp(curMain, nextMain)) curMain.replaceWith(nextMain);
         syncPackApps();
       }
       updateSearchMenus(page);

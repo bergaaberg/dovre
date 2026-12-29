@@ -8,7 +8,7 @@ import type { ActionHandler, ActionResult } from "./actions.ts";
 import { type ActionDescriptor, validateActions, validateBlocks } from "./blocks.ts";
 import type { ActionOutcome, ActionUse, AnyPack, IngestAccess, PackContext, PackShown } from "./contract.ts";
 import { assertUrl } from "./blocks/validate-actions.ts";
-import { type AppFile, type AppShown, type CallDone, answerCall, appFiles, appProblem } from "./pack-app.ts";
+import { APP_LOCAL_ONLY, type AppFile, type AppShown, type CallDone, answerCall, appFiles, appProblem } from "./pack-app.ts";
 import { filesProblem, filesShown, takeFile } from "./pack-files.ts";
 import { createPackIngest } from "./pack-ingest.ts";
 import { createPackUi } from "./pack-ui.ts";
@@ -38,7 +38,7 @@ export type PackRuntimeOptions = {
   ingestBase?: string;
   /** Packs' pages can take files. They can't otherwise. */
   takesFiles?: boolean;
-  /** Packs can draw pages themselves. They show only their blocks otherwise. */
+  /** Packs can draw pages themselves. They show only their blocks otherwise, and say so. */
   runsApps?: boolean;
   /** Longest a source may read. One that takes longer has failed; no limit otherwise. */
   sourceMs?: number;
@@ -70,7 +70,7 @@ export type PackRuntime = {
   /** A file of a page that a pack draws itself. Undefined when there's none by that name. */
   appFile(id: string, name: string): AppFile | undefined;
   /** Asks a pack what its own page wants to know. Undefined when it has no such call. `done` hears of one that writes. */
-  call(id: string, name: string, request: Request, done?: CallDone): Promise<Response | undefined>;
+  call(id: string, name: string, request: Request, refresh: (sourceId: string) => Promise<void>, done?: CallDone): Promise<Response | undefined>;
   /** Handles these packs' actions and passes any other on. */
   handler(refresh: (sourceId: string) => Promise<void>, others?: ActionHandler): ActionHandler;
 };
@@ -288,7 +288,7 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
       stale: Boolean(failing),
       ...(failing?.error ? { staleNote: failing.error.slice(0, 160) } : {}),
     };
-    const built = { ...toPack(def, shown), contributions: contribution, ...(def.files && opts.takesFiles ? { files: filesShown(def.files) } : {}), ...(pack.app ? { app: pack.app.shown } : {}) };
+    const built = { ...toPack(def, shown), contributions: contribution, ...(def.files && opts.takesFiles ? { files: filesShown(def.files) } : {}), ...(def.app ? { app: pack.app?.shown ?? { note: APP_LOCAL_ONLY } } : {}) };
     if (def.details) built.loadView = detailsLoader(pack, at.viewer);
     // A workspace of its own: whatever the real one would refuse, it refuses here first.
     workspace(def.name, [built], () => {
@@ -404,10 +404,13 @@ export async function createPackRuntime(opts: PackRuntimeOptions): Promise<PackR
 
     appFile: (id, name) => (hidden.has(id) ? undefined : loaded.get(id)?.app?.files.get(name)),
 
-    async call(id, name, request, done) {
+    async call(id, name, request, refresh, done) {
       const pack = loaded.get(id);
       if (!pack?.app || hidden.has(id)) return undefined;
-      return answerCall(pack.def.app!, pack.ctx, name, request, (why) => log(`Pack ${id}: ${why}`), done);
+      return answerCall(pack.def.app!, pack.ctx, name, request, (why) => log(`Pack ${id}: ${why}`), {
+        done,
+        refresh: async () => void (await Promise.all(Object.keys(pack.def.sources ?? {}).map((key) => refresh(sourceId(id, key))))),
+      });
     },
 
     handler: (refresh, others) => async (input, descriptor, view) => {

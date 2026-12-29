@@ -150,9 +150,9 @@ export function renderWorkspacePage(
   const drop = () => (v.files ? html`<div class="cx-drop" data-drop="${v.pack}" data-max="${String(v.files.maxBytes)}" data-max-text="${sizeText(v.files.maxBytes)}">
       <label><input type="file" multiple accept="${v.files.accept.join(",")}">${v.files.label}, or <u>choose one</u></label><p role="status"></p>
     </div>` : "");
-  const app = () => (v.app ? html`<div class="cx-app" data-app="${v.pack}" data-script="${v.app.script}">
+  const app = () => (!v.app ? "" : !v.app.script ? html`<p class="cx-app-note">${v.app.note}</p>` : html`<div class="cx-app" data-app="${v.pack}" data-script="${v.app.script}">
       ${v.app.styles ? html`<link rel="stylesheet" href="${v.app.styles}">` : ""}<div data-app-root></div>
-    </div>` : "");
+    </div>`);
   /** On a long record the actions, and what the last one did, would be out of sight at the end. */
   const long = (v.blocks?.length ?? 0) > 4;
   const actions = () => {
@@ -259,6 +259,7 @@ export function renderWorkspacePage(
           <h1>${v.title}</h1><p>${v.summary}</p>
           ${actions()}
           ${v.blocks?.length ? renderTerminalBlocks(v.blocks, href, v.command) : terminalRows()}
+          ${v.app ? html`<p>${v.app.note}</p>` : ""}
         </article>
       </div>
       <div class="cx-prompt">

@@ -73,9 +73,10 @@ export function catalog(now = Date.now(), snapshot = demoSnapshot(now)) {
 }
 
 export function plain(v: View) {
-  if (v.blocks?.length) return [v.title, v.summary, "", ...blocksToText(v.blocks)].join("\n");
+  const more = v.app ? ["", v.app.note] : [];
+  if (v.blocks?.length) return [v.title, v.summary, "", ...blocksToText(v.blocks), ...more].join("\n");
   return [v.title, v.summary, ...v.sections.flatMap(s => ["", s.title.toUpperCase(),
-    ...s.rows.map(r => "  " + r.title + (r.note ? " · " + r.note : "") + (r.command ? "\n    → " + r.command : ""))])].join("\n");
+    ...s.rows.map(r => "  " + r.title + (r.note ? " · " + r.note : "") + (r.command ? "\n    → " + r.command : ""))]), ...more].join("\n");
 }
 
 /** A source is a catalog command containing this record, never a caller-supplied return URL. */
