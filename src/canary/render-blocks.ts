@@ -3,6 +3,7 @@
  * Zero `raw()`, zero inline `style="…"`, every link via `href` (`safeUrl()`).
  */
 import { html } from "../html.ts";
+import { safeUrl } from "../pages/parts.ts";
 import type { Child } from "../ui/kit.ts";
 import type {
   BarBlock,
@@ -93,6 +94,8 @@ function renderProperties(block: PropertiesBlock, href: BlockHref, source: strin
     const val: Child = f.mono ? html`<code>${f.value}</code>` : f.value;
     const styled: Child = f.command
       ? html`<a class="${toneClass(f.tone)}" href="${href(f.command, false, source)}">${val}</a>`
+      : f.url
+        ? html`<a class="${toneClass(f.tone)}" href="${safeUrl(f.url)}" target="_blank" rel="noopener noreferrer">${val} ↗</a>`
       : f.tone && f.tone !== "neutral"
         ? html`<span class="${toneClass(f.tone)}">${val}</span>`
         : val;

@@ -13,6 +13,7 @@
     "./demo/worker.ts": "./src/demo/worker.ts",
     "./demo/fixtures.ts": "./src/demo/fixtures.ts",
     "./env.ts": "./src/env.ts",
+    "./boot.ts": "./src/boot.ts",
     "./format.ts": "./src/format.ts",
     "./gather.ts": "./src/gather.ts",
     "./html.ts": "./src/html.ts",
@@ -30,6 +31,7 @@
     "./canary/plugins.ts": "./src/canary/plugins.ts",
     "./canary/sdk.ts": "./src/canary/sdk.ts",
     "./canary/sdk-testing.ts": "./src/canary/sdk-testing.ts",
+    "./canary/local.ts": "./src/canary/local.ts",
     "./canary/health.ts": "./src/canary/health.ts",
     "./canary/signals-entrypoint.ts": "./src/canary/signals-entrypoint.ts"
   },

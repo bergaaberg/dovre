@@ -5,6 +5,8 @@ export type FieldValue = {
   value: string;
   tone?: Tone;
   command?: string;
+  /** Somewhere outside Dovre, over https. It opens in a tab of its own. Not together with `command`. */
+  url?: string;
   mono?: boolean;
 };
 

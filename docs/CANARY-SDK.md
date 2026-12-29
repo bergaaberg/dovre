@@ -119,7 +119,7 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 
 - Wrap each source in `source()`, and what a record reads in `details()`, so `show` knows its type.
 - Draw with `ui` (`src/canary/pack-ui.ts`): `ui.record`, `ui.table`, `ui.board`, `ui.facts`, `ui.metrics`, `ui.chart`, `ui.stream`, `ui.markdown`, `ui.act` and `ui.field`. It makes text safe, makes ids a command can carry, cuts long lists and says so, and skips what's `false` or missing. Clean text you place yourself, such as `summary`, with `ui.text`.
-- A pack never runs programs. `ctx.forge` reads issues from the code host and `ctx.checkouts` lists what's checked out (`src/canary/services.ts`). A missing one throws when it's used.
+- A pack never runs programs. `ctx.forge` reads issues from the code host and says who this Dovre is signed in as there (`me()`), and `ctx.checkouts` lists what's checked out (`src/canary/services.ts`). A missing one throws when it's used.
 - Local live mode loads the modules named in `DOVRE_CANARY_PACKS`, separated by commas. Each exports `packs`, a list. The hosted Worker takes the same definitions in `createHostedWorker({ packs })`, next to any factories.
 - A source throws when it fails. Its last data stays, marked stale.
 - A page or record offers a write with `do: "<name>"`. The host names the operation, asks twice unless the action says `clicks: "once"`, logs the outcome and reads the pack's sources again.
@@ -129,4 +129,17 @@ export const shop: InstancePackFactory = ({ env, now }) => {
 - A pack that throws or shows something invalid becomes a page that says it can't be shown, and Dovre's log says why: everyone signed in reads the page, so an exception's text never goes there. One that can't run, for want of a setting say, says so on its page. Other packs carry on. What a source's read throws is shown on the status page, like core's own sources, so keep secrets out of it.
 - `show` answers at once. One that answers with a promise can't be shown.
 - A pack whose id is one of Dovre's own (`tasks`, `commits`, or `todo`, which Tasks replaces) is left out, and the log says which one has it.
-- A pack links only to its own commands.
+- A pack links only to its own commands. A fact can lead out of Dovre instead, with an https `url`, and opens in a tab of its own.
+- A pack that signs in elsewhere has `signIn`. An action makes the address to go to, which the page shows as a fact with a `url`, and the browser comes back to `ctx.callbackUrl` (`/callback/<id>`). Nobody is signed in to Dovre there, so `finish` takes only a one-time state the pack made itself. Local only so far.
+
+## An instance on your own machine (draft)
+
+`src/canary/local.ts` serves Dovre 2.0 on 127.0.0.1 with an instance's packs, checkouts and code host, github.com or GitHub Enterprise, and no samples:
+
+```ts
+import { startLocal } from "dovre/canary/local.ts";
+
+await startLocal({ packs, owners: "acme", forgeHost: "acme.ghe.com", forgeToken, codeDir, dbPath: "data/2.0/dovre.sqlite", token, port: 4850 });
+```
+
+Run `pnpm canary:build` in core first. A pack's source has a minute before it counts as failed. Give it a database of its own, never one an older Dovre uses. It follows the twelve checkouts used last, unless `repos` names others. Without `forgeToken` there are no pull requests, issues or deploys. Agents aren't in it yet: `src/bridge/rex.ts` only takes checkouts from github.com.

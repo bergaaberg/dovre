@@ -13,6 +13,7 @@ import type { Logged } from "../src/actions/deploys.ts";
 import { rexBridge } from "../src/bridge/rex.ts";
 import type { ActionConfig } from "../src/canary/actions.ts";
 import type { AgentHarness, AgentSessionRecord } from "../src/canary/agents.ts";
+import { gitCommitDiff, gitLog } from "../src/canary/checkout-git.ts";
 import { appsFromEnv, createAppsReader } from "../src/canary/launchpad.ts";
 import { createWorkspaceHost, type CheckoutTarget } from "../src/canary/host.ts";
 import type { Pack } from "../src/canary/pack.ts";
@@ -63,31 +64,6 @@ function discoverCheckouts(): { checkouts: CheckoutTarget[]; owner: string } {
     // Keep only cwd when sibling scan isn't permitted.
   }
   return { checkouts, owner };
-}
-
-function gitLog(checkout: CheckoutTarget): string {
-  try {
-    return execFileSync(
-      "git",
-      ["-C", checkout.cwd, "--no-lazy-fetch", "log", "--no-show-signature", "--no-notes", "--no-patch", "-30", "-z", "--format=%H%x00%ct%x00%s", "HEAD"],
-      { encoding: "utf8", timeout: 5000 },
-    );
-  } catch {
-    throw new Error("Could not read the checkout’s Git history.");
-  }
-}
-
-function gitCommitDiff(checkout: CheckoutTarget, sha: string): string | undefined {
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) return undefined;
-  try {
-    return execFileSync(
-      "git",
-      ["-C", checkout.cwd, "--no-lazy-fetch", "show", "--no-ext-diff", "--no-color", "--patch", "--format=", sha],
-      { encoding: "utf8", timeout: 5000, maxBuffer: 256 * 1024 },
-    ).slice(0, 15_000);
-  } catch {
-    return undefined;
-  }
 }
 
 function pulsePack(): Pack {
@@ -190,10 +166,10 @@ export async function localLive(
     owners: owner,
     checkouts,
     activeRepo: primaryRepo,
-    loadGit: async (c) => gitLog(c),
+    loadGit: (c) => gitLog(c.cwd),
     loadCommitDiff: async (repo, sha) => {
       const target = checkouts.find((c) => c.repo === repo);
-      return target ? gitCommitDiff(target, sha) : undefined;
+      return target ? gitCommitDiff(target.cwd, sha) : undefined;
     },
     github,
     loadTasks: async () => store.list(""),

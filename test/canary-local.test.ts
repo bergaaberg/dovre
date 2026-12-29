@@ -1,0 +1,162 @@
+/** Dovre 2.0 on one's own machine: an instance's packs, checkouts and code host, and sign-ins that come back. */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { gitLog } from "../src/canary/checkout-git.ts";
+import { definePack, type PackContext, source } from "../src/canary/contract.ts";
+import { createLocalWorkspace, type LocalOptions } from "../src/canary/local.ts";
+import type { CommandEngine } from "../src/canary/resolve.ts";
+import { validateFields } from "../src/canary/blocks.ts";
+
+const ORIGIN = "http://127.0.0.1:4999";
+const engine = ((_routes: string[], q: string) => q) as unknown as CommandEngine;
+
+/** Takes any sign-in with the state `mine`, once. */
+const gate = (seen: Record<string, string>[] = []) => {
+  let who = "nobody";
+  return definePack({
+    id: "gate", name: "Gate", icon: "shield", about: "Signs in elsewhere.",
+    settings: [{ key: "GATE_NAME", label: "Name" }],
+    sources: {
+      me: source({ load: async (ctx) => [who, await (async () => ctx.forge.me())().catch((e: Error) => e.message), ctx.callbackUrl, ctx.settings.GATE_NAME].join(" ") }),
+      repos: source({ load: async (ctx) => (await ctx.checkouts.list()).map((c) => c.repo).join(",") }),
+    },
+    signIn: {
+      finish: async (_ctx: PackContext, params) => {
+        seen.push(params);
+        if (params.state === "boom") throw new Error("a secret reason");
+        if (params.state !== "mine" || who !== "nobody") return { ok: false, message: "Not one of mine <b>" };
+        who = "somebody";
+        return { ok: true, message: "Welcome." };
+      },
+    },
+    show: ({ sources, ui }) => ({ summary: `${sources.me.data} ${sources.repos.data}`, page: { blocks: [ui.facts("Out", [{ label: "There", value: "Go", url: "https://example.com/a?b=c" }, { label: "Bad", value: "Stay", url: "javascript:alert(1)" }])] } }),
+  });
+};
+
+async function start(t: TestContext, more: Partial<LocalOptions> = {}) {
+  const codeDir = mkdtempSync(join(tmpdir(), "dovre-local-"));
+  t.after(() => rmSync(codeDir, { recursive: true, force: true }));
+  for (const [dir, url] of [["shop", "https://acme.ghe.com/ACME/shop.git"], ["other", "https://github.com/ACME/other.git"], ["foreign", "https://acme.ghe.com/else/foreign.git"]]) {
+    mkdirSync(join(codeDir, dir!, ".git"), { recursive: true });
+    writeFileSync(join(codeDir, dir!, ".git", "config"), `[remote "origin"]\n\turl = ${url}\n`);
+  }
+  const lines: string[] = [];
+  const local = await createLocalWorkspace({ packs: [gate()], owners: "ACME", forgeHost: "acme.ghe.com", codeDir, token: "secret", port: 4999, engine, log: (l) => lines.push(l), ...more });
+  const get = (path: string, signedIn = true) => local.fetch(new Request(ORIGIN + path, { headers: signedIn ? { cookie: "dovre_canary=secret" } : {} }));
+  const act = (form: Record<string, string>) => local.fetch(new Request(`${ORIGIN}/act`, { method: "POST", headers: { cookie: "dovre_canary=secret", origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) }));
+  return { ...local, get, act, lines, codeDir };
+}
+
+test("it starts with the instance's own packs and checkouts, and nothing made up", async (t) => {
+  const d = await start(t, { env: { GATE_NAME: "north" } });
+  const views = d.host.current();
+  assert.match(views.get("packs gate")!.summary, /nobody This Dovre has no code host set up\. http:\/\/127\.0\.0\.1:4999\/callback\/gate north acme\/shop$/);
+  assert.equal(views.get("packs tasks")!.sections.flatMap((s) => s.rows).filter((r) => r.command?.includes(" show ")).length, 0);
+  assert.ok(!views.has("packs deploys") && !views.has("packs agents"), "what isn't set up isn't shown");
+  assert.equal((await d.get("/?q=now")).status, 200);
+  assert.equal((await d.get("/?q=now", false)).status, 404);
+  assert.equal((await d.fetch(new Request("http://evil.example/?q=now", { headers: { cookie: "dovre_canary=secret" } }))).status, 404);
+  await assert.rejects(createLocalWorkspace({ packs: [], owners: "nobody", codeDir: d.codeDir, token: "x", port: 1, engine }), /No checkouts of nobody/);
+});
+
+test("the code host's token goes to that host only, and says who I am", async (t) => {
+  const asked: string[] = [];
+  const d = await start(t, {
+    forgeToken: "tok",
+    fetchFn: async (url, init) => {
+      const u = new URL(String(url));
+      asked.push(u.host);
+      assert.match(new Headers(init?.headers).get("authorization") ?? "", /tok/);
+      return Response.json(u.pathname.endsWith("/user") ? { login: "ola", name: null } : u.pathname.includes("/actions/") ? { workflow_runs: [] } : []);
+    },
+  });
+  assert.match(d.host.current().get("packs gate")!.summary, /^nobody ola /);
+  assert.ok(asked.length > 0 && asked.every((h) => h === "acme.ghe.com" || h.endsWith(".acme.ghe.com")), asked.join());
+  assert.ok(d.host.current().has("packs deploys"));
+});
+
+test("with many checkouts it follows the ones used last", async (t) => {
+  const { codeDir } = await start(t);
+  for (let i = 10; i < 24; i++) {
+    const git = join(codeDir, `r${i}`, ".git");
+    mkdirSync(git, { recursive: true });
+    writeFileSync(join(git, "config"), `[remote "origin"]\n\turl = git@acme.ghe.com:ACME/r${i}.git\n`);
+    writeFileSync(join(git, "index"), "");
+    utimesSync(join(git, "index"), i, i);
+  }
+  const lines: string[] = [];
+  const d = await createLocalWorkspace({ packs: [], owners: "ACME", forgeHost: "acme.ghe.com", codeDir, token: "x", port: 1, engine, log: (l) => lines.push(l) });
+  const { repos } = d.host.scope();
+  assert.deepEqual([repos.length, repos[0], repos.at(-1)], [12, "acme/r23", "acme/r12"]);
+  assert.match(lines.join(), /12 of 15 repos/);
+});
+
+test("a private task stays on the list of whoever is at the machine", async (t) => {
+  const d = await start(t);
+  const res = await d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mine alone", field_kind: "task", field_priority: "normal", field_private: "on" });
+  assert.match(res.headers.get("location")!, /act=ok/);
+  assert.match(await (await d.get("/?q=packs+tasks")).text(), /Mine alone/);
+});
+
+test("a sign-in comes back without the cookie, to the pack that waits for it, and shows nothing else", async (t) => {
+  const seen: Record<string, string>[] = [];
+  const d = await start(t, { packs: [gate(seen)] });
+  const back = async (path: string, init?: RequestInit) => {
+    const res = await d.fetch(new Request(ORIGIN + path, init));
+    return { status: res.status, text: await res.text() };
+  };
+  const wrong = await back("/callback/gate?state=guess&code=1");
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.text, /Not one of mine &lt;b&gt;/);
+  assert.equal((await back("/callback/gate?state=mine&code=1")).status, 200);
+  assert.match(d.host.current().get("packs gate")!.summary, /^somebody/, "the page is fresh");
+  assert.deepEqual(seen.at(-1), { state: "mine", code: "1" });
+
+  const boom = await back("/callback/gate?state=boom");
+  assert.equal(boom.status, 400);
+  assert.ok(!boom.text.includes("a secret reason") && d.lines.some((l) => l.includes("a secret reason")));
+  for (const path of ["/callback/tasks?state=mine", "/callback/nope", "/callback/gate/more", "/callback"]) assert.equal((await back(path)).status, 404, path);
+  assert.equal((await back("/callback/gate?state=mine", { method: "POST" })).status, 404);
+  assert.equal((await d.fetch(new Request("http://evil.example/callback/gate?state=mine"))).status, 404);
+  assert.equal(seen.length, 3);
+});
+
+test("a field leads out over https, in a tab of its own, or nowhere", async (t) => {
+  const page = await (await (await start(t)).get("/?q=packs+gate")).text();
+  assert.match(page, /<a class="" href="https:\/\/example\.com\/a\?b=c" target="_blank" rel="noopener noreferrer">Go ↗<\/a>/);
+  assert.match(page, /<dd>Stay<\/dd>/);
+  for (const url of ["http://example.com", "javascript:alert(1)", "https://a:b@example.com", "//example.com", "", 1]) {
+    assert.throws(() => validateFields([{ label: "a", value: "b", url }]), /Invalid address/, String(url));
+  }
+  assert.throws(() => validateFields([{ label: "a", value: "b", url: "https://example.com", command: "now" }]), /one place/);
+});
+
+test("Git history that can't be read shows as failed, and a repo before its first commit as empty", async (t) => {
+  const d = await start(t);
+  const git = d.host.statuses().git!;
+  assert.equal(git.state, "error");
+  assert.match(git.error ?? "", /Could not read the checkout.s Git history/);
+  assert.equal(d.host.current().get("packs commits")!.summary, "Commits couldn't be read · shop", "a failed read isn't an empty repo");
+  const fresh = join(d.codeDir, "fresh");
+  execFileSync("git", ["init", "-q", fresh]);
+  assert.equal(await gitLog(fresh), "");
+  await assert.rejects(gitLog(join(d.codeDir, "gone")), /Could not read/);
+});
+
+test("a write from another site is refused, and packs aren't given the raw MCP calls", async (t) => {
+  const d = await start(t);
+  const res = await d.fetch(new Request(`${ORIGIN}/act`, {
+    method: "POST",
+    headers: { cookie: "dovre_canary=secret", origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Not mine" }),
+  }));
+  assert.ok(res.status >= 400, String(res.status));
+  assert.doesNotMatch(await (await d.get("/?q=packs+tasks")).text(), /Not mine/);
+  // Which server a pack may call is its manifest's to say, and Dovre's to check: the calls behind that aren't for a pack to import.
+  const { exports } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { exports: Record<string, string> };
+  assert.deepEqual(Object.values(exports).filter((file) => /mcp|tools\.ts/.test(file)), []);
+});

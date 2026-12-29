@@ -90,6 +90,12 @@ export function assertCommand(
   return value;
 }
 
+function assertUrl(value: unknown, path: string): string {
+  const url = typeof value === "string" && value.length <= 2000 && URL.canParse(value) ? new URL(value) : undefined;
+  if (url?.protocol !== "https:" || url.username || url.password) throw new Error(`Invalid address at ${path}`);
+  return url.href;
+}
+
 export function validateFields(
   fields: unknown,
   opts?: BlockValidationOptions,
@@ -105,11 +111,13 @@ export function validateFields(
     if (item.mono !== undefined && typeof item.mono !== "boolean") {
       throw new Error(`Invalid mono flag at ${p}`);
     }
+    if (item.url !== undefined && item.command !== undefined) throw new Error(`A field leads to one place, at ${p}`);
     return {
       label: assertText(item.label, BLOCK_LIMITS.maxLabel, `${p}.label`),
       value: assertText(item.value, BLOCK_LIMITS.maxText, `${p}.value`, true),
       ...(item.tone !== undefined ? { tone: assertTone(item.tone, `${p}.tone`) } : {}),
       ...(item.command !== undefined ? { command: assertCommand(item.command, `${p}.command`, opts) } : {}),
+      ...(item.url !== undefined ? { url: assertUrl(item.url, `${p}.url`) } : {}),
       ...(item.mono !== undefined ? { mono: item.mono } : {}),
     };
   });

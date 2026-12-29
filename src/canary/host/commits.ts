@@ -10,6 +10,8 @@ export function commitsPack(
   log: string,
   repoLabel: string,
   loadCommitDiff?: (sha: string) => Promise<string | undefined>,
+  /** The latest read failed, so an empty list says nothing about the repo. */
+  failed = false,
 ): Pack {
   const fields = log ? log.split("\0") : [""];
   const entries: Entry[] = [];
@@ -71,7 +73,9 @@ export function commitsPack(
     layout: "timeline",
     shortcut: "c",
     about: `Recent commits for active checkout ${repoLabel}.`,
-    summary: entries.length ? `${entries.length} commit${entries.length === 1 ? "" : "s"} · ${repoLabel}` : `No commits · ${repoLabel}`,
+    summary: entries.length
+      ? `${entries.length} commit${entries.length === 1 ? "" : "s"} · ${repoLabel}${failed ? " · Stale" : ""}`
+      : `${failed ? "Commits couldn't be read" : "No commits"} · ${repoLabel}`,
     entries,
     ...(loadView ? { loadView } : {}),
   };
