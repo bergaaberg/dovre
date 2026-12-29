@@ -1,7 +1,7 @@
 /**
  * Composable block & filter-tab builders for GitHub Issues and PRs (#706).
  */
-import { BLOCK_LIMITS, type BarSegment, type Block, type TableRow, type TabsBlock, type Tone } from "../blocks.ts";
+import { BLOCK_LIMITS, firstRows, type BarSegment, type Block, type TableRow, type TabsBlock, type Tone } from "../blocks.ts";
 import type { OperationSpec } from "../operations.ts";
 import type { CheckRollup, GitHubIssue, GitHubPull } from "./types.ts";
 
@@ -53,12 +53,6 @@ function biggest(segments: readonly BarSegment[]): BarSegment[] {
   const sorted = segments.toSorted((a, b) => b.value - a.value);
   const rest = sorted.slice(max - 1);
   return [...sorted.slice(0, max - 1), { label: `${rest.length} others`, value: rest.reduce((n, s) => n + s.value, 0), tone: "neutral" }];
-}
-
-/** The rows a table takes, and a title that says when that isn't all of them. */
-function firstRows(title: string, rows: TableRow[]): { title: string; rows: TableRow[] } {
-  const max = BLOCK_LIMITS.maxTableRows;
-  return rows.length > max ? { title: `${title}, first ${max} of ${rows.length}`, rows: rows.slice(0, max) } : { title, rows };
 }
 
 export function buildIssuesBlocks(

@@ -3,7 +3,7 @@
  * Projects a single filtered/sorted domain core into list, board, and detail views
  * with typed `OperationSpec` flags, `replaces: ["todo"]`, and strict viewer isolation.
  */
-import type { Block, ColumnGroup, FieldValue, TableRow, Tone } from "../blocks.ts";
+import { type Block, BLOCK_LIMITS, type ColumnGroup, type FieldValue, firstOf, firstRows, type TableRow, type Tone } from "../blocks.ts";
 import type { Pack, Entry, View } from "../pack.ts";
 import type { TasksEngine } from "./engine.ts";
 import {
@@ -167,7 +167,7 @@ export function tasksPack(input: TasksProjectionInput): Pack {
     ...summaryBlocks(visible, runMap, blockedIds),
     {
       kind: "table",
-      title: "Tasks",
+      ...firstRows("Tasks", buildRows(items)),
       columns: [
         { key: "id", label: "ID", priority: "primary" },
         { key: "title", label: "Title", priority: "primary" },
@@ -176,7 +176,6 @@ export function tasksPack(input: TasksProjectionInput): Pack {
         { key: "repo", label: "Repo", priority: "secondary" },
         { key: "due", label: "Due", priority: "secondary" },
       ],
-      rows: buildRows(items),
       empty: "No matching tasks.",
     },
   ];
@@ -186,10 +185,11 @@ export function tasksPack(input: TasksProjectionInput): Pack {
     const filtered = filterSort({ ...filter, includeClosed: !filter.stage || filter.stage === "done" });
     const columns: ColumnGroup[] = stages.map((stage) => {
       const inStage = filtered.filter((t) => stageOfTask(t, runMap.get(t.id), blockedIds.has(t.id)) === stage);
+      const shown = firstOf(STAGE_LABEL[stage], inStage, BLOCK_LIMITS.maxColumnItems);
       return {
-        title: STAGE_LABEL[stage],
+        title: shown.title,
         empty: `No ${STAGE_LABEL[stage].toLowerCase()} tasks.`,
-        items: inStage.map((t) => {
+        items: shown.items.map((t) => {
           const lbl = taskLabel(t.id, t.kind);
           return {
             id: lbl,

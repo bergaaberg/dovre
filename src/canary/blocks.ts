@@ -44,6 +44,7 @@ export type {
   Tone,
 } from "./blocks/types.ts";
 export { validateActions, validateFields } from "./blocks/validate-actions.ts";
+export { firstOf, firstRows } from "./blocks/first.ts";
 export { validateBlocks } from "./blocks/validate.ts";
 export { blocksToSections, blocksToText } from "./blocks/project.ts";
 export { composableFixtures } from "./blocks/fixtures.ts";
