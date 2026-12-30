@@ -3,6 +3,7 @@ import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
 import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
 import type { AppsReader } from "../launchpad.ts";
+import type { AppShown } from "../pack-app.ts";
 import type { Pack, Workspace } from "../pack.ts";
 import type { PackRuntime } from "../pack-runtime.ts";
 import type { CommandEngine } from "../resolve.ts";
@@ -59,6 +60,8 @@ export type WorkspaceHostOptions = {
   engine?: CommandEngine;
   /** Optional standalone `tasks.wasm` attachment engine. */
   tasksEngine?: TasksEngine;
+  /** The page Tasks draws itself. Local only. */
+  tasksApp?: AppShown;
   /** Optional unified Plugins contributing packs/surfaces. */
   plugins?: readonly Plugin[];
   /** Packs from outside core (`contract.ts`). */

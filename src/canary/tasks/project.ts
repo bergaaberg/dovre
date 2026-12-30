@@ -4,6 +4,7 @@
  * with typed `OperationSpec` flags, `replaces: ["todo"]`, and strict viewer isolation.
  */
 import { type Block, BLOCK_LIMITS, type ColumnGroup, type FieldValue, firstOf, firstRows, type LeafBlock, type TableRow, type Tone } from "../blocks.ts";
+import type { AppShown } from "../pack-app.ts";
 import type { Pack, Entry, View } from "../pack.ts";
 import { dtf } from "../../when.ts";
 import type { TasksEngine } from "./engine.ts";
@@ -48,6 +49,8 @@ export type TasksProjectionInput = {
   now?: number;
   /** Optional standalone `tasks.wasm` attachment for privacy, filtering, sorting, and stage counts. */
   tasksEngine?: TasksEngine;
+  /** The page it draws itself (`tasks/app.ts`), in place of the list and the whole board. */
+  app?: AppShown;
 };
 
 const STAGE_TONE: Record<TaskStage, Tone> = {
@@ -65,39 +68,6 @@ const PRIORITY_TONE: Record<string, Tone> = {
   normal: "neutral",
   low: "neutral",
 };
-
-function summaryBlocks(
-  tasks: readonly TaskRecord[],
-  runs: ReadonlyMap<number, TaskRunRecord>,
-  blockedIds: ReadonlySet<number>,
-): Block[] {
-  const count = (s: TaskStage) => tasks.filter((t) => stageOfTask(t, runs.get(t.id), blockedIds.has(t.id)) === s).length;
-  const openCount = tasks.filter((t) => isOpenTask(t)).length;
-  const privateCount = tasks.filter((t) => t.private).length;
-  return [
-    {
-      kind: "metrics",
-      title: "Task flow",
-      items: [
-        { label: "Open", value: String(openCount) },
-        { label: "Review", value: String(count("review")), tone: count("review") > 0 ? "warn" : "neutral" },
-        { label: "Running", value: String(count("running")), tone: count("running") > 0 ? "accent" : "neutral" },
-        { label: "Blocked", value: String(count("blocked")), tone: count("blocked") > 0 ? "bad" : "neutral" },
-        ...(privateCount > 0 ? [{ label: "Private", value: String(privateCount) }] : []),
-      ],
-    },
-    {
-      kind: "bar",
-      title: "Stages",
-      segments: (["review", "running", "ready", "blocked", "inbox"] as const).map((s) => ({
-        label: STAGE_LABEL[s],
-        value: count(s),
-        tone: STAGE_TONE[s],
-        command: `packs tasks board --stage ${s}`,
-      })),
-    },
-  ];
-}
 
 /** One surface has room for 16,000 characters, and a note can have 20,000. */
 function notesBlocks(id: number, notes: string): LeafBlock[] {
@@ -197,7 +167,6 @@ export function tasksPack(input: TasksProjectionInput): Pack {
 
   const buildListBlocks = (items: readonly TaskRecord[]): Block[] => [
     taskTabsBlock("list"),
-    ...summaryBlocks(visible, runMap, blockedIds),
     {
       kind: "table",
       ...firstRows("Tasks", buildRows(items)),
@@ -241,8 +210,9 @@ export function tasksPack(input: TasksProjectionInput): Pack {
       layout: "board",
       pack: "tasks",
       sections: columns.map((c) => ({ title: c.title, rows: c.items.map((i) => ({ title: i.title, note: i.note ?? "", command: i.command, icon: "tasks" as const })) })),
-      blocks: [taskTabsBlock("board", filter.stage), ...summaryBlocks(visible, runMap, blockedIds), { kind: "columns", title: "Workflow stages", columns }],
+      blocks: [taskTabsBlock("board", filter.stage), { kind: "columns", title: "Workflow stages", columns }],
       actions: taskPageActions(input.repos),
+      ...(input.app && !filter.stage ? { app: input.app } : {}),
     };
   };
 
@@ -356,6 +326,7 @@ export function tasksPack(input: TasksProjectionInput): Pack {
     replaces: ["todo"],
     operations: TASKS_OPERATIONS,
     resolveView,
+    ...(input.app ? { app: input.app } : {}),
     layout: "list",
     entries,
     page: { blocks: buildListBlocks(openSorted), actions: taskPageActions(input.repos) },

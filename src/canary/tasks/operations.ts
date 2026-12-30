@@ -151,30 +151,6 @@ export function taskPageActions(repos: readonly string[] = []): ActionDescriptor
         { name: "private", label: "Private", kind: "checkbox" },
       ],
     },
-    {
-      id: "bulk-status",
-      op: "tasks.bulk_status",
-      label: "Update selected",
-      question: "Update status for the selected tasks?",
-      writeKind: "tasks.bulk",
-      version: "list",
-      tone: "warn",
-      bulk: { paramName: "ids", maxItems: 50, itemLabel: "tasks" },
-      fields: [
-        { name: "ids", label: "Task IDs", kind: "text", required: true, placeholder: "T-1, T-2" },
-        {
-          name: "status",
-          label: "Status",
-          kind: "select",
-          defaultValue: "done",
-          options: [
-            { value: "done", label: "done" },
-            { value: "next", label: "next" },
-            { value: "dropped", label: "dropped" },
-          ],
-        },
-      ],
-    },
   ];
 }
 

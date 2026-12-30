@@ -109,17 +109,12 @@ test("strict viewer privacy isolates private tasks across views, feeds, and acti
   assert.doesNotMatch(text, /Alice secret roadmap|Bob private note/);
   assert.match(text, /Shared bug fix/);
 
-  // Bob cannot mutate Alice's private task singly or in bulk.
+  // Bob cannot mutate Alice's private task.
   const singleRes = await executeTaskAction(
     { command: `packs tasks show ${l1}`, actionId: "done", op: "tasks.set_status", version: taskVersion(t1), fields: {} },
     { store, viewer: "bob@example.com", owners: "owner" },
   );
   assert.equal(singleRes.ok, false);
-  const bulkRes = await executeTaskAction(
-    { command: "packs tasks", actionId: "bulk-status", op: "tasks.bulk_status", version: "list", fields: { ids: `${l2}, ${l1}`, status: "done" } },
-    { store, viewer: "bob@example.com", owners: "owner" },
-  );
-  assert.equal(bulkRes.ok, false);
   assert.equal((await store.get(t1.id, "alice@example.com"))?.status, "doing");
 
   // Private task exposes no start-agent action and refuses direct execution.
@@ -203,7 +198,7 @@ test("replaces: ['todo'] hides mock todo pack without breaking workspace", async
   assert.doesNotMatch(dir, /My list/);
 });
 
-test("POST /act executes create, stale-checked status, bulk update, and Rex launch handoff with audit redaction", async () => {
+test("POST /act executes create, stale-checked status, and Rex launch handoff with audit redaction", async () => {
   const { db, store, now, t2 } = await setupSeeded();
   const launches: RexLaunchRequest[] = [];
   const makeViews = async () => workspace("T", [tasksPack({ ...(await store.list("alice@example.com")), viewer: "alice@example.com" })], home);
@@ -271,27 +266,9 @@ test("POST /act executes create, stale-checked status, bulk update, and Rex laun
   const updatedList = await store.list("alice@example.com");
   assert.equal(updatedList.runs.find((r) => r.taskId === t2.id)?.status, "starting");
 
-  // Bulk status update works cleanly.
-  const bulkRes = await app.request("/act", {
-    method: "POST",
-    headers: postHeaders,
-    body: new URLSearchParams({
-      command: "packs tasks",
-      actionId: "bulk-status",
-      op: "tasks.bulk_status",
-      version: "list",
-      field_ids: l2,
-      field_status: "done",
-    }).toString(),
-  });
-  assert.equal(bulkRes.status, 303);
-  assert.equal(new URL(bulkRes.headers.get("location")!, "http://localhost").searchParams.get("act"), "ok");
-  assert.equal((await store.get(t2.id, "alice@example.com"))?.status, "done");
-
   const log = await recentActions(db.DB, 10);
   assert.ok(log.some((entry) => entry.kind === "tasks.create" && entry.ok));
   assert.ok(log.some((entry) => entry.kind === "tasks.start" && entry.ok));
-  assert.ok(log.some((entry) => entry.kind === "tasks.bulk" && entry.ok));
   assert.ok(!JSON.stringify(log).includes("Ultra private draft"));
   void views;
 });

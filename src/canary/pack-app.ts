@@ -4,7 +4,7 @@
  * origin check. An answer is lines of JSON, so one that takes a while shows as it comes. Nothing that's
  * asked or answered is kept or logged here. The browser's part is `appsScript`.
  */
-import type { AnyPack, AppDefinition, PackContext } from "./contract.ts";
+import type { AnyPack, AppDefinition } from "./contract.ts";
 
 /** The largest question a page may ask. */
 export const CALL_MAX_BYTES = 4 * 1024 * 1024;
@@ -14,6 +14,9 @@ export type AppShown = { script?: string; styles?: string; /** What it's shown i
 export type AppFile = { body: string; type: string };
 /** How a call that writes went, for the list of what Dovre did. */
 export type CallDone = (ok: boolean, error?: string) => Promise<void>;
+
+/** A call as a pack writes it, or one of Dovre's own pages, which has no pack's context. */
+type AppCall<C> = { writes?: boolean; run(ctx: C, input: unknown, opts: { signal: AbortSignal }): unknown };
 
 /** What says there's more, wherever the script doesn't run. */
 export const APP_ELSEWHERE = "The rest of this page is only in Workspace.";
@@ -64,7 +67,7 @@ export function appProblem(def: AnyPack, nameOk: (name: string) => boolean): str
 }
 
 /** The files it's served as. The name changes with what's in them, so a page never runs an old one. */
-export async function appFiles(id: string, app: AppDefinition): Promise<{ shown: AppShown; files: ReadonlyMap<string, AppFile> }> {
+export async function appFiles(id: string, app: Pick<AppDefinition, "script" | "styles" | "covers">): Promise<{ shown: AppShown; files: ReadonlyMap<string, AppFile> }> {
   const files = new Map<string, AppFile>();
   const add = async (body: string, ending: string, type: string) => {
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
@@ -101,7 +104,7 @@ const isMany = (v: unknown): v is AsyncIterable<unknown> => typeof (v as { [Symb
  * `{"error":…}`. A page that goes away or gives up stops it. `log` gets what the pack throws. After one
  * that writes, `refresh` reads the pack's sources again before it's done, as an action does.
  */
-export async function answerCall(app: AppDefinition, ctx: PackContext, name: string, request: Request, log: (why: string) => void, opts: { done?: CallDone; refresh?: () => Promise<void> } = {}): Promise<Response | undefined> {
+export async function answerCall<C>(app: { calls?: Readonly<Record<string, AppCall<C>>> }, ctx: C, name: string, request: Request, log: (why: string) => void, opts: { done?: CallDone; refresh?: () => Promise<void> } = {}): Promise<Response | undefined> {
   const call = app.calls && Object.hasOwn(app.calls, name) ? app.calls[name] : undefined;
   if (!call) return undefined;
   const asked = await questionOf(request);

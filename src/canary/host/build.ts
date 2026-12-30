@@ -108,6 +108,7 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
           now: at,
           timeZone,
           tasksEngine: opts.tasksEngine,
+          app: opts.tasksApp,
         }),
         contributions: tasksContributions({
           ...payload,
