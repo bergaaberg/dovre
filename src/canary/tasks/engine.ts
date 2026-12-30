@@ -15,6 +15,8 @@ export type TaskQueryRow = {
   updatedAt: number;
   runStatus?: string;
   blocked?: boolean;
+  /** Its place in one's own order (`TaskRecord.position`). */
+  position?: number;
 };
 
 export type TaskQueryOptions = {
@@ -67,11 +69,15 @@ export function encodeTasksPayload(
     "TASKS",
     `${viewer}\t${clean(opts.status)}\t${clean(opts.kind)}\t${clean(opts.stage)}\t${clean(opts.sort ?? "priority")}\t${limit}\t${opts.includeClosed ? "1" : "0"}`,
   ];
+  // Whole numbers, since reading decimals would double what the engine weighs.
+  const position = (t: TaskQueryRow) => t.position ?? -t.id;
+  const ranks = new Map<number, number>();
+  if (opts.sort === "own") for (const p of [...new Set(tasks.map(position))].sort((a, b) => a - b)) ranks.set(p, ranks.size);
   for (let i = 0; i < tasks.length; i++) {
     const t = tasks[i];
     const updatedAt = Number.isFinite(t.updatedAt) ? Math.trunc(t.updatedAt) : 0;
     lines.push(
-      `T\t${i}\t${Math.trunc(t.id)}\t${clean(t.kind)}\t${clean(t.status)}\t${clean(t.priority)}\t${clean(t.due)}\t${t.private ? "1" : "0"}\t${clean(t.createdBy).toLowerCase()}\t${updatedAt}\t${clean(t.runStatus)}\t${t.blocked ? "1" : "0"}`,
+      `T\t${i}\t${Math.trunc(t.id)}\t${clean(t.kind)}\t${clean(t.status)}\t${clean(t.priority)}\t${clean(t.due)}\t${t.private ? "1" : "0"}\t${clean(t.createdBy).toLowerCase()}\t${updatedAt}\t${clean(t.runStatus)}\t${t.blocked ? "1" : "0"}\t${ranks.get(position(t)) ?? 0}`,
     );
   }
   return lines.join("\n");
