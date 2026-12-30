@@ -27,6 +27,7 @@ async function setup() {
         assert.equal(r, repo);
         assert.equal(cwd, "/demo");
         tasks.push(task);
+        return "opened";
       },
     },
     github: { rest: async <T>(path: string) => {

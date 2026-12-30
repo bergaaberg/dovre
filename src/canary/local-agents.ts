@@ -3,12 +3,13 @@
  * handing one a task. The bridge chooses every command and folder; a page only picks among them.
  */
 import { realpath } from "node:fs/promises";
-import type { InteractiveTask, rexBridge } from "../bridge/rex.ts";
+import { type InteractiveTask, type rexBridge, takesTools } from "../bridge/rex.ts";
 import type { UnreadPane } from "../bridge/rex-activity.ts";
 import type { ActionInput, ActionResult } from "./actions.ts";
 import { type AgentHarness, type AgentSessionRecord, mapRexSessionRecord } from "./agents.ts";
 import type { CheckoutTarget } from "./host.ts";
 import { plain } from "./pack-ui.ts";
+import type { RunKeys } from "./run-keys.ts";
 import { type RexLaunchRequest, taskLabel, type TasksStore } from "./tasks.ts";
 
 export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "sessions">;
@@ -45,8 +46,11 @@ export function createLocalAgents(o: {
   tasks: TasksStore;
   /** Whose tasks these are. */
   viewer: string;
+  /** Dovre's tools for an agent on a task (`agent-tools.ts`). */
+  tools: { url: string; keys: RunKeys; cli?: boolean };
   now: () => number;
 }) {
+  const { keys } = o.tools;
   const began = o.now();
   let last: readonly AgentSessionRecord[] = [];
 
@@ -73,9 +77,11 @@ export function createLocalAgents(o: {
       if (unread.some((p) => targetOf(p.label).targetRef === label && LABEL.exec(p.label!)![1]!.toLowerCase() === shortName(run.repo))) continue;
       const here = sessions.some((s) => s.targetRef === label && s.repo === run.repo.toLowerCase());
       const status = here ? "running" : o.now() - (run.startedAt ?? 0) > GRACE ? "done" : run.status;
-      if (status === run.status) continue;
-      await o.tasks.upsertRun({ ...run, status, updatedAt: o.now() });
-      if (status === "done") await o.tasks.log(task.id, `The session with ${run.agent} is closed`, o.viewer);
+      // It may have been handed back while Rex was answering.
+      if (status === run.status || !(await o.tasks.moveRun(task.id, [run.status], status))) continue;
+      if (status !== "done") continue;
+      await keys.end(task.id);
+      await o.tasks.log(task.id, `The session with ${run.agent} is closed`, o.viewer);
     }
   }
 
@@ -89,12 +95,12 @@ export function createLocalAgents(o: {
     return sessions;
   }
 
-  async function open(repo: string, task: InteractiveTask): Promise<ActionResult> {
+  async function open(repo: string, task: InteractiveTask): Promise<ActionResult & { resumed?: boolean }> {
     const at = o.checkouts.find((c) => c.repo === repo.toLowerCase());
     if (!at) return { ok: false, message: `${repo} isn't checked out here.` };
     try {
-      await o.bridge.interactive(at.repo, await realpath(at.cwd), task);
-      return { ok: true, message: task.kind === "resume" ? "It's in front in Rex." : `${task.agent} is open in Rex, in ${at.repo}.` };
+      const resumed = (await o.bridge.interactive(at.repo, await realpath(at.cwd), task)) === "resumed";
+      return { ok: true, resumed, message: task.kind === "resume" ? "It's in front in Rex." : `${task.agent} is open in Rex, in ${at.repo}.` };
     } catch (err) {
       return { ok: false, message: why(err) };
     }
@@ -123,7 +129,23 @@ export function createLocalAgents(o: {
     async launchTask(req: RexLaunchRequest): Promise<{ ok: boolean; message: string }> {
       const agent = harnessOf(req.harness);
       if (!agent) return { ok: false, message: "That agent isn't installed here." };
-      return open(req.repo, { kind: "task", id: taskLabel(req.task.id, req.task.kind), prompt: req.prompt, agent });
+      const task = { kind: "task" as const, id: taskLabel(req.task.id, req.task.kind), prompt: req.prompt, agent };
+      const still = `${agent} still has ${task.id} open in Rex. Tell it there what's next.`;
+      if (!o.tools.cli && !takesTools(agent)) {
+        const res = await open(req.repo, task);
+        return res.resumed ? { ok: true, message: still } : res;
+      }
+      const key = await keys.make(req.task.id, agent).catch(() => undefined);
+      if (!key) return { ok: false, message: "Dovre couldn't write the file the agent reads its key from." };
+      const res = await open(req.repo, { ...task, tools: { url: o.tools.url, keyFile: key.file, ...(o.tools.cli ? { cli: true } : {}) } });
+      if (res.ok && !res.resumed) {
+        await keys.started(key.id, req.task.id);
+        return res;
+      }
+      await keys.drop(key.id);
+      if (!res.ok) return res;
+      await keys.again(req.task.id, agent);
+      return { ok: true, message: still };
     },
   };
 }

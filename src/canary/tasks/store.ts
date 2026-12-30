@@ -26,6 +26,7 @@ import {
   type TaskPriority,
   type TaskRecord,
   type TaskRunRecord,
+  type TaskRunStatus,
   type TaskSort,
   type TaskStage,
   type TaskStatus,
@@ -367,6 +368,15 @@ export function createTasksStore(db: D1, opts?: { kv?: KvStore; now?: () => numb
       .run();
   }
 
+  /** Moves a run on from one of `from`, and says whether it did. Someone else may have moved it first. */
+  async function moveRun(taskId: number, from: readonly TaskRunStatus[], to: TaskRunStatus, pr?: string): Promise<boolean> {
+    const res = await db
+      .prepare(`UPDATE tasks_runs SET status = ?, pr = COALESCE(?, pr), updated_at = ? WHERE task_id = ? AND status IN (${from.map(() => "?").join(", ")})`)
+      .bind(to, pr ?? null, now(), taskId, ...from)
+      .run();
+    return res.meta.changes > 0;
+  }
+
   /** Idempotently import legacy `todo` items keyed by `source = "todo:<id>"`. */
   async function importTodos(items: readonly TodoImportItem[], viewer: string | null | undefined): Promise<number> {
     const createdBy = normalizeViewer(viewer);
@@ -422,7 +432,7 @@ export function createTasksStore(db: D1, opts?: { kv?: KvStore; now?: () => numb
     await kv.put(`prefs:${normalizeViewer(viewer) || "local"}`, JSON.stringify(clean));
   }
 
-  return { migrate, list, get, getRun, subtasksOf, create, edit, setStatus, setSubtasks, setAfter, place, log, upsertRun, importTodos, getPrefs, setPrefs };
+  return { migrate, list, get, getRun, subtasksOf, create, edit, setStatus, setSubtasks, setAfter, place, log, upsertRun, moveRun, importTodos, getPrefs, setPrefs };
 }
 
 export type TasksStore = ReturnType<typeof createTasksStore>;

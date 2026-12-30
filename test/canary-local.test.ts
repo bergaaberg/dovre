@@ -272,9 +272,13 @@ function fakeRex() {
     interactive: async (repo: string, cwd: string, task: InteractiveTask) => {
       if (rex.down) throw new Error("Rex did not answer.");
       opened.push({ repo, cwd, task });
-      if (task.kind === "resume" || !rex.open) return;
+      if (task.kind === "resume") return "resumed" as const;
+      if (!rex.open) return "opened" as const;
       const target = task.kind === "session" ? "session" : `${task.kind}-${task.kind === "task" ? task.id : task.number}`;
-      panes.push(pane(panes.length + 1, repo, `Dovre ${repo.split("/")[1]} · ${target} · ${task.agent} [0123456789ab]`));
+      const label = `Dovre ${repo.split("/")[1]} · ${target} · ${task.agent} [0123456789ab]`;
+      if (panes.some((p) => p.rexLabel === label)) return "resumed" as const;
+      panes.push(pane(panes.length + 1, repo, label));
+      return "opened" as const;
     },
   };
   return rex;
@@ -329,7 +333,8 @@ test("agents: a task goes over with its own words, once, until its pane is gone"
   const { task } = bridge.opened[0]!;
   assert.ok(task.kind === "task" && task.id === "T-1");
   assert.match(task.prompt, /Mend the till\n\nIt sticks/);
-  assert.doesNotMatch(task.prompt, /tasks_claim|issues\//, "no tools it doesn't have, and no issue of the same number");
+  assert.match(task.prompt, /tasks_claim with id "T-1"/);
+  assert.doesNotMatch(task.prompt, /issues\//, "no issue of the same number");
   assert.equal(await go(), "not offered");
   assert.match(await (await d.get(`/?q=packs+agents+show+${bridge.panes[0]!.sessionId}`)).text(), /<a[^>]*href="[^"]*packs(?:\+|%20)tasks(?:\+|%20)show(?:\+|%20)T-1[^"]*"[^>]*><code>T-1</, "it leads back to the task");
 

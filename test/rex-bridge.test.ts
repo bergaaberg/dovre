@@ -184,6 +184,7 @@ test("the bridge works for another code host, and with Windows programs", async 
   const client = "client:12345678-1234-1234-1234-123456789abc";
   const block = { block_id: pane, label: "", creator_name: "com.superlogical.terminal", placement: "placed" };
   let selected = "";
+  let env: string[] = [];
   const launches: string[][] = [];
   const run = async (bin: "git" | "rex", args: string[]) => {
     if (bin === "git") return args[0] === "config" ? origin + "\n" : "worktree " + cwd + "\0branch refs/heads/main\0\0";
@@ -197,6 +198,7 @@ test("the bridge works for another code host, and with Windows programs", async 
     if (args[5] === "run") {
       block.label = args[args.indexOf("--label") + 1]!;
       launches.push(args.slice(args.indexOf("--") + 1));
+      env = args.filter((_, i) => args[i - 1] === "--env");
       return JSON.stringify({ block_ids: [pane] });
     }
     return "{}";
@@ -217,6 +219,25 @@ test("the bridge works for another code host, and with Windows programs", async 
   for (const bad of [{ id: "T 3; x", prompt: "a" }, { id: "T-3", prompt: "a\0b" }, { id: "T-3", prompt: "a".repeat(12_001) }]) {
     await assert.rejects(bridge.interactive(repo, cwd, { kind: "task", agent: "claude", ...bad }), /handed over/);
   }
+
+  const tools = { url: "http://127.0.0.1:4850/mcp", keyFile: join(dir, "a key.json") };
+  const withTools = async (agent: "claude" | "codex" | "agy") => {
+    block.label = "";
+    launches.length = 0;
+    assert.equal(await bridge.interactive(repo, cwd, { kind: "task", id: "T-4", prompt: "Do it", agent, tools }), "opened");
+    return launches[0]!;
+  };
+  assert.deepEqual(await withTools("claude"), ["claude", "Do it", "--mcp-config", tools.keyFile]);
+  const codex = await withTools("codex");
+  assert.deepEqual(codex.slice(0, 2), ["codex", "Do it"]);
+  assert.ok(codex.includes(`mcp_servers.dovre.env={DOVRE_MCP_URL="${tools.url}"}`));
+  assert.ok(codex.some((a) => a.startsWith("mcp_servers.dovre.args=") && JSON.parse(a.slice("mcp_servers.dovre.args=".length)).at(-1) === tools.keyFile));
+  assert.deepEqual(await withTools("agy"), ["agy", "--prompt-interactive", "Do it"]);
+  block.label = "";
+  launches.length = 0;
+  await bridge.interactive(repo, cwd, { kind: "task", id: "T-4", prompt: "Do it", agent: "claude", tools: { ...tools, cli: true } });
+  assert.deepEqual(launches[0], ["claude", "Do it"], "its command says nothing of the tools");
+  assert.deepEqual(env, [`DOVRE_MCP_URL=${tools.url}`, `DOVRE_MCP_TOKEN_FILE=${tools.keyFile}`]);
 
   const github = rexBridge({ codeDir: dir, owners: "ACME", session: "work", run });
   await assert.rejects(github.interactive(repo, cwd, { kind: "session", agent: "claude" }), /no approved checkout/);
