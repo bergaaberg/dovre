@@ -271,13 +271,18 @@ function fakeRex() {
     there: [{ id: WORK, label: "work" }, { id: PLAY, label: "<b>play</b>" }],
     /** What the panes in the other sessions are called. */
     others: [] as string[],
+    /** The session those in `panes` are in. */
+    here: WORK,
+    slow: 0,
     choices: async () => {
+      if (rex.slow) await new Promise((r) => setTimeout(r, rex.slow));
       if (rex.down) throw new Error("Rex did not answer.");
       return [...rex.there];
     },
-    labels: async () => {
+    allPanes: async () => {
       if (rex.down) throw new Error("Rex did not answer.");
-      return [...panes.map((p) => p.rexLabel!), ...rex.others];
+      const named = (id: string) => (label: string) => ({ label, session: rex.there.find((s) => s.id === id)! });
+      return [...panes.map((p) => p.rexLabel!).map(named(rex.here)), ...rex.others.map(named(rex.here === WORK ? PLAY : WORK))];
     },
     sessions: async (unread?: (p: UnreadPane) => void) => {
       if (rex.down) throw new Error("Rex did not answer.");
@@ -437,18 +442,83 @@ test("agents: changing the Rex session doesn't let go of a task whose agent is i
 
   bridge.others.push(bridge.panes.pop()!.rexLabel!);
   await choose(d, PLAY);
+  bridge.here = PLAY;
   at += 120_000;
   const settle = async () => { await d.host.refresh("agents"); await d.host.refresh("tasks"); };
   await settle();
   assert.ok(!offered(), "its agent is still at it");
-  const { labels } = bridge;
+  const { allPanes } = bridge;
   bridge.others.length = 0;
-  bridge.labels = async () => { throw new Error("Rex did not answer."); };
+  bridge.allPanes = async () => { throw new Error("Rex did not answer."); };
   await settle();
   assert.ok(!offered(), "not knowing isn't being gone");
-  bridge.labels = labels;
+  bridge.allPanes = allPanes;
   await settle();
   assert.ok(offered(), "let go once its pane is gone everywhere");
+});
+
+test("agents: handed back in one Rex session, a task isn't given to a second agent in another", async (t) => {
+  let at = Date.parse("2026-12-30T10:00:00Z");
+  const bridge = fakeRex();
+  const d = await start(t, { rex: { agents: ["claude", "codex"], bridge }, now: () => at });
+  await choose(d, WORK);
+  await d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mend", field_kind: "task", field_priority: "normal", field_repo: "acme/shop" });
+  const settle = async () => { await d.host.refresh("agents"); await d.host.refresh("tasks"); };
+  const go = async (harness = "claude") => {
+    const a = d.host.current().get("packs tasks show T-1")!.actions?.find((x) => x.op === "tasks.start_agent");
+    return a ? decodeURIComponent((await d.act({ command: "packs tasks show T-1", actionId: a.id, op: a.op, version: a.version, field_harness: harness })).headers.get("location")!).replaceAll("+", " ") : "not offered";
+  };
+  assert.match(await go(), /act=ok/);
+  const handBack = async () => { await d.db.prepare("UPDATE tasks_runs SET status = 'handed-off'").run(); await settle(); };
+  await handBack();
+
+  bridge.others.push(bridge.panes.pop()!.rexLabel!);
+  await choose(d, PLAY);
+  bridge.here = PLAY;
+  for (const harness of ["claude", "codex"]) assert.match(await go(harness), /act=err.*claude still has T-1 open in the Rex session work\. Go on there, or close it first/);
+  const { allPanes } = bridge;
+  bridge.allPanes = async () => { throw new Error("Rex did not answer."); };
+  assert.match(await go(), /act=err.*couldn't say whether an agent has this open/);
+  bridge.allPanes = allPanes;
+  assert.equal(bridge.opened.length, 1);
+
+  bridge.others.length = 0;
+  assert.match(await go("codex"), /act=ok/, "closed there, it can be started here");
+  // Another agent's pane for the same task doesn't keep this run going.
+  bridge.others.push("Dovre shop · task-T-1 · claude [0123456789ab]");
+  bridge.panes.length = 0;
+  at += 120_000;
+  await settle();
+  assert.equal((await d.db.prepare("SELECT status FROM tasks_runs").first<{ status: string }>())!.status, "done");
+});
+
+test("agents: with more Rex sessions than a list holds, one is written by its name", async (t) => {
+  const bridge = fakeRex();
+  for (let i = 0; i < 30; i++) bridge.there.push({ id: `session:${i}`, label: i > 27 ? "twin" : `n${i}` });
+  const d = await start(t, { rex: { agents: ["claude"], bridge } });
+  const page = async () => (await d.get("/?q=packs+agents")).text();
+  assert.match(await page(), /Rex session[^]*<input[^>]*name="field_session"/);
+  assert.doesNotMatch(await choose(d, "nope"), /act=ok/);
+  assert.match(decodeURIComponent(await choose(d, "twin")).replaceAll("+", " "), /more than one session with that name/);
+  assert.match(await choose(d, "n25"), /act=ok/);
+  assert.match(await page(), /<dd[^>]*>n25</);
+  assert.match(await choose(d, "session:29"), /act=ok/);
+  bridge.there.length = 3;
+  assert.match(await page(), /<select[^>]*name="field_session"/);
+});
+
+test("agents: the page doesn't wait for a slow Rex, and follows once it has answered", async (t) => {
+  const bridge = fakeRex();
+  const d = await start(t, { rex: { agents: ["claude"], bridge } });
+  bridge.slow = 1500;
+  bridge.there.push({ id: "session:late", label: "opened late" });
+  const began = Date.now();
+  const page = async () => (await d.get("/?q=packs+agents")).text();
+  assert.doesNotMatch(await page(), /opened late/);
+  assert.ok(Date.now() - began < 1300);
+  bridge.slow = 0;
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.match(JSON.stringify(d.host.current().get("packs agents")!.actions), /opened late/);
 });
 
 test("Git history that can't be read shows as failed, and a repo before its first commit as empty", async (t) => {

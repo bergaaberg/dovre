@@ -3,7 +3,7 @@
  * handing one a task. The bridge chooses every command and folder; a page only picks among them.
  */
 import { realpath } from "node:fs/promises";
-import { type InteractiveTask, type rexBridge, type RexSessionName, takesTools } from "../bridge/rex.ts";
+import { type InteractiveTask, type RexPaneName, type rexBridge, type RexSessionName, takesTools } from "../bridge/rex.ts";
 import type { UnreadPane } from "../bridge/rex-activity.ts";
 import type { ActionInput, ActionResult } from "./actions.ts";
 import { type AgentHarness, type AgentSessionRecord, mapRexSessionRecord, type RexChoice, rexName } from "./agents.ts";
@@ -13,7 +13,7 @@ import type { RexSessionChoice } from "./rex-session.ts";
 import type { RunKeys } from "./run-keys.ts";
 import { type RexLaunchRequest, taskLabel, type TasksStore } from "./tasks.ts";
 
-export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "sessions" | "choices" | "labels">;
+export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "sessions" | "choices" | "allPanes">;
 
 /** How long a pane may take to show up before its task counts as let go. */
 const GRACE = 90_000;
@@ -27,6 +27,8 @@ const targetOf = (label?: string) => {
   return { intent: kind as "issue" | "review", targetRef: `#${id}` };
 };
 
+const isFor = (p: RexPaneName, task: string, repo: string) => targetOf(p.label).targetRef === task && LABEL.exec(p.label)![1]!.toLowerCase() === shortName(repo);
+
 const shortName = (repo: string) => repo.split("/")[1]?.toLowerCase();
 
 const record = (raw: Parameters<typeof mapRexSessionRecord>[0], label?: string): AgentSessionRecord => {
@@ -38,6 +40,8 @@ const record = (raw: Parameters<typeof mapRexSessionRecord>[0], label?: string):
   };
 };
 
+/** How long the Agents page waits for Rex before it shows what Rex said last. */
+const PATIENCE = 500;
 const NOT_CHOSEN = "Choose a Rex session on the Agents page first.";
 
 const why = (err: unknown) => (err instanceof Error ? err.message : "Rex did not answer.");
@@ -53,6 +57,8 @@ export function createLocalAgents(o: {
   viewer: string;
   /** Dovre's tools for an agent on a task (`agent-tools.ts`). */
   tools: { url: string; keys: RunKeys; cli?: boolean };
+  /** Rex told of other sessions after the page had stopped waiting, so what's open should follow. */
+  changed: () => void;
   now: () => number;
 }) {
   const { keys } = o.tools;
@@ -74,11 +80,11 @@ export function createLocalAgents(o: {
   /** A task is let go when the pane its agent ran in is gone, so it can be started again. */
   async function settle(sessions: readonly AgentSessionRecord[], unread: readonly UnreadPane[]) {
     const { tasks, runs } = await o.tasks.list(o.viewer);
-    let everywhere: Promise<string[] | undefined> | undefined;
+    let everywhere: Promise<RexPaneName[] | undefined> | undefined;
     /** Its pane may be in a session chosen before this one. Undefined when Rex couldn't say. */
-    const open = async (label: string, repo: string) => {
-      const labels = await (everywhere ??= o.bridge.labels().catch(() => undefined));
-      return labels?.some((l) => targetOf(l).targetRef === label && LABEL.exec(l)![1]!.toLowerCase() === shortName(repo));
+    const open = async (label: string, repo: string, agent: string) => {
+      const panes = await (everywhere ??= o.bridge.allPanes().catch(() => undefined));
+      return panes?.some((p) => isFor(p, label, repo) && LABEL.exec(p.label)![4] === agent);
     };
     for (const run of runs) {
       if (run.status !== "starting" && run.status !== "running") continue;
@@ -89,7 +95,7 @@ export function createLocalAgents(o: {
       if (unread.some((p) => targetOf(p.label).targetRef === label && LABEL.exec(p.label!)![1]!.toLowerCase() === shortName(run.repo))) continue;
       const here = sessions.some((s) => s.targetRef === label && s.repo === run.repo.toLowerCase());
       const status = here ? "running" : o.now() - (run.startedAt ?? 0) > GRACE ? "done" : run.status;
-      if (status === "done" && (await open(label, run.repo)) !== false) continue;
+      if (status === "done" && (await open(label, run.repo, run.agent)) !== false) continue;
       // It may have been handed back while Rex was answering.
       if (status === run.status || !(await o.tasks.moveRun(task.id, [run.status], status))) continue;
       if (status !== "done") continue;
@@ -125,9 +131,16 @@ export function createLocalAgents(o: {
     }
   }
 
-  /** `fresh`: asks Rex again, and says what it said last when it doesn't answer. */
-  async function choice(fresh = false): Promise<RexChoice> {
-    if (fresh) choices = await o.bridge.choices().catch(() => choices);
+  let asking: Promise<void> | undefined;
+  /** Asks Rex which sessions there are. What it said last stands when it doesn't answer. */
+  const ask = () => (asking ??= o.bridge.choices().then((now) => { choices = now; }, () => {}).finally(() => { asking = undefined; }));
+  /** For the page, which doesn't wait long. */
+  async function choice(): Promise<RexChoice> {
+    const before = JSON.stringify(choices);
+    let late = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const asked = ask().then(() => { if (late && JSON.stringify(choices) !== before) o.changed(); });
+    await Promise.race([asked, new Promise<void>((done) => { timer = setTimeout(() => { late = true; done(); }, PATIENCE); })]);
+    clearTimeout(timer);
     return shown();
   }
   function shown(): RexChoice {
@@ -135,6 +148,19 @@ export function createLocalAgents(o: {
     const called = chosen?.label ? choices.filter((s) => s.label === chosen.label) : [];
     const there = chosen && (choices.find((s) => s.id === chosen.id) ?? (called.length === 1 ? called[0] : undefined));
     return { choices, ...(chosen ? { chosen: there ?? chosen, gone: !there } : {}) };
+  }
+
+  /** Why a task can't be started here: an agent has it open in a session chosen before this one. */
+  async function openElsewhere(task: string, repo: string): Promise<string | undefined> {
+    try {
+      const panes = await o.bridge.allPanes();
+      await ask();
+      const here = shown().chosen?.id;
+      const pane = panes.find((p) => p.session.id !== here && isFor(p, task, repo));
+      return pane && `${LABEL.exec(pane.label)![4]} still has ${task} open in the Rex session ${rexName(pane.session)}. Go on there, or close it first.`;
+    } catch {
+      return "Rex couldn't say whether an agent has this open already. Try again.";
+    }
   }
 
   const harnessOf = (name: string | undefined) => o.installed.find((h) => h === name);
@@ -146,9 +172,11 @@ export function createLocalAgents(o: {
     shown,
     async act(input: ActionInput, active: CheckoutTarget | undefined): Promise<ActionResult> {
       if (input.op === "agents.session") {
-        const { choices: now } = await choice(true);
-        const picked = now.find((s) => s.id === input.fields.session);
-        if (!picked) return { ok: false, message: "That Rex session is gone." };
+        await ask();
+        const wanted = (input.fields.session ?? "").trim();
+        const called = choices.filter((s) => rexName(s) === wanted);
+        const picked = choices.find((s) => s.id === wanted) ?? (called.length === 1 ? called[0] : undefined);
+        if (!picked) return { ok: false, message: called.length ? "Rex has more than one session with that name. Write its id instead." : "Rex has no such session now." };
         await o.session.set(picked);
         return { ok: true, message: `Agents now run in ${rexName(picked)}.` };
       }
@@ -172,6 +200,8 @@ export function createLocalAgents(o: {
       const agent = harnessOf(req.harness);
       if (!agent) return { ok: false, message: "That agent isn't installed here." };
       const task = { kind: "task" as const, id: taskLabel(req.task.id, req.task.kind), prompt: req.prompt, agent };
+      const elsewhere = await openElsewhere(task.id, req.repo);
+      if (elsewhere) return { ok: false, message: elsewhere };
       const still = `${agent} still has ${task.id} open in Rex. Tell it there what's next.`;
       if (!o.tools.cli && !takesTools(agent)) {
         const res = await open(req.repo, task);

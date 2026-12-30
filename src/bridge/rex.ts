@@ -52,6 +52,8 @@ const run: Run = async (bin, args, cwd) => {
 };
 
 export type RexSessionName = { id: string; label: string };
+/** What a pane is called, and the session it's in. */
+export type RexPaneName = { label: string; session: RexSessionName };
 
 /** `session`: its name or id. As a function, what to look for now, the first that's there: none is nothing chosen. */
 export function rexBridge(o: { codeDir: string; owners: string; session: string | (() => readonly string[]); client?: string; host?: string; run?: Run }) {
@@ -235,14 +237,16 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string 
   /** The sessions there are to choose from. */
   const choices = async (): Promise<RexSessionName[]> =>
     (await named(await realpath(o.codeDir))).map((s) => ({ id: s.session_id, label: s.label ?? "" }));
-  /** What the panes are called in every session, not only the chosen one. Throws when one can't be read. */
-  const labels = async (): Promise<string[]> => {
+  /** The panes in every session, not only the chosen one. Throws when one can't be read. */
+  const allPanes = async (): Promise<RexPaneName[]> => {
     const root = await realpath(o.codeDir);
-    const lists = await Promise.all((await named(root)).map(async (s) =>
-      (JSON.parse(await rex(root, "block", "ls", "-s", s.session_id, "--json")) as { blocks?: { label?: string }[] | null }).blocks ?? []));
-    return lists.flat().flatMap((b) => (b.label ? [b.label] : []));
+    const lists = await Promise.all((await named(root)).map(async (s) => {
+      const { blocks } = JSON.parse(await rex(root, "block", "ls", "-s", s.session_id, "--json")) as { blocks?: { label?: string }[] | null };
+      return (blocks ?? []).flatMap((b) => (b.label ? [{ label: b.label, session: { id: s.session_id, label: s.label ?? "" } }] : []));
+    }));
+    return lists.flat();
   };
-  return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list(), interactive, sessions, choices, labels });
+  return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list(), interactive, sessions, choices, allPanes });
 }
 
 export type Agent = "claude" | "codex" | "agy";

@@ -207,7 +207,7 @@ test("the bridge works for another code host, and with Windows programs", async 
   await bridge.interactive(repo, cwd, { kind: "issue", number: 3, agent: "claude" });
   assert.match(launches[0]![1]!, /https:\/\/acme\.ghe\.com\/acme\/shop\/issues\/3\b/);
   assert.equal(selected, `session_id=${session}`, "the Windows app comes to the front");
-  assert.deepEqual([await bridge.choices(), await bridge.labels()], [[{ id: session, label: "work" }], [block.label]]);
+  assert.deepEqual([await bridge.choices(), await bridge.allPanes()], [[{ id: session, label: "work" }], [{ label: block.label, session: { id: session, label: "work" } }]]);
   let wanted = [session, "old name"];
   const chosen = rexBridge({ codeDir: dir, owners: "ACME", host: "acme.ghe.com", session: () => wanted, run });
   assert.equal((await chosen.sessions()).length, 1, "renamed, it's found by its id");

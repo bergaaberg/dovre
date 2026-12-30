@@ -9,7 +9,7 @@ import { logAction } from "../../actions/deploys.ts";
 import type { InteractiveTask, RexSessionName } from "../../bridge/rex.ts";
 import type { D1 } from "../../db.ts";
 import { owns } from "../../owners.ts";
-import type { ActionDescriptor, TableRow } from "../blocks.ts";
+import { type ActionDescriptor, BLOCK_LIMITS, type TableRow } from "../blocks.ts";
 import type { Pack, Entry } from "../pack.ts";
 import { plain } from "../pack-ui.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
@@ -111,20 +111,28 @@ export const rexName = (s: RexSessionName) => plain(s.label, 80).trim() || plain
 export function sessionAction({ choices, chosen, gone }: RexChoice): ActionDescriptor | undefined {
   if (!choices.length) return undefined;
   const twice = (s: RexSessionName) => choices.filter((c) => rexName(c) === rexName(s)).length > 1;
+  // More than a list has room for: then its name is written, so each of them can still be chosen.
+  const many = choices.length > BLOCK_LIMITS.maxActionOptions;
   return {
     id: "rex-session",
     op: "agents.session",
     label: chosen ? "Change Rex session" : "Choose Rex session",
-    question: "Which Rex session should agents run in?",
+    question: many ? `Rex has ${choices.length} sessions. Which one should agents run in?` : "Which Rex session should agents run in?",
     writeKind: "agents.session",
     version: "session",
     ...(chosen && !gone ? {} : { tone: "accent" as const }),
-    fields: [{
+    fields: [many ? {
+      name: "session",
+      label: "Rex session",
+      kind: "text",
+      required: true,
+      placeholder: "Its name or id",
+    } : {
       name: "session",
       label: "Rex session",
       kind: "select",
       defaultValue: chosen && !gone ? chosen.id : choices[0]!.id,
-      options: choices.slice(0, 50).map((s) => ({ value: s.id, label: twice(s) ? `${rexName(s)} (${s.id.slice(-6)})` : rexName(s) })),
+      options: choices.map((s) => ({ value: s.id, label: twice(s) ? `${rexName(s)} (${s.id.slice(-6)})` : rexName(s) })),
     }],
   };
 }

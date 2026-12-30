@@ -32,7 +32,7 @@ async function begin(t: TestContext, more: Partial<LocalOptions> = {}, toolsCli?
   const bridge: AgentBridge & { down: boolean; meanwhile?: () => Promise<unknown> } = {
     down: false,
     choices: async () => [{ id: "session:1", label: "work" }],
-    labels: async () => panes.map((p) => p.rexLabel!),
+    allPanes: async () => panes.map((p) => ({ label: p.rexLabel!, session: { id: "session:1", label: "work" } })),
     sessions: async () => {
       const seen = [...panes];
       await bridge.meanwhile?.();

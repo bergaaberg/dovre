@@ -169,7 +169,7 @@ test("a step that isn't one, a task that isn't theirs and a repo from elsewhere 
 
 test("an agent is started once, from the page, and the task moves to doing", async (t) => {
   const opened: { repo: string; prompt?: string }[] = [];
-  const bridge = { choices: async () => [{ id: "session:1", label: "work" }], labels: async () => [], sessions: async () => [], interactive: async (repo: string, _cwd: string, it: { prompt?: string }) => { await new Promise((r) => setTimeout(r, 20)); opened.push({ repo, prompt: it.prompt }); } };
+  const bridge = { choices: async () => [{ id: "session:1", label: "work" }], allPanes: async () => [], sessions: async () => [], interactive: async (repo: string, _cwd: string, it: { prompt?: string }) => { await new Promise((r) => setTimeout(r, 20)); opened.push({ repo, prompt: it.prompt }); } };
   const d = await start(t, { rex: { agents: ["claude"], bridge: bridge as unknown as NonNullable<LocalOptions["rex"]>["bridge"] } });
   const a = await d.add("Mend the till", { repo: "acme/shop" }, { subtasks: ["Find it"] });
   const early = await d.ask("start", { id: a.id, agent: "claude" });

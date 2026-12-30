@@ -178,6 +178,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
         tasks,
         viewer: ME,
         tools: { url: `${origin}/mcp`, keys, cli: Boolean(toolsCli) },
+        changed: () => void host.refresh("agents").catch((err) => log(`Agents: ${err instanceof Error ? err.message : String(err)}`)),
         now,
       })
     : undefined;
@@ -217,7 +218,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     loadSessions: agents?.load,
     rexAgents: agents?.installed,
     rexControlEnabled: Boolean(agents?.installed.length),
-    ...(agents ? { rexSession: { shown: agents.shown, fresh: () => agents.choice(true) } } : {}),
+    ...(agents ? { rexSession: { shown: agents.shown, fresh: agents.choice } } : {}),
     refreshMs: opts.refreshMs ?? 0,
     timeZone: opts.timeZone,
     label: opts.label ?? (setup ? "No repos yet" : undefined),
