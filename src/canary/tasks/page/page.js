@@ -265,10 +265,16 @@ export default async function mount({ root, call, signal, onChange, motion }) {
   }
   const agentNow = () => (S.agents.includes(kept.agent) ? kept.agent : S.agents[0]);
   const agentName = (a) => AGENTS[a] ?? a;
+  const begun = new Set();
   async function start(id) {
-    await flush();
-    const answer = await ask("start", { id, agent: agentNow() }, { text: (a) => a.message });
-    if (answer) redraw(true);
+    // A second press while the first is on its way would only hear that an agent is on it already.
+    if (begun.has(id)) return;
+    begun.add(id);
+    try {
+      await flush();
+      const answer = await ask("start", { id, agent: agentNow() }, { text: (a) => a.message });
+      if (answer) redraw(true);
+    } finally { begun.delete(id); }
   }
 
   // The list and the board
@@ -460,12 +466,16 @@ export default async function mount({ root, call, signal, onChange, motion }) {
     clearTimeout(saver);
     for (const [key, d] of [...kept.drafts]) if (mayKeep(d)) await save(key);
   }
-  /** On the way out, when nobody's left to hear the answer. */
+  /** On the way out. What isn't taken, or gets no answer, is there again when the person comes back. */
   function lastWords() {
-    const steps = [...kept.drafts.values()].filter((d) => mayKeep(d) && d.text !== d.was).map((d) => stepFor(d));
-    if (!steps.length) return;
-    kept.drafts.clear();
-    for (const step of steps) void fetch("/call/tasks/change", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ steps: [step] }) }).catch(() => {});
+    for (const [key, d] of [...kept.drafts]) {
+      if (d.clash) continue;
+      kept.drafts.delete(key);
+      if (!mayKeep(d) || d.text === d.was) continue;
+      const back = (clash) => { if (!kept.drafts.has(key)) kept.drafts.set(key, { ...d, clash }); };
+      void fetch("/call/tasks/change", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ steps: [stepFor(d)] }) })
+        .then((r) => r.text()).then((text) => { const { ok, message } = JSON.parse(text.split("\n")[0]).value; if (!ok) back(message); }).catch(() => back());
+    }
   }
   on(window, "pagehide", lastWords);
   signal.addEventListener("abort", () => { clearTimeout(saver); clearTimeout(toastTimer); cancelAnimationFrame(frame); kept.line = refs.line.value; lastWords(); });
@@ -738,4 +748,8 @@ export default async function mount({ root, call, signal, onChange, motion }) {
   signal.addEventListener("abort", () => size.disconnect());
   redraw();
   reading();
+  // Written before the person left, and not saved then.
+  void flush();
+  const unsaved = [...kept.drafts.values()].find((d) => d.clash && byId(d.id));
+  if (unsaved) toast(`What you wrote in ${quoted(byId(unsaved.id))} isn't saved. Open it to choose.`);
 }
