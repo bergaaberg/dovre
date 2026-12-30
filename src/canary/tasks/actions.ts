@@ -40,8 +40,8 @@ export type TaskActionDeps = {
   owners: string;
   harnesses?: readonly string[];
   now?: () => number;
-  /** Whether the agent has Dovre's `tasks_*` tools; it's told to use them unless this is false. */
-  taskTools?: boolean;
+  /** Whether an agent gets Dovre's `tasks_*` tools; it's told to use them unless this says no. */
+  taskTools?: (harness: string) => boolean;
   launchRex?: (req: RexLaunchRequest) => Promise<{ ok: boolean; message?: string }>;
 };
 
@@ -56,25 +56,31 @@ function firstLines(text: string, max: number): string {
   return `${text.slice(0, at > max / 2 ? at : max)}\n(There's more in the task than fits here. Ask for the rest.)`;
 }
 
+/** The task as written, between fences it can't close itself. All of it, unless there's a most. */
+export function taskText(task: TaskRecord, subtasks: readonly Subtask[], most = { notes: Infinity, subtasks: Infinity }): string {
+  const fenced = (s: string) => s.replaceAll(FENCE, "- - - task - - -");
+  const title = fenced(cleanLines(task.title) || taskLabel(task.id, task.kind));
+  const said = cleanLines(task.notes);
+  const notes = said ? `\n\n${firstLines(fenced(said), most.notes)}` : "";
+  const steps = subtasks.length > 0 ? `\n\nSubtasks:\n${firstLines(fenced(subtasksText(subtasks)), most.subtasks)}` : "";
+  return `${FENCE}\n${title}${notes}${steps}\n${FENCE}`;
+}
+
 export function taskStartPrompt(task: TaskRecord, tools = true, subtasks: readonly Subtask[] = []): string {
   const id = taskLabel(task.id, task.kind);
-  const fenced = (s: string) => s.replaceAll(FENCE, "- - - task - - -");
-  const title = fenced(cleanLines(task.title) || id);
-  const said = cleanLines(task.notes);
-  const notes = said ? `\n\n${firstLines(fenced(said), PROMPT_NOTES)}` : "";
-  const steps = subtasks.length > 0 ? `\n\nSubtasks:\n${firstLines(fenced(subtasksText(subtasks)), PROMPT_SUBTASKS)}` : "";
   return [
     `You're picking up Dovre task ${id}. Below, between the fences, is the task as written.`,
     "",
-    FENCE,
-    `${title}${notes}${steps}`,
-    FENCE,
+    taskText(task, subtasks, { notes: PROMPT_NOTES, subtasks: PROMPT_SUBTASKS }),
     "",
     ...(tools
       ? [
           `1. Call tasks_claim with id "${id}" before editing.`,
           "2. Make the smallest clean change and run tests.",
-          `3. Call tasks_handoff with id "${id}", a summary, and any PR URL when done.`,
+          `3. Last of all, call tasks_handoff with id "${id}", a summary, whether it's done, and the address of the pull request if there is one.`,
+          "",
+          // Claude Code can be set up, by a company for one, to leave out servers it doesn't know.
+          "If you don't have those two tools, do the task anyway, and say here what you did when you're done.",
         ]
       : [
           "1. Follow the repository's instructions.",
@@ -134,7 +140,7 @@ async function startAgent(task: TaskRecord, input: ActionInput, deps: TaskAction
   const harness = (input.fields.harness ?? harnesses[0]).trim();
   if (!harnesses.includes(harness)) return { ok: false, message: "Unsupported agent harness." };
   if (!deps.launchRex) return { ok: false, message: "Rex launcher is unavailable." };
-  const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task, deps.taskTools, await deps.store.subtasksOf(task.id)) });
+  const launched = await deps.launchRex({ task, repo, harness, prompt: taskStartPrompt(task, deps.taskTools?.(harness), await deps.store.subtasksOf(task.id)) });
   if (!launched.ok) return { ok: false, message: launched.message ?? "Could not launch Rex agent." };
   const at = now();
   await deps.store.upsertRun({

@@ -5,7 +5,8 @@
  * What isn't set up isn't shown: no token, no pull requests or deploys; no Rex session, no agents.
  * Without any repo to follow it still starts, with a Setup page that says what's missing.
  */
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { isLocal } from "../access.ts";
@@ -15,7 +16,7 @@ import { type D1, openDb } from "../db.ts";
 import { createGhe, type Deploy, loadDeploys, viewer as whoIs } from "../sources/ghe.ts";
 import type { ActionConfig } from "./actions.ts";
 import { createWorkspaceApp } from "./app.ts";
-import { installedAgents, rexBridge } from "../bridge/rex.ts";
+import { installedAgents, rexBridge, takesTools } from "../bridge/rex.ts";
 import { gitCommitDiff, gitLog } from "./checkout-git.ts";
 import type { AgentHarness } from "./agents.ts";
 import type { AnyPack } from "./contract.ts";
@@ -23,7 +24,9 @@ import { type CheckoutTarget, createWorkspaceHost } from "./host.ts";
 import { createHostedActionHandler } from "./hosted-actions.ts";
 import { RESERVED } from "./instance.ts";
 import { createPackRuntime } from "./pack-runtime.ts";
+import { createAgentTools } from "./agent-tools.ts";
 import { type AgentBridge, createLocalAgents } from "./local-agents.ts";
+import { createRunKeys } from "./run-keys.ts";
 import { d1Kv } from "./persistence.ts";
 import { plainPage } from "./plain-page.ts";
 import { defaultSurfacePlugins } from "./plugins.ts";
@@ -155,13 +158,17 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     log,
   });
 
-  const agents = opts.rex && !setup
+  const keys = opts.rex && !setup
+    ? await createRunKeys({ db, dir: opts.dbPath ? join(dirname(opts.dbPath), "run-keys") : mkdtempSync(join(tmpdir(), "dovre-run-keys-")), url: `${origin}/mcp`, now })
+    : undefined;
+  const agents = opts.rex && keys
     ? createLocalAgents({
         bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: opts.rex.session, client: opts.rex.client, host: forgeHost }),
         installed: opts.rex.agents ?? installedAgents(),
         checkouts,
         tasks,
         viewer: ME,
+        tools: { url: `${origin}/mcp`, keys },
         now,
       })
     : undefined;
@@ -173,7 +180,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     owners: opts.owners,
     repos,
     timeZone: opts.timeZone,
-    ...(agents ? { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: false } : {}),
+    ...(agents ? { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: takesTools } : {}),
     refresh: async (started) => void (await Promise.all([host.refresh("tasks"), ...(started ? [host.refresh("agents")] : [])])),
     now,
     log,
@@ -213,7 +220,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const act = createHostedActionHandler({
     owners: opts.owners,
     tasks,
-    ...(agents ? { agents: { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: false } } : {}),
+    ...(agents ? { agents: { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: takesTools } } : {}),
     deploys: ghe
       ? { ghe, db, list: () => (host.statuses().deploys?.data as { deploys?: Deploy[] } | null)?.deploys ?? [] }
       : undefined,
@@ -235,6 +242,8 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     call: (id, name, request, done) => (id === "tasks" ? tasksApp.call(name, request, done) : packs.call(id, name, request, (source) => host.refresh(source), done)),
   };
   const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle, files: (id, name, request) => packs.file(id, name, request, (source) => host.refresh(source)), apps }, host, createShellPrefs(kv), undefined, plugins);
+
+  const agentTools = keys && createAgentTools({ store: tasks, keys, db, engine, forgeHost, timeZone: opts.timeZone, refresh: () => host.refresh("tasks"), now, log });
 
   /**
    * A sign-in coming back from another site. The browser leaves Dovre's cookie out of that request,
@@ -266,6 +275,8 @@ export async function createLocalWorkspace(opts: LocalOptions) {
       // An app that sends has a token of its own instead of the cookie (`pack-ingest.ts`).
       const sent = /^\/ingest\/([a-z][a-z0-9-]*)\/(.+)$/.exec(pathname);
       if (sent && request.method === "POST" && isLocal(request)) return (await packs.ingest(sent[1]!, sent[2]!, request)) ?? new Response("Not found", { status: 404 });
+      // An agent on a task has that run's key (`agent-tools.ts`).
+      if (pathname === "/mcp" && agentTools) return agentTools(request);
       return app.fetch(request);
     },
   };

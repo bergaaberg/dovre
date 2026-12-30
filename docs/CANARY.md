@@ -126,6 +126,27 @@ the list and the board. Terminal, the CLI, a hosted Dovre and a task's own page 
 - With single keys on, `n` is a new task, `/` finds, `j` and `k` move, `s` opens the subtasks, `p` changes the
   priority, `d` is done, `x` ticks several, `b` is the board and `z` undoes. Ctrl K still searches all of Dovre.
 
+### An agent reports back
+
+An agent started on a task gets a few tools from Dovre, over MCP at `POST /mcp` on this machine
+(`src/canary/agent-tools.ts`). A hosted Dovre doesn't have them.
+
+- `tasks_claim` says it has taken the task, and gives it all of the text. `tasks_handoff` hands it back with a
+  summary, whether it's done, and a pull request in the task's repo. The task then waits under **Needs you**. Only
+  a person closes it.
+- It can also list, search and open tasks, but never a private one, not even yours.
+- Each run has its own key, which can write to that run's task only. It stops working when the task is handed
+  back, when the session closes, or when another run starts. Dovre keeps its hash (`src/canary/run-keys.ts`).
+- The key is in a file in `run-keys` beside the database, and Dovre deletes the file when the key is first used.
+  It's never in the command or the environment, since Rex saves both. A program running as you could still read
+  the file before that, or the agent's memory after. With the key it could read your shared tasks and hand back
+  that one task.
+- The log says which tool was called and for which task, never what was sent or answered.
+
+Claude Code and Codex get the tools. Agy can't be given a server for one session, so it's asked to say what it
+did where it runs. The same goes for a Claude Code whose company settings leave out servers they don't list: it
+warns that the server is blocked, and the task stays with the agent until its session closes.
+
 ## Inspect a record
 
 Open a task, session, deployment or pull request. Wide screens keep the related records beside the

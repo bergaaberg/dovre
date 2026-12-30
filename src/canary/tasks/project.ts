@@ -243,10 +243,12 @@ export function tasksPack(input: TasksProjectionInput): Pack {
         ? [{
             kind: "properties" as const,
             title: "Activity",
-            fields: events.map((e) => {
+            fields: events.flatMap((e) => {
               const other = e.about === null ? undefined : byId.get(e.about);
               const about = other && taskLabel(other.id, other.kind);
-              return { label: when.format(e.at), value: sanitizeTaskText(`${e.text}${about ? ` ${about}` : ""}`, 400, "—"), ...(about ? { command: `packs tasks show ${about}` } : {}) };
+              // What an agent says when it hands a task back can be longer than one field holds.
+              const parts = sanitizeTaskText(`${e.text}${about ? ` ${about}` : ""}`, 1200, "—").match(/.{1,400}(?:\s|$)|.{400}/g)!;
+              return parts.map((value, i) => ({ label: i ? "…" : when.format(e.at), value: value.trim(), ...(about ? { command: `packs tasks show ${about}` } : {}) }));
             }),
           }]
         : []),
@@ -267,6 +269,7 @@ export function tasksPack(input: TasksProjectionInput): Pack {
       ...(t.assignee ? [{ label: "Assignee", value: sanitizeTaskText(t.assignee, 120, "—") }] : []),
       { label: "Visibility", value: t.private ? "Private" : "Shared" },
       { label: "Run", value: run ? `${run.status}${run.agent ? ` · ${sanitizeTaskText(run.agent, 40)}` : ""}` : "None" },
+      ...(run && /^https:\/\//.test(run.pr) ? [{ label: "Pull request", value: `#${/\/pull\/(\d+)/.exec(run.pr)?.[1] ?? "—"}`, url: run.pr }] : []),
     ];
     return {
       id: lbl,

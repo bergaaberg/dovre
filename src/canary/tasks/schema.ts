@@ -40,6 +40,11 @@ export const TASKS_MIGRATIONS: readonly PackMigration[] = [
       "CREATE INDEX IF NOT EXISTS tasks_activity_task ON tasks_activity (task_id, id)",
     ].join("; "),
   },
+  {
+    // What the agents on tasks sign in with (`run-keys.ts`), as hashes.
+    id: "004_run_keys",
+    sql: "CREATE TABLE IF NOT EXISTS tasks_run_keys (id TEXT PRIMARY KEY, task_id INTEGER NOT NULL, agent TEXT NOT NULL, hash TEXT NOT NULL, made_at INTEGER NOT NULL, ended_at INTEGER)",
+  },
 ];
 
 export type TaskRow = {
