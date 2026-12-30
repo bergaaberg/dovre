@@ -1,7 +1,7 @@
 import type { Logged } from "../../actions/deploys.ts";
 import type { Hub } from "../../live.ts";
 import type { Deploy, Ghe } from "../../sources/ghe.ts";
-import type { AgentHarness, AgentSessionRecord } from "../agents.ts";
+import type { AgentHarness, AgentSessionRecord, RexChoice } from "../agents.ts";
 import type { AppsReader } from "../launchpad.ts";
 import type { AppShown } from "../pack-app.ts";
 import type { Pack, Workspace } from "../pack.ts";
@@ -49,6 +49,8 @@ export type WorkspaceHostOptions = {
   apps?: AppsReader;
   rexAgents?: readonly AgentHarness[];
   rexControlEnabled?: boolean;
+  /** The Rex session agents run in, where it's chosen on the Agents page. `fresh` asks Rex, when the page is opened. */
+  rexSession?: { shown(): RexChoice; fresh(): Promise<RexChoice> };
   timeZone?: string;
   refreshMs?: number;
   /** False on a Worker: see `createSnapshotStore`. */

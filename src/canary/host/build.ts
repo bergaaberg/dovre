@@ -8,7 +8,7 @@
 import type { Logged } from "../../actions/deploys.ts";
 import { owns } from "../../owners.ts";
 import type { Deploy } from "../../sources/ghe.ts";
-import { projectAgentPack, type AgentSessionRecord } from "../agents.ts";
+import { projectAgentPack, type AgentSessionRecord, type RexChoice } from "../agents.ts";
 import { deploysPack, deploysContributions } from "../deploys.ts";
 import { createGitHubProvider, githubContributions, githubPacks, type GitHubSnapshot } from "../github.ts";
 import { launchpadPack, type AppStatus } from "../launchpad.ts";
@@ -138,12 +138,27 @@ export async function createWorkspaceHost(opts: WorkspaceHostOptions): Promise<W
     if (statuses.agents && statuses.agents.state !== "offline") {
       addPacks(packs, "agents", () => {
         const sessions = (statuses.agents.data as AgentSessionRecord[] | null) ?? [];
-        const { pack, contribution } = projectAgentPack(sessions, {
+        const repo = activeRepo;
+        const project = (rex?: RexChoice) => projectAgentPack(sessions, {
           controlEnabled: opts.rexControlEnabled,
           harnesses: opts.rexAgents,
-          defaultRepo: activeRepo,
+          defaultRepo: repo,
+          ...(rex ? { rex } : {}),
         });
-        return [{ ...pack, contributions: contribution }];
+        const { rexSession } = opts;
+        const { pack, contribution } = project(rexSession?.shown());
+        return [{
+          ...pack,
+          contributions: contribution,
+          // A session opened in Rex a moment ago can be chosen at once.
+          ...(rexSession ? {
+            loadView: async (command, base) => {
+              if (command !== "packs agents") return undefined;
+              const { page } = project(await rexSession.fresh()).pack;
+              return { view: { ...base, blocks: page?.blocks, actions: page?.actions ?? [] } };
+            },
+          } : {}),
+        }];
       }, failures);
     }
 

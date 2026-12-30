@@ -169,9 +169,16 @@ test("a step that isn't one, a task that isn't theirs and a repo from elsewhere 
 
 test("an agent is started once, from the page, and the task moves to doing", async (t) => {
   const opened: { repo: string; prompt?: string }[] = [];
-  const bridge = { sessions: async () => [], interactive: async (repo: string, _cwd: string, it: { prompt?: string }) => { await new Promise((r) => setTimeout(r, 20)); opened.push({ repo, prompt: it.prompt }); } };
-  const d = await start(t, { rex: { session: "s", agents: ["claude"], bridge: bridge as unknown as NonNullable<LocalOptions["rex"]>["bridge"] } });
+  const bridge = { choices: async () => [{ id: "session:1", label: "work" }], allPanes: async () => [], sessions: async () => [], interactive: async (repo: string, _cwd: string, it: { prompt?: string }) => { await new Promise((r) => setTimeout(r, 20)); opened.push({ repo, prompt: it.prompt }); } };
+  const d = await start(t, { rex: { agents: ["claude"], bridge: bridge as unknown as NonNullable<LocalOptions["rex"]>["bridge"] } });
   const a = await d.add("Mend the till", { repo: "acme/shop" }, { subtasks: ["Find it"] });
+  const early = await d.ask("start", { id: a.id, agent: "claude" });
+  assert.equal(early.ok, false);
+  assert.match(JSON.stringify(early), /Choose a Rex session on the Agents page first/);
+  await d.fetch(new Request(`${ORIGIN}/act`, {
+    method: "POST", headers: { cookie: "dovre_canary=secret", origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ command: "packs agents", actionId: "rex-session", op: "agents.session", version: "session", field_session: "session:1" }),
+  }));
   const none = await d.add("No repo"), own = await d.add("Private", { repo: "acme/shop" }, { private: true });
   assert.deepEqual((await d.change()).state.agents, ["claude"]);
   for (const input of [{ id: none.id, agent: "claude" }, { id: own.id, agent: "claude" }, { id: a.id, agent: "rm -rf" }, { id: 99, agent: "claude" }, null]) assert.equal((await d.ask("start", input)).ok, false, JSON.stringify(input));
@@ -182,5 +189,5 @@ test("an agent is started once, from the page, and the task moves to doing", asy
   const now = task(await d.change(), a.id)!;
   assert.deepEqual([now.status, now.run?.is, now.run?.by], ["doing", "on", "claude"]);
   const log = (await d.log()).filter((l) => l.kind === "tasks.start");
-  assert.equal(log.filter((l) => !l.ok).length, 5);
+  assert.equal(log.filter((l) => !l.ok).length, 6);
 });

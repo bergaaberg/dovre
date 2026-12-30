@@ -31,6 +31,8 @@ async function begin(t: TestContext, more: Partial<LocalOptions> = {}, toolsCli?
   const lines: string[] = [];
   const bridge: AgentBridge & { down: boolean; meanwhile?: () => Promise<unknown> } = {
     down: false,
+    choices: async () => [{ id: "session:1", label: "work" }],
+    allPanes: async () => panes.map((p) => ({ label: p.rexLabel!, session: { id: "session:1", label: "work" } })),
     sessions: async () => {
       const seen = [...panes];
       await bridge.meanwhile?.();
@@ -49,9 +51,13 @@ async function begin(t: TestContext, more: Partial<LocalOptions> = {}, toolsCli?
   };
   const open = () => createLocalWorkspace({
     packs: [], owners: "acme", forgeHost: "acme.ghe.com", codeDir, token: "secret", port: 4998, engine: fake, dbPath: join(dir, "data", "d.sqlite"),
-    rex: { session: "work", agents: ["claude", "codex", "agy"], bridge, toolsCli }, now: () => clock.at, log: (l) => lines.push(l), ...more,
+    rex: { agents: ["claude", "codex", "agy"], bridge, toolsCli }, now: () => clock.at, log: (l) => lines.push(l), ...more,
   });
   let d = await open();
+  await d.fetch(new Request(`${ORIGIN}/act`, {
+    method: "POST", headers: { cookie: "dovre_canary=secret", origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ command: "packs agents", actionId: "rex-session", op: "agents.session", version: "session", field_session: "session:1" }),
+  }));
   const all = [d];
   t.after(() => {
     for (const x of all) (x.db as unknown as { close?: () => void }).close?.();
