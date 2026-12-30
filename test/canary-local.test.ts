@@ -75,7 +75,7 @@ test("without a repo to follow it starts with what it has, and says what's missi
     };
     return { d, page };
   };
-  const { d, page } = await seen({ owners: "", codeDir: join(tmpdir(), "dovre-not-there"), forgeHost: undefined, rex: { session: "work", agents: ["claude"] } });
+  const { d, page } = await seen({ owners: "", codeDir: join(tmpdir(), "dovre-not-there"), forgeHost: undefined, rex: { agents: ["claude"] } });
   const views = d.host.current();
   for (const id of ["setup", "tasks", "gate"]) assert.ok(views.has(`packs ${id}`), id);
   for (const id of ["commits", "agents", "deploys", "issues", "prs"]) assert.ok(!views.has(`packs ${id}`), id);
@@ -257,12 +257,28 @@ test("a field leads out over https, in a tab of its own, or nowhere", async (t) 
   assert.throws(() => validateFields([{ label: "a", value: "b", url: "https://example.com", command: "now" }]), /one place/);
 });
 
-/** A Rex with one session: what it's asked to open is kept, and shows up as a pane when `open`. */
+const WORK = "session:00000000-0000-0000-0000-0000000000a1";
+const PLAY = "session:00000000-0000-0000-0000-0000000000a2";
+const choose = async (d: Awaited<ReturnType<typeof start>>, session: string) =>
+  (await d.act({ command: "packs agents", actionId: "rex-session", op: "agents.session", version: "session", field_session: session })).headers.get("location")!;
+
+/** A Rex: what it's asked to open is kept, and shows up as a pane when `open`. */
 function fakeRex() {
   const opened: { repo: string; cwd: string; task: InteractiveTask }[] = [];
   const panes: Session[] = [];
   const rex = {
     opened, panes, down: false, open: true, unreadable: false,
+    there: [{ id: WORK, label: "work" }, { id: PLAY, label: "<b>play</b>" }],
+    /** What the panes in the other sessions are called. */
+    others: [] as string[],
+    choices: async () => {
+      if (rex.down) throw new Error("Rex did not answer.");
+      return [...rex.there];
+    },
+    labels: async () => {
+      if (rex.down) throw new Error("Rex did not answer.");
+      return [...panes.map((p) => p.rexLabel!), ...rex.others];
+    },
     sessions: async (unread?: (p: UnreadPane) => void) => {
       if (rex.down) throw new Error("Rex did not answer.");
       if (!rex.unreadable) return [...panes];
@@ -291,7 +307,8 @@ const pane = (n: number, repo: string, rexLabel: string): Session => {
 test("agents: starts one in the repo in front, and goes back to a pane", async (t) => {
   const bridge = fakeRex();
   bridge.panes.push(pane(9, "acme/shop", "<b>mine</b>"));
-  const d = await start(t, { rex: { session: "work", agents: ["claude"], bridge } });
+  const d = await start(t, { rex: { agents: ["claude"], bridge } });
+  assert.match(await choose(d, WORK), /act=ok/);
   const page = await (await d.get("/?q=packs+agents")).text();
   assert.match(page, /mine/, "a pane can be called anything");
   assert.doesNotMatch(page, /<b>mine|value="codex"/);
@@ -316,7 +333,8 @@ test("agents: starts one in the repo in front, and goes back to a pane", async (
 test("agents: a task goes over with its own words, once, until its pane is gone", async (t) => {
   let at = Date.parse("2026-12-28T10:00:00Z");
   const bridge = fakeRex();
-  const d = await start(t, { rex: { session: "work", agents: ["claude"], bridge }, now: () => at });
+  const d = await start(t, { rex: { agents: ["claude"], bridge }, now: () => at });
+  await choose(d, WORK);
   const make = (repo: string) => d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mend the till", field_kind: "task", field_priority: "normal", field_notes: "It sticks", field_repo: repo });
   assert.match((await make("acme/foreign")).headers.get("location")!, /act=(?!ok)/);
   assert.match((await make("acme/shop")).headers.get("location")!, /act=ok/);
@@ -360,11 +378,77 @@ test("agents: a task goes over with its own words, once, until its pane is gone"
   assert.match(await go(), /act=ok/, "let go, it can be started again");
 });
 
-test("agents: without a Rex session there are none, and without an agent none can be started", async (t) => {
-  const d = await start(t, { rex: { session: "work", agents: [], bridge: fakeRex() } });
+test("agents: without Rex there are none, and without an agent none can be started", async (t) => {
+  const d = await start(t, { rex: { agents: [], bridge: fakeRex() } });
+  await choose(d, WORK);
   assert.match(d.lines.join(), /No agents on the PATH/);
-  assert.ok(d.host.current().has("packs agents") && !d.host.current().get("packs agents")!.actions?.length);
+  assert.ok(d.host.current().has("packs agents") && !d.host.current().get("packs agents")!.actions?.some((a) => a.op === "agents.start"));
   assert.ok(!(await start(t)).host.current().has("packs agents"));
+});
+
+test("agents: the Rex session is chosen on the page, works at once and is still there after a restart", async (t) => {
+  const bridge = fakeRex();
+  const dir = mkdtempSync(join(tmpdir(), "dovre-local-db-"));
+  t.after(() => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows, while the database is open */ } });
+  const opts = { rex: { agents: ["claude" as const], bridge }, dbPath: join(dir, "d.sqlite") };
+  const d = await start(t, opts);
+  const page = async (on = d) => (await on.get("/?q=packs+agents")).text();
+  const begin = { command: "packs agents", actionId: "start-session", op: "agents.start", version: "agents", field_harness: "claude" };
+
+  const first = await page();
+  assert.match(first, /Not chosen yet/);
+  assert.match(first, /Choose Rex session/);
+  assert.doesNotMatch(first, /<b>play|Start session/);
+  assert.doesNotMatch((await d.act(begin)).headers.get("location")!, /act=ok/);
+  await d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mend", field_kind: "task", field_priority: "normal", field_repo: "acme/shop" });
+  const a = d.host.current().get("packs tasks show T-1")!.actions!.find((x) => x.op === "tasks.start_agent")!;
+  const task = await d.act({ command: "packs tasks show T-1", actionId: a.id, op: a.op, version: a.version, field_harness: "claude" });
+  assert.match(decodeURIComponent(task.headers.get("location")!).replaceAll("+", " "), /Choose a Rex session on the Agents page first/);
+  assert.equal(bridge.opened.length, 0);
+
+  const LATE = "session:00000000-0000-0000-0000-0000000000a3";
+  bridge.there.push({ id: LATE, label: "late" });
+  assert.match(await page(), /late/, "one opened in Rex just now can be chosen");
+  assert.match(await choose(d, LATE), /act=ok/);
+  assert.match(await page(), /Change Rex session/);
+  assert.match((await d.act(begin)).headers.get("location")!, /act=ok/, "without starting Dovre again");
+  assert.doesNotMatch(await choose(d, "session:nope"), /act=ok/);
+
+  bridge.there[2]!.label = "renamed";
+  const again = await start(t, opts);
+  assert.match(await page(again), /<dd[^>]*>renamed</);
+  bridge.there.pop();
+  assert.match(await page(again), /late \(not found in Rex\)/);
+  assert.match(await choose(again, PLAY), /act=ok/);
+  bridge.down = true;
+  assert.match(await page(again), /‹b›play‹\/b›/, "as last known when Rex doesn't answer");
+});
+
+test("agents: changing the Rex session doesn't let go of a task whose agent is in the one before", async (t) => {
+  let at = Date.parse("2026-12-30T10:00:00Z");
+  const bridge = fakeRex();
+  const d = await start(t, { rex: { agents: ["claude"], bridge }, now: () => at });
+  await choose(d, WORK);
+  await d.act({ command: "packs tasks", actionId: "create", op: "tasks.create", version: "list", field_title: "Mend", field_kind: "task", field_priority: "normal", field_repo: "acme/shop" });
+  const offered = () => d.host.current().get("packs tasks show T-1")!.actions?.find((x) => x.op === "tasks.start_agent");
+  const a = offered()!;
+  await d.act({ command: "packs tasks show T-1", actionId: a.id, op: a.op, version: a.version, field_harness: "claude" });
+  assert.equal(bridge.opened.length, 1);
+
+  bridge.others.push(bridge.panes.pop()!.rexLabel!);
+  await choose(d, PLAY);
+  at += 120_000;
+  const settle = async () => { await d.host.refresh("agents"); await d.host.refresh("tasks"); };
+  await settle();
+  assert.ok(!offered(), "its agent is still at it");
+  const { labels } = bridge;
+  bridge.others.length = 0;
+  bridge.labels = async () => { throw new Error("Rex did not answer."); };
+  await settle();
+  assert.ok(!offered(), "not knowing isn't being gone");
+  bridge.labels = labels;
+  await settle();
+  assert.ok(offered(), "let go once its pane is gone everywhere");
 });
 
 test("Git history that can't be read shows as failed, and a repo before its first commit as empty", async (t) => {

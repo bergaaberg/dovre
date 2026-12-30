@@ -16,6 +16,7 @@ export type {
   AgentTurnRecord,
   LaunchResult,
   LaunchTarget,
+  RexChoice,
 } from "./agents/types.ts";
 export { agentStreamBlock } from "./agents/stream.ts";
 export {
@@ -28,4 +29,6 @@ export {
   guardInteractiveLaunch,
   normalizeAgentState,
   projectAgentPack,
+  rexName,
+  sessionAction,
 } from "./agents/lifecycle.ts";

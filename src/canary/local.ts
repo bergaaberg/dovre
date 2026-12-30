@@ -2,7 +2,7 @@
  * Dovre 2.0 on your own machine, for an instance: its packs, its checkouts and its code host, with
  * nothing made up. (`scripts/canary-live.ts` is the harness for trying core itself, with samples.)
  *
- * What isn't set up isn't shown: no token, no pull requests or deploys; no Rex session, no agents.
+ * What isn't set up isn't shown: no token, no pull requests or deploys; no `rex`, no agents.
  * Without any repo to follow it still starts, with a Setup page that says what's missing.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
@@ -26,6 +26,7 @@ import { RESERVED } from "./instance.ts";
 import { createPackRuntime } from "./pack-runtime.ts";
 import { createAgentTools } from "./agent-tools.ts";
 import { type AgentBridge, createLocalAgents } from "./local-agents.ts";
+import { createRexSession } from "./rex-session.ts";
 import { createRunKeys } from "./run-keys.ts";
 import { d1Kv } from "./persistence.ts";
 import { plainPage } from "./plain-page.ts";
@@ -50,14 +51,14 @@ export type LocalOptions = {
   /** The repos to read pull requests, issues and deploys from; the checkouts used last otherwise. */
   repos?: readonly string[];
   /**
-   * The Rex session to show agents from and start them in, by its name or id; without it there are
-   * none. Only the agents on the PATH are offered.
+   * Shows agents running in Rex, and starts them there; without it there are none. Which Rex session is
+   * chosen on the Agents page. Only the agents on the PATH are offered.
    *
    * `toolsCli`: the command agents reach Dovre's tools with, for a machine where they can't be given an MCP
    * server. It's run as `<toolsCli> <tool> --<argument> <value>`, and calls `DOVRE_MCP_URL` with the key in
    * the file `DOVRE_MCP_TOKEN_FILE`.
    */
-  rex?: { session: string; client?: string; agents?: readonly AgentHarness[]; bridge?: AgentBridge; toolsCli?: string };
+  rex?: { client?: string; agents?: readonly AgentHarness[]; bridge?: AgentBridge; toolsCli?: string };
   /** The packs' settings. */
   env?: Record<string, string | undefined>;
   /** Its own database file; in memory without one. Never one an older Dovre uses. */
@@ -167,9 +168,11 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     : undefined;
   const toolsCli = opts.rex?.toolsCli;
   const taskTools = (harness: string) => (toolsCli ? { command: toolsCli } : takesTools(harness));
+  const rexSession = await createRexSession(kv);
   const agents = opts.rex && keys
     ? createLocalAgents({
-        bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: opts.rex.session, client: opts.rex.client, host: forgeHost }),
+        bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: rexSession.names, client: opts.rex.client, host: forgeHost }),
+        session: rexSession,
         installed: opts.rex.agents ?? installedAgents(),
         checkouts,
         tasks,
@@ -214,6 +217,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     loadSessions: agents?.load,
     rexAgents: agents?.installed,
     rexControlEnabled: Boolean(agents?.installed.length),
+    ...(agents ? { rexSession: { shown: agents.shown, fresh: () => agents.choice(true) } } : {}),
     refreshMs: opts.refreshMs ?? 0,
     timeZone: opts.timeZone,
     label: opts.label ?? (setup ? "No repos yet" : undefined),

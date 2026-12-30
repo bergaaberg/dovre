@@ -6,11 +6,12 @@
  * never streams raw terminal output or exposes arbitrary shell commands.
  */
 import { logAction } from "../../actions/deploys.ts";
-import type { InteractiveTask } from "../../bridge/rex.ts";
+import type { InteractiveTask, RexSessionName } from "../../bridge/rex.ts";
 import type { D1 } from "../../db.ts";
 import { owns } from "../../owners.ts";
 import type { ActionDescriptor, TableRow } from "../blocks.ts";
 import type { Pack, Entry } from "../pack.ts";
+import { plain } from "../pack-ui.ts";
 import type { AttentionItem, PackContribution } from "../projections.ts";
 import { agentStreamBlock } from "./stream.ts";
 import {
@@ -23,6 +24,7 @@ import {
   type AgentSessionRecord,
   type LaunchResult,
   type LaunchTarget,
+  type RexChoice,
 } from "./types.ts";
 
 const REPO_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
@@ -102,6 +104,31 @@ export function classifyAgentAction(
   return { mode: "start", label, version };
 }
 
+/** What a session is called, or its id: a name can be empty, and anything at all. */
+export const rexName = (s: RexSessionName) => plain(s.label, 80).trim() || plain(s.id, 80);
+
+/** Which Rex session agents run in. Undefined when Rex has told of none. */
+export function sessionAction({ choices, chosen, gone }: RexChoice): ActionDescriptor | undefined {
+  if (!choices.length) return undefined;
+  const twice = (s: RexSessionName) => choices.filter((c) => rexName(c) === rexName(s)).length > 1;
+  return {
+    id: "rex-session",
+    op: "agents.session",
+    label: chosen ? "Change Rex session" : "Choose Rex session",
+    question: "Which Rex session should agents run in?",
+    writeKind: "agents.session",
+    version: "session",
+    ...(chosen && !gone ? {} : { tone: "accent" as const }),
+    fields: [{
+      name: "session",
+      label: "Rex session",
+      kind: "select",
+      defaultValue: chosen && !gone ? chosen.id : choices[0]!.id,
+      options: choices.slice(0, 50).map((s) => ({ value: s.id, label: twice(s) ? `${rexName(s)} (${s.id.slice(-6)})` : rexName(s) })),
+    }],
+  };
+}
+
 /** Project agent sessions into a composable Pack and Now/Today PackContribution. */
 export function projectAgentPack(
   sessions: readonly AgentSessionRecord[],
@@ -110,6 +137,8 @@ export function projectAgentPack(
     controlEnabled?: boolean;
     harnesses?: readonly AgentHarness[];
     defaultRepo?: string;
+    /** Where the Rex session is chosen on this page. */
+    rex?: RexChoice;
   },
 ): { pack: Pack; contribution: PackContribution } {
   const controlEnabled = opts?.controlEnabled !== false;
@@ -186,7 +215,9 @@ export function projectAgentPack(
     summary: `${s.title} · ${s.repo} · ${AGENT_STATE_LABEL[s.state]}`,
   }));
 
-  const pageActions: ActionDescriptor[] = controlEnabled
+  const rex = opts?.rex;
+  const choose = rex && sessionAction(rex);
+  const starts: ActionDescriptor[] = controlEnabled && (!rex || (rex.chosen && !rex.gone))
     ? [{
         id: "start-session",
         op: "agents.start",
@@ -204,6 +235,7 @@ export function projectAgentPack(
         }],
       }]
     : [];
+  const pageActions = [...starts, ...(choose ? [choose] : [])];
 
   const pack: Pack = {
     id: "agents",
@@ -215,6 +247,13 @@ export function projectAgentPack(
     page: {
       ...(pageActions.length ? { actions: pageActions } : {}),
       blocks: [
+        ...(rex ? [{
+          kind: "properties" as const,
+          title: "Rex",
+          fields: [rex.chosen
+            ? { label: "Session", value: rex.gone ? `${rexName(rex.chosen)} (not found in Rex)` : rexName(rex.chosen), ...(rex.gone ? { tone: "warn" as const } : {}) }
+            : { label: "Session", value: rex.choices.length ? "Not chosen yet" : "Not chosen yet, and Rex has told of none", tone: "warn" as const }],
+        }] : []),
         {
           kind: "metrics",
           title: "Agent lifecycle",

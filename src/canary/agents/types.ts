@@ -1,3 +1,4 @@
+import type { RexSessionName } from "../../bridge/rex.ts";
 import type { StreamRole, Tone } from "../blocks.ts";
 
 export type AgentTurnRecord = {
@@ -94,3 +95,10 @@ export const AGENT_STATE_ORDER: readonly AgentLifecycleState[] = [
   "disconnected",
   "ended",
 ];
+
+/** The Rex sessions there are, and the one agents run in. `gone`: Rex doesn't have it now. */
+export type RexChoice = {
+  choices: readonly RexSessionName[];
+  chosen?: RexSessionName;
+  gone?: boolean;
+};

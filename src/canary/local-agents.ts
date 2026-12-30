@@ -3,16 +3,17 @@
  * handing one a task. The bridge chooses every command and folder; a page only picks among them.
  */
 import { realpath } from "node:fs/promises";
-import { type InteractiveTask, type rexBridge, takesTools } from "../bridge/rex.ts";
+import { type InteractiveTask, type rexBridge, type RexSessionName, takesTools } from "../bridge/rex.ts";
 import type { UnreadPane } from "../bridge/rex-activity.ts";
 import type { ActionInput, ActionResult } from "./actions.ts";
-import { type AgentHarness, type AgentSessionRecord, mapRexSessionRecord } from "./agents.ts";
+import { type AgentHarness, type AgentSessionRecord, mapRexSessionRecord, type RexChoice, rexName } from "./agents.ts";
 import type { CheckoutTarget } from "./host.ts";
 import { plain } from "./pack-ui.ts";
+import type { RexSessionChoice } from "./rex-session.ts";
 import type { RunKeys } from "./run-keys.ts";
 import { type RexLaunchRequest, taskLabel, type TasksStore } from "./tasks.ts";
 
-export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "sessions">;
+export type AgentBridge = Pick<ReturnType<typeof rexBridge>, "interactive" | "sessions" | "choices" | "labels">;
 
 /** How long a pane may take to show up before its task counts as let go. */
 const GRACE = 90_000;
@@ -37,10 +38,14 @@ const record = (raw: Parameters<typeof mapRexSessionRecord>[0], label?: string):
   };
 };
 
+const NOT_CHOSEN = "Choose a Rex session on the Agents page first.";
+
 const why = (err: unknown) => (err instanceof Error ? err.message : "Rex did not answer.");
 
 export function createLocalAgents(o: {
   bridge: AgentBridge;
+  /** The Rex session chosen on the Agents page. */
+  session: RexSessionChoice;
   installed: readonly AgentHarness[];
   checkouts: readonly CheckoutTarget[];
   tasks: TasksStore;
@@ -53,6 +58,7 @@ export function createLocalAgents(o: {
   const { keys } = o.tools;
   const began = o.now();
   let last: readonly AgentSessionRecord[] = [];
+  let choices: readonly RexSessionName[] = [];
 
   /** A pane Rex has but couldn't tell us about: as last seen, or as its label says, and doing who knows what. */
   function unreadSession({ pane, label }: UnreadPane): AgentSessionRecord | undefined {
@@ -68,6 +74,12 @@ export function createLocalAgents(o: {
   /** A task is let go when the pane its agent ran in is gone, so it can be started again. */
   async function settle(sessions: readonly AgentSessionRecord[], unread: readonly UnreadPane[]) {
     const { tasks, runs } = await o.tasks.list(o.viewer);
+    let everywhere: Promise<string[] | undefined> | undefined;
+    /** Its pane may be in a session chosen before this one. Undefined when Rex couldn't say. */
+    const open = async (label: string, repo: string) => {
+      const labels = await (everywhere ??= o.bridge.labels().catch(() => undefined));
+      return labels?.some((l) => targetOf(l).targetRef === label && LABEL.exec(l)![1]!.toLowerCase() === shortName(repo));
+    };
     for (const run of runs) {
       if (run.status !== "starting" && run.status !== "running") continue;
       const task = tasks.find((t) => t.id === run.taskId);
@@ -77,6 +89,7 @@ export function createLocalAgents(o: {
       if (unread.some((p) => targetOf(p.label).targetRef === label && LABEL.exec(p.label!)![1]!.toLowerCase() === shortName(run.repo))) continue;
       const here = sessions.some((s) => s.targetRef === label && s.repo === run.repo.toLowerCase());
       const status = here ? "running" : o.now() - (run.startedAt ?? 0) > GRACE ? "done" : run.status;
+      if (status === "done" && (await open(label, run.repo)) !== false) continue;
       // It may have been handed back while Rex was answering.
       if (status === run.status || !(await o.tasks.moveRun(task.id, [run.status], status))) continue;
       if (status !== "done") continue;
@@ -87,6 +100,12 @@ export function createLocalAgents(o: {
 
   /** Throws when Rex doesn't answer, so the page says that and not that nothing runs. */
   async function load(): Promise<AgentSessionRecord[]> {
+    choices = await o.bridge.choices();
+    if (!o.session.get()) {
+      last = [];
+      await settle([], []);
+      return [];
+    }
     const unread: UnreadPane[] = [];
     const read = (await o.bridge.sessions((p) => unread.push(p))).map((s) => record({ ...s, updatedAt: s.statusSince ?? began }, s.rexLabel));
     const sessions = [...read, ...unread.map(unreadSession).filter((s) => s !== undefined)];
@@ -106,12 +125,34 @@ export function createLocalAgents(o: {
     }
   }
 
+  /** `fresh`: asks Rex again, and says what it said last when it doesn't answer. */
+  async function choice(fresh = false): Promise<RexChoice> {
+    if (fresh) choices = await o.bridge.choices().catch(() => choices);
+    return shown();
+  }
+  function shown(): RexChoice {
+    const chosen = o.session.get();
+    const called = chosen?.label ? choices.filter((s) => s.label === chosen.label) : [];
+    const there = chosen && (choices.find((s) => s.id === chosen.id) ?? (called.length === 1 ? called[0] : undefined));
+    return { choices, ...(chosen ? { chosen: there ?? chosen, gone: !there } : {}) };
+  }
+
   const harnessOf = (name: string | undefined) => o.installed.find((h) => h === name);
 
   return {
     installed: o.installed,
     load,
+    choice,
+    shown,
     async act(input: ActionInput, active: CheckoutTarget | undefined): Promise<ActionResult> {
+      if (input.op === "agents.session") {
+        const { choices: now } = await choice(true);
+        const picked = now.find((s) => s.id === input.fields.session);
+        if (!picked) return { ok: false, message: "That Rex session is gone." };
+        await o.session.set(picked);
+        return { ok: true, message: `Agents now run in ${rexName(picked)}.` };
+      }
+      if (!o.session.get()) return { ok: false, message: NOT_CHOSEN };
       if (input.op === "agents.start") {
         const agent = harnessOf(input.fields.harness);
         if (!agent) return { ok: false, message: "That agent isn't installed here." };
@@ -127,6 +168,7 @@ export function createLocalAgents(o: {
     },
     /** Hands over the task's own text. Its number is Dovre's, and never an issue's. */
     async launchTask(req: RexLaunchRequest): Promise<{ ok: boolean; message: string }> {
+      if (!o.session.get()) return { ok: false, message: NOT_CHOSEN };
       const agent = harnessOf(req.harness);
       if (!agent) return { ok: false, message: "That agent isn't installed here." };
       const task = { kind: "task" as const, id: taskLabel(req.task.id, req.task.kind), prompt: req.prompt, agent };

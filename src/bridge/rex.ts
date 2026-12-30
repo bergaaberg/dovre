@@ -51,7 +51,10 @@ const run: Run = async (bin, args, cwd) => {
   }
 };
 
-export function rexBridge(o: { codeDir: string; owners: string; session: string; client?: string; host?: string; run?: Run }) {
+export type RexSessionName = { id: string; label: string };
+
+/** `session`: its name or id. As a function, what to look for now, the first that's there: none is nothing chosen. */
+export function rexBridge(o: { codeDir: string; owners: string; session: string | (() => readonly string[]); client?: string; host?: string; run?: Run }) {
   const host = o.host ?? "github.com";
   const command = o.run ?? run;
   const active = new Set<string>();
@@ -72,11 +75,19 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
     return trees.filter((tree) => tree !== undefined).slice(0, 100);
   };
 
+  const named = async (root: string) =>
+    (JSON.parse(await rex(root, "ls", "--json")) as { sessions: { session_id: string; label?: string }[] | null }).sessions ?? [];
+
   const sessionId = async (root: string) => {
-    const { sessions } = JSON.parse(await rex(root, "ls", "--json")) as { sessions: { session_id: string; label: string }[] | null };
-    const matches = (sessions ?? []).filter((s) => s.label === o.session || s.session_id === o.session);
-    if (matches.length !== 1) throw new Error("The configured Rex session must exist and have a unique name.");
-    return matches[0]!.session_id;
+    const wanted = typeof o.session === "string" ? [o.session] : o.session();
+    if (!wanted.length) throw new Error("No Rex session is chosen.");
+    const sessions = await named(root);
+    for (const name of wanted) {
+      const matches = sessions.filter((s) => s.label === name || s.session_id === name);
+      if (matches.length === 1) return matches[0]!.session_id;
+      if (matches.length) break;
+    }
+    throw new Error("The configured Rex session must exist and have a unique name.");
   };
 
   const find = async (root: string, label: string, known?: string) => {
@@ -221,7 +232,17 @@ export function rexBridge(o: { codeDir: string; owners: string; session: string;
     const root = await realpath(o.codeDir);
     return activity(root, true).list(await sessionId(root), unread);
   };
-  return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list(), interactive, sessions });
+  /** The sessions there are to choose from. */
+  const choices = async (): Promise<RexSessionName[]> =>
+    (await named(await realpath(o.codeDir))).map((s) => ({ id: s.session_id, label: s.label ?? "" }));
+  /** What the panes are called in every session, not only the chosen one. Throws when one can't be read. */
+  const labels = async (): Promise<string[]> => {
+    const root = await realpath(o.codeDir);
+    const lists = await Promise.all((await named(root)).map(async (s) =>
+      (JSON.parse(await rex(root, "block", "ls", "-s", s.session_id, "--json")) as { blocks?: { label?: string }[] | null }).blocks ?? []));
+    return lists.flat().flatMap((b) => (b.label ? [b.label] : []));
+  };
+  return Object.assign(answer, { activity: async () => activity(await realpath(o.codeDir)).list(), interactive, sessions, choices, labels });
 }
 
 export type Agent = "claude" | "codex" | "agy";
