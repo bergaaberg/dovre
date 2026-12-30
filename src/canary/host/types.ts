@@ -8,11 +8,9 @@ import type { PackRuntime } from "../pack-runtime.ts";
 import type { CommandEngine } from "../resolve.ts";
 import type { Plugin } from "../plugin.ts";
 import type { SourceStatus, WorkspaceScope } from "../snapshot.ts";
-import type { TaskRecord, TaskRunRecord, TasksEngine } from "../tasks.ts";
+import type { TasksData, TasksEngine } from "../tasks.ts";
 
-export type TasksPayload = {
-  tasks: TaskRecord[];
-  runs: TaskRunRecord[];
+export type TasksPayload = Pick<TasksData, "tasks" | "runs"> & Partial<TasksData> & {
   blockedIds?: ReadonlySet<number>;
 };
 

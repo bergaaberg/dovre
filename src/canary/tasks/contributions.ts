@@ -3,6 +3,7 @@
  * Strictly excludes private tasks so they never leak into shared feeds or counts.
  */
 import type { ActivityItem, AttentionItem, PackContribution } from "../projections.ts";
+import { localDayKey } from "../projections/calendar.ts";
 import {
   STAGE_LABEL,
   isOpenTask,
@@ -18,11 +19,13 @@ export function tasksContributions(input: {
   runs?: readonly TaskRunRecord[];
   blockedIds?: ReadonlySet<number>;
   now?: number;
+  /** Whose day it is that decides what's overdue. */
+  timeZone?: string;
   stale?: boolean;
   error?: string | null;
 }): PackContribution {
   const now = input.now ?? Date.now();
-  const todayIso = new Date(now).toISOString().slice(0, 10);
+  const todayIso = localDayKey(now, input.timeZone ?? "UTC");
   const blockedIds = input.blockedIds ?? new Set<number>();
   const shared = input.tasks.filter((t) => !t.private);
   const sharedIds = new Set(shared.map((t) => t.id));

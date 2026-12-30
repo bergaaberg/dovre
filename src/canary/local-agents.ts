@@ -73,7 +73,9 @@ export function createLocalAgents(o: {
       if (unread.some((p) => targetOf(p.label).targetRef === label && LABEL.exec(p.label!)![1]!.toLowerCase() === shortName(run.repo))) continue;
       const here = sessions.some((s) => s.targetRef === label && s.repo === run.repo.toLowerCase());
       const status = here ? "running" : o.now() - (run.startedAt ?? 0) > GRACE ? "done" : run.status;
-      if (status !== run.status) await o.tasks.upsertRun({ ...run, status, updatedAt: o.now() });
+      if (status === run.status) continue;
+      await o.tasks.upsertRun({ ...run, status, updatedAt: o.now() });
+      if (status === "done") await o.tasks.log(task.id, `The session with ${run.agent} is closed`, o.viewer);
     }
   }
 

@@ -5,7 +5,7 @@
 // Input:
 //   Line 1: TASKS
 //   Line 2: <viewer_lower>\t<status>\t<kind>\t<stage>\t<sort>\t<limit_or_empty>\t<include_closed:0|1>
-//   Lines 3+: T\t<idx>\t<id>\t<kind>\t<status>\t<priority>\t<due>\t<private:0|1>\t<created_by_lower>\t<updated_at>\t<run_status>\t<blocked:0|1>
+//   Lines 3+: T\t<idx>\t<id>\t<kind>\t<status>\t<priority>\t<due>\t<private:0|1>\t<created_by_lower>\t<updated_at>\t<run_status>\t<blocked:0|1>\t<rank_in_own_order>
 // Output:
 //   COUNTS\t<open>\t<review>\t<running>\t<ready>\t<blocked>\t<inbox>\t<done>\t<private>
 //   ROW\t<idx>\t<stage>
@@ -65,6 +65,7 @@ struct TaskEntry<'a> {
     priority: &'a str,
     due: &'a str,
     updated_at: i64,
+    rank: i64,
 }
 
 pub(crate) fn exec(input: &str) -> String {
@@ -128,6 +129,7 @@ fn do_tasks(rest: &str) -> String {
         let updated_at = parts[9].parse::<i64>().unwrap_or(0);
         let run_status = parts[10];
         let blocked = parts[11] == "1";
+        let rank = parts.get(12).and_then(|p| p.parse::<i64>().ok()).unwrap_or(0);
 
         if is_private && !created_by.eq_ignore_ascii_case(&viewer) {
             continue;
@@ -171,6 +173,7 @@ fn do_tasks(rest: &str) -> String {
             priority,
             due,
             updated_at,
+            rank,
         });
     }
 
@@ -183,6 +186,7 @@ fn do_tasks(rest: &str) -> String {
             }
             "stage" => stage_rank(a.stage).cmp(&stage_rank(b.stage)),
             "updated" => b.updated_at.cmp(&a.updated_at),
+            "own" => a.rank.cmp(&b.rank),
             _ => priority_rank(a.priority).cmp(&priority_rank(b.priority)),
         };
         ord.then_with(|| b.updated_at.cmp(&a.updated_at))
@@ -237,6 +241,12 @@ mod tests {
 
         let due_out = exec(&payload.replace("\tpriority\t\t0\n", "\tdue\t2\n"));
         assert_eq!(&due_out.lines().collect::<Vec<_>>()[1..], &["ROW\t1\trunning", "ROW\t0\tready"]);
+
+        let own = payload
+            .replace("\tpriority\t\t0\n", "\town\t\t0\n")
+            .replace("\t100\t\t0\n", "\t100\t\t0\t2\n")
+            .replace("\t150\thanded-off\t0\n", "\t150\thanded-off\t0\t1\n");
+        assert_eq!(&exec(&own).lines().collect::<Vec<_>>()[1..], &["ROW\t1\trunning", "ROW\t3\treview", "ROW\t0\tready"]);
 
         let closed_out = exec(&payload.replace("\tpriority\t\t0\n", "\tupdated\t\t1\n"));
         assert_eq!(closed_out.lines().nth(1), Some("ROW\t4\tdone"));
