@@ -19,14 +19,21 @@ export const MOTION_CSS = String.raw`
 /* The theme switch: one short fade of the whole page, which can still be pressed under it. */
 ::view-transition { pointer-events: none; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+/* On its way to another page. It says so only when that takes a while: a line that flashes by is noise. */
+.cx header, #cx-sheet .cx-tools { position: relative; }
+.cx[data-going] header::after, #cx-sheet[aria-busy] .cx-tools::after { content: ""; position: absolute; z-index: 5; inset: auto 0 0; height: 2px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--cx-accent), transparent) 0 0 / 40% 100% no-repeat color-mix(in srgb, var(--cx-accent) 22%, transparent); animation: cx-late .2s .25s backwards; }
 @media (prefers-reduced-motion: no-preference) {
+  .cx[data-going] header::after, #cx-sheet[aria-busy] .cx-tools::after { animation: cx-late .2s .25s backwards, cx-going 1.2s ease-in-out infinite; }
   .cx .cx-stream-entry[data-ridge="trail"]::after { animation: cx-trail .65s cubic-bezier(.2,.75,.22,1); }
   .cx [data-ridge="beacon"] { position: relative; }
   .cx [data-ridge="beacon"]::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid currentColor; border-radius: inherit; animation: cx-beacon 1.15s ease-out forwards; }
 }
+@keyframes cx-late { from { opacity: 0; } }
+@keyframes cx-going { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 @keyframes cx-trail { from { transform: translateY(-24px); opacity: 0; } 65% { box-shadow: 0 0 0 5px var(--cx-accent-wash); } }
 @keyframes cx-beacon { 0% { opacity: 0; } 20% { opacity: 1; } 100% { inset: -14px; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
+  .cx[data-going] header::after, #cx-sheet[aria-busy] .cx-tools::after { background: var(--cx-accent); opacity: .7; }
   .cx canvas[data-ridge] { display: none; }
   .cx header strong:has(canvas[data-ridge]) svg { visibility: visible; }
 }

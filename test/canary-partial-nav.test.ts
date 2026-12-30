@@ -19,6 +19,9 @@ test("/canary.js includes progressive partial-swap handling for desktop inspecto
   assert.match(js, /preserveScroll/);
   assert.match(js, /window\.scrollTo/);
   assert.match(js, /cx-stream-log/);
+  // A press that was overtaken by another must not load its own page: each looks at its own signal.
+  assert.doesNotMatch(js, /navController\.signal/);
+  assert.match(js, /if \(navController === mine\) delete root\.dataset\.going/);
 });
 
 test("Workspace views expose stable partial-swap landmarks without inline styles", () => {
