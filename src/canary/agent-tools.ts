@@ -74,6 +74,8 @@ export function createAgentTools(o: {
   log: (line: string) => void;
 }) {
   const { store, keys } = o;
+  /** The runs that have said they took their task, so asking again adds no line. */
+  const took = new Set<string>();
 
   /** The tasks as the pages show them, without anyone's private ones. */
   async function shared() {
@@ -89,8 +91,10 @@ export function createAgentTools(o: {
   }
 
   async function claim(run: Run, task: TaskRecord): Promise<Answer> {
-    // The run is saved once Rex has answered, which may be after this.
-    if (await store.moveRun(task.id, ["starting"], "running")) {
+    // The run is saved once Rex has answered, which may be after this, and the sessions may have it as running already.
+    await store.moveRun(task.id, ["starting"], "running");
+    if (!took.has(run.id)) {
+      took.add(run.id);
       await store.log(task.id, `${run.agent} took it`, run.agent);
       await o.refresh();
     }

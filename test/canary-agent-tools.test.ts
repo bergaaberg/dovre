@@ -127,6 +127,16 @@ test("all the way: started, taken, handed back with a pull request, and the task
   assert.doesNotMatch(JSON.stringify([log, h.lines]), /spring|dvr_/);
 });
 
+test("the task says it's taken once, also when its session was seen first", async (t) => {
+  const h = await begin(t);
+  await h.store().create(task("One"), "local");
+  const { key } = await h.start(1);
+  await h.settle();
+  assert.equal((await h.store().getRun(1))!.status, "running");
+  for (let i = 0; i < 2; i++) assert.ok(!(await h.call(key, "tasks_claim", { id: "T-1" })).bad);
+  assert.equal((await h.store().list("local")).activity.filter((e) => e.text === "claude took it").length, 1);
+});
+
 test("the address answers only an agent on this machine, with a key that's right", async (t) => {
   const h = await begin(t);
   await h.store().create(task("One"), "local");
