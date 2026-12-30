@@ -66,7 +66,7 @@ test("its page has the script and the styles as files of Dovre's own, and nobody
 
   assert.equal((await d.get(script, {})).status, 404, "not without the cookie");
   for (const path of ["/apps/draw/nope.js", "/apps/draw", "/apps/tasks/x.js", "/apps/draw/constructor"]) assert.equal((await d.get(path)).status, 404, path);
-  for (const q of ["packs+draw&mode=terminal", "packs+tasks", "now"]) assert.doesNotMatch(await (await d.get(`/?q=${q}`)).text(), /class="cx-app"/, q);
+  for (const q of ["packs+draw&mode=terminal", "packs+tasks+list+--sort+due", "now"]) assert.doesNotMatch(await (await d.get(`/?q=${q}`)).text(), /class="cx-app"/, q);
 });
 
 test("a call answers with each value as it comes, and what's thrown stays in the log", async (t) => {

@@ -135,9 +135,10 @@ function subtasksSaid(before: readonly Subtask[], after: readonly { id?: number;
   const fresh = after.filter((s) => s.id === undefined);
   const ticked = after.filter((s) => s.id !== undefined && s.done && !was.get(s.id)!.done);
   const back = after.filter((s) => s.id !== undefined && !s.done && was.get(s.id)!.done);
+  const renamed = after.filter((s) => s.id !== undefined && s.title !== was.get(s.id)!.title);
   const gone = before.filter((s) => !after.some((a) => a.id === s.id));
   const say = (verb: string, list: readonly { title: string }[]) => (list.length === 0 ? [] : [`${verb} ${list.length === 1 ? quoted(list[0]!.title) : `${list.length} subtasks`}`]);
-  return [...say("Added", fresh), ...say("Finished", ticked), ...say("Reopened", back), ...say("Removed", gone)].join(", ") || "Subtasks put in another order";
+  return [...say("Added", fresh), ...say("Finished", ticked), ...say("Reopened", back), ...say("Renamed", renamed), ...say("Removed", gone)].join(", ") || "Subtasks put in another order";
 }
 
 export type TaskPrefs = { sort?: TaskSort; stage?: TaskStage };
@@ -282,12 +283,12 @@ export function createTasksStore(db: D1, opts?: { kv?: KvStore; now?: () => numb
   }
 
   /**
-   * Makes `items` the task's subtasks, in that order. One with the same title as before is the same
-   * subtask. `version` is `subtasksVersion` of what the list was made from.
+   * Makes `items` the task's subtasks, in that order. One with the `id` of a subtask is that one, and
+   * without an id one with the same title as before is. `version` is `subtasksVersion` of what the list was made from.
    */
   async function setSubtasks(
     taskId: number,
-    items: readonly { title: string; done: boolean }[],
+    items: readonly { id?: number; title: string; done: boolean }[],
     viewer: string | null | undefined,
     version?: string,
   ): Promise<Written<Subtask[]>> {
@@ -295,21 +296,23 @@ export function createTasksStore(db: D1, opts?: { kv?: KvStore; now?: () => numb
     if (!(await get(taskId, viewer))) return { ok: false, why: "missing" };
     const before = await subtasksOf(taskId);
     if (version !== undefined && subtasksVersion(before) !== version) return { ok: false, why: "changed" };
+    const known = new Set(items.map((i) => i.id));
     const left = [...before];
     const after = items.map((item) => {
       const title = atMost("A subtask", cleanLine(item.title), TASK_LIMITS.title);
       if (!title) throw new TaskRefused("A subtask needs some words.");
-      const i = left.findIndex((s) => s.title === title);
+      let i = item.id === undefined ? -1 : left.findIndex((s) => s.id === item.id);
+      if (i < 0) i = left.findIndex((s) => s.title === title && !known.has(s.id));
       const same = i < 0 ? undefined : left.splice(i, 1)[0];
       return { ...(same ? { id: same.id } : {}), title, done: item.done };
     });
-    if (after.length === before.length && after.every((s, i) => s.id === before[i]!.id && s.done === before[i]!.done)) return { ok: true, value: before };
+    if (after.length === before.length && after.every((s, i) => s.id === before[i]!.id && s.title === before[i]!.title && s.done === before[i]!.done)) return { ok: true, value: before };
     await db.batch([
       ...left.map((s) => db.prepare("DELETE FROM tasks_subtasks WHERE id = ?").bind(s.id)),
       ...after.map((s, i) =>
         s.id === undefined
           ? db.prepare("INSERT INTO tasks_subtasks (task_id, title, done, position) VALUES (?, ?, ?, ?)").bind(taskId, s.title, s.done, i)
-          : db.prepare("UPDATE tasks_subtasks SET done = ?, position = ? WHERE id = ?").bind(s.done, i, s.id),
+          : db.prepare("UPDATE tasks_subtasks SET title = ?, done = ?, position = ? WHERE id = ?").bind(s.title, s.done, i, s.id),
       ),
     ]);
     await log(taskId, subtasksSaid(before, after), viewer);

@@ -113,21 +113,22 @@ function repoFrom(value: string | undefined, owners: string): string | undefined
   return repoIn(owners, value) || undefined;
 }
 
-const BULK_ALLOWED = new Set<TaskStatus>(["done", "next", "dropped"]);
-
 const harnessesOf = (deps: TaskActionDeps) => (deps.harnesses?.length ? deps.harnesses : ["codex", "claude", "agy"]);
 
 /** The starts under way, by task: Rex takes a moment to answer, and the run is saved after that. */
 const starting = new WeakMap<TasksStore, Map<number, Promise<ActionResult>>>();
 
+const ACTIVE: ActionResult = { ok: false, message: "An agent run is already active for this task." };
+async function isRunning(id: number, deps: TaskActionDeps): Promise<boolean> {
+  const run = await deps.store.getRun(id);
+  return run?.status === "starting" || run?.status === "running";
+}
+
 async function startAgent(task: TaskRecord, input: ActionInput, deps: TaskActionDeps): Promise<ActionResult> {
   const now = deps.now ?? Date.now;
   const harnesses = harnessesOf(deps);
   const lbl = taskLabel(task.id, task.kind);
-  const existingRun = await deps.store.getRun(task.id);
-  if (existingRun && (existingRun.status === "starting" || existingRun.status === "running")) {
-    return { ok: false, message: "An agent run is already active for this task." };
-  }
+  if (await isRunning(task.id, deps)) return ACTIVE;
   const repo = repoIn(deps.owners, task.repo);
   if (!repo) return { ok: false, message: "Task repository is outside REPO_OWNERS." };
   const harness = (input.fields.harness ?? harnesses[0]).trim();
@@ -146,6 +147,7 @@ async function startAgent(task: TaskRecord, input: ActionInput, deps: TaskAction
     updatedAt: at,
   });
   await deps.store.log(task.id, `Handed to ${harness}`, deps.viewer);
+  await deps.store.setStatus(task.id, "doing", deps.viewer);
   return { ok: true, message: launched.message ?? `Starting ${harness} agent on ${lbl} in ${repo}.` };
 }
 
@@ -186,32 +188,6 @@ async function run(input: ActionInput, deps: TaskActionDeps): Promise<ActionResu
     };
   }
 
-  if (input.op === "tasks.bulk_status") {
-    const target = input.fields.status as TaskStatus;
-    if (!BULK_ALLOWED.has(target)) return { ok: false, message: "Unsupported bulk status." };
-    const rawIds = (input.fields.ids ?? "").split(/[\s,]+/).filter(Boolean);
-    if (rawIds.length === 0 || rawIds.length > 50) {
-      return { ok: false, message: "Provide between 1 and 50 task IDs." };
-    }
-    const parsedIds: number[] = [];
-    for (const raw of rawIds) {
-      const id = parseTaskId(raw);
-      if (!id) return { ok: false, message: `Invalid task ID "${raw}".` };
-      if (!parsedIds.includes(id)) parsedIds.push(id);
-    }
-    const targets: TaskRecord[] = [];
-    for (const id of parsedIds) {
-      const task = await deps.store.get(id, deps.viewer);
-      if (!task) return { ok: false, message: "One or more tasks were not found." };
-      targets.push(task);
-    }
-    for (const task of targets) {
-      await deps.store.setStatus(task.id, target, deps.viewer);
-    }
-    const free = target === "next" ? "" : await canStart(parsedIds, deps);
-    return { ok: true, message: `Updated ${targets.length} task${targets.length === 1 ? "" : "s"} to ${target}.${free}` };
-  }
-
   const id = commandTaskId(input.command);
   if (!id) return { ok: false, message: "Unknown task target." };
   const task = await deps.store.get(id, deps.viewer);
@@ -226,6 +202,8 @@ async function run(input: ActionInput, deps: TaskActionDeps): Promise<ActionResu
     return { ok: true, message: res.value.length ? `${lbl}: ${done} of ${res.value.length} subtasks done.` : `${lbl} has no subtasks now.` };
   }
 
+  // Starting one moves the task to doing, so a second press would otherwise hear only that it changed.
+  if (input.op === "tasks.start_agent" && !task.private && (await isRunning(task.id, deps))) return ACTIVE;
   if (taskVersion(task) !== input.version) return { ok: false, message: CHANGED };
 
   if (input.op === "tasks.edit") {

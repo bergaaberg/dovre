@@ -111,6 +111,21 @@ subset for Previous, Next, return and mode switching. Omit the limit to see the 
 pnpm canary:cli --checkout packs commits list --limit 5 --json
 ```
 
+## Tasks on your own machine
+
+There, Workspace draws the Tasks page itself (`src/canary/tasks/app.ts`, and `page/` beside it), in place of
+the list and the board. Terminal, the CLI, a hosted Dovre and a task's own page have the blocks.
+
+- One line adds a task: `bug: Login fails #web !high fri`. A chip shows each thing that was read, and a press
+  on it turns it back into words. Shift+Enter adds notes, and lines that start with `-` become subtasks.
+- The ridge is the next two weeks. Drop a task on a day to date it, or press a day to see only that one.
+- **Needs you** is worked out from what's late, due today or handed back by an agent. Moving a task out of it
+  takes away the date that put it there.
+- Everything can be undone except starting an agent. An undo is a new write: it's logged, and it's refused when
+  someone has changed the same thing since. Delete marks a task as dropped.
+- With single keys on, `n` is a new task, `/` finds, `j` and `k` move, `s` opens the subtasks, `p` changes the
+  priority, `d` is done, `x` ticks several, `b` is the board and `z` undoes. Ctrl K still searches all of Dovre.
+
 ## Inspect a record
 
 Open a task, session, deployment or pull request. Wide screens keep the related records beside the

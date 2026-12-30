@@ -13,6 +13,7 @@ import { recentActions } from "../actions/deploys.ts";
 import { checkouts as checkoutsIn } from "../checkouts.ts";
 import { type D1, openDb } from "../db.ts";
 import { createGhe, type Deploy, loadDeploys, viewer as whoIs } from "../sources/ghe.ts";
+import type { ActionConfig } from "./actions.ts";
 import { createWorkspaceApp } from "./app.ts";
 import { installedAgents, rexBridge } from "../bridge/rex.ts";
 import { gitCommitDiff, gitLog } from "./checkout-git.ts";
@@ -31,6 +32,7 @@ import { type CommandEngine, resolver } from "./resolve.ts";
 import { createForgeService } from "./services.ts";
 import { setupPack } from "./setup.ts";
 import { createTasksEngine, createTasksStore, type TasksEngine } from "./tasks.ts";
+import { createTasksApp } from "./tasks/app.ts";
 
 export type LocalOptions = {
   packs: readonly AnyPack[];
@@ -165,6 +167,18 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     : undefined;
   if (agents && !agents.installed.length) log("No agents on the PATH (claude, codex or agy), so none can be started.");
 
+  const tasksApp = await createTasksApp({
+    store: tasks,
+    viewer: ME,
+    owners: opts.owners,
+    repos,
+    timeZone: opts.timeZone,
+    ...(agents ? { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: false } : {}),
+    refresh: async (started) => void (await Promise.all([host.refresh("tasks"), ...(started ? [host.refresh("agents")] : [])])),
+    now,
+    log,
+  });
+
   const host = await createWorkspaceHost({
     packs,
     repos,
@@ -192,6 +206,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     label: opts.label ?? (setup ? "No repos yet" : undefined),
     engine,
     tasksEngine,
+    tasksApp: tasksApp.shown,
     now,
   });
 
@@ -214,7 +229,12 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const plugins = opts.engine
     ? []
     : defaultSurfacePlugins({ markdown: wasm("markdown"), diff: wasm("diff"), logs: wasm("logs"), db: wasm("db"), json: wasm("json") });
-  const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle, files: (id, name, request) => packs.file(id, name, request, (source) => host.refresh(source)), apps: { file: packs.appFile, call: (id, name, request, done) => packs.call(id, name, request, (source) => host.refresh(source), done) } }, host, createShellPrefs(kv), undefined, plugins);
+  // An instance's pack can't be called "tasks" (`RESERVED`), so these never hide one.
+  const apps: ActionConfig["apps"] = {
+    file: (id, name) => (id === "tasks" ? tasksApp.file(name) : packs.appFile(id, name)),
+    call: (id, name, request, done) => (id === "tasks" ? tasksApp.call(name, request, done) : packs.call(id, name, request, (source) => host.refresh(source), done)),
+  };
+  const app = createWorkspaceApp(engine, opts.token, host.current(), undefined, { db, handle, files: (id, name, request) => packs.file(id, name, request, (source) => host.refresh(source)), apps }, host, createShellPrefs(kv), undefined, plugins);
 
   /**
    * A sign-in coming back from another site. The browser leaves Dovre's cookie out of that request,
