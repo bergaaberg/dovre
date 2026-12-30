@@ -20,7 +20,7 @@ const PR = "https://acme.ghe.com/acme/shop/pull/12";
 const built = existsSync("dist/canary/resolve.wasm");
 type Handed = Extract<InteractiveTask, { kind: "task" }>;
 
-async function begin(t: TestContext, more: Partial<LocalOptions> = {}) {
+async function begin(t: TestContext, more: Partial<LocalOptions> = {}, toolsCli?: string) {
   const dir = mkdtempSync(join(tmpdir(), "dovre-agent-tools-"));
   const codeDir = join(dir, "code");
   mkdirSync(join(codeDir, "shop", ".git"), { recursive: true });
@@ -49,7 +49,7 @@ async function begin(t: TestContext, more: Partial<LocalOptions> = {}) {
   };
   const open = () => createLocalWorkspace({
     packs: [], owners: "acme", forgeHost: "acme.ghe.com", codeDir, token: "secret", port: 4998, engine: fake, dbPath: join(dir, "data", "d.sqlite"),
-    rex: { session: "work", agents: ["claude", "codex", "agy"], bridge }, now: () => clock.at, log: (l) => lines.push(l), ...more,
+    rex: { session: "work", agents: ["claude", "codex", "agy"], bridge, toolsCli }, now: () => clock.at, log: (l) => lines.push(l), ...more,
   });
   let d = await open();
   const all = [d];
@@ -267,4 +267,28 @@ test("Codex gets it through the stdio bridge, and an agent that can't be given a
   await h.start(2, "agy");
   assert.equal(h.opened[1]!.tools, undefined);
   assert.doesNotMatch(h.opened[1]!.prompt, /tasks_/);
+});
+
+test("with an instance's own command every agent has the tools, and the key's file lasts as long as the run", async (t) => {
+  const h = await begin(t, {}, "node my-cli.ts");
+  for (const title of ["One", "Two"]) await h.store().create(task(title), "local");
+  const { key, file } = await h.start(1);
+  assert.equal(h.opened[0]!.tools!.cli, true);
+  assert.match(h.opened[0]!.prompt, /Run `node my-cli\.ts tasks_claim --id T-1`[^]*tasks_handoff --id T-1 --done true/);
+  assert.ok(!h.opened[0]!.prompt.includes(key));
+  assert.ok(!(await h.call(key, "tasks_claim", { id: "T-1" })).bad);
+  assert.equal(readFileSync(file, "utf8"), key, "it's read on every call");
+  await h.restart();
+  assert.ok(existsSync(file));
+  assert.ok(!(await h.call(key, "tasks_handoff", { id: "T-1", summary: "Half", done: false })).bad);
+  assert.ok(!existsSync(file), "and it goes with the run");
+
+  await h.start(1);
+  const next = readFileSync(file, "utf8");
+  assert.notEqual(next, key, "started again in the same session, it's a new key in the same place");
+  assert.equal((await h.post(key, { jsonrpc: "2.0", id: 1, method: "ping" })).status, 401);
+  assert.ok(!(await h.call(next, "tasks_handoff", { id: "T-1", summary: "All", done: true })).bad);
+
+  await h.start(2, "agy");
+  assert.match(h.opened[1]!.prompt, /tasks_claim --id T-2/);
 });

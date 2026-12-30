@@ -34,14 +34,16 @@ export type RexLaunchRequest = {
   prompt: string;
 };
 
+export type TaskTools = boolean | { command: string };
+
 export type TaskActionDeps = {
   store: TasksStore;
   viewer: string | null | undefined;
   owners: string;
   harnesses?: readonly string[];
   now?: () => number;
-  /** Whether an agent gets Dovre's `tasks_*` tools; it's told to use them unless this says no. */
-  taskTools?: (harness: string) => boolean;
+  /** Whether an agent gets Dovre's `tasks_*` tools, or the command it runs for them. It's told of them unless this says no. */
+  taskTools?: (harness: string) => TaskTools;
   launchRex?: (req: RexLaunchRequest) => Promise<{ ok: boolean; message?: string }>;
 };
 
@@ -66,14 +68,23 @@ export function taskText(task: TaskRecord, subtasks: readonly Subtask[], most = 
   return `${FENCE}\n${title}${notes}${steps}\n${FENCE}`;
 }
 
-export function taskStartPrompt(task: TaskRecord, tools = true, subtasks: readonly Subtask[] = []): string {
+export function taskStartPrompt(task: TaskRecord, tools: TaskTools = true, subtasks: readonly Subtask[] = []): string {
   const id = taskLabel(task.id, task.kind);
+  const cli = typeof tools === "object" ? tools.command : "";
   return [
     `You're picking up Dovre task ${id}. Below, between the fences, is the task as written.`,
     "",
     taskText(task, subtasks, { notes: PROMPT_NOTES, subtasks: PROMPT_SUBTASKS }),
     "",
-    ...(tools
+    ...(cli
+      ? [
+          `1. Run \`${cli} tasks_claim --id ${id}\` before editing.`,
+          "2. Make the smallest clean change and run tests.",
+          `3. Last of all, run \`${cli} tasks_handoff --id ${id} --done true --summary "What you did"\`. Say \`--done false\` if something is left, and add \`--pr\` with the address of the pull request if there is one.`,
+          "",
+          `\`${cli}\` on its own says what else it can do. If it doesn't work, do the task anyway, and say here what you did when you're done.`,
+        ]
+      : tools
       ? [
           `1. Call tasks_claim with id "${id}" before editing.`,
           "2. Make the smallest clean change and run tests.",

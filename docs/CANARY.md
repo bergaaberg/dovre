@@ -147,6 +147,10 @@ Claude Code and Codex get the tools. Agy can't be given a server for one session
 did where it runs. The same goes for a Claude Code whose company settings leave out servers they don't list: it
 warns that the server is blocked, and the task stays with the agent until its session closes.
 
+On such a machine an instance can give its agents a command instead: `rex.toolsCli` in `startLocal`. It's run as
+`<command> <tool> --<argument> <value>`, and calls the same address (`DOVRE_MCP_URL`) with the same key, from the
+file `DOVRE_MCP_TOKEN_FILE`. All agents can use it. The key's file then lasts as long as the run.
+
 ## Inspect a record
 
 Open a task, session, deployment or pull request. Wide screens keep the related records beside the

@@ -52,8 +52,12 @@ export type LocalOptions = {
   /**
    * The Rex session to show agents from and start them in, by its name or id; without it there are
    * none. Only the agents on the PATH are offered.
+   *
+   * `toolsCli`: the command agents reach Dovre's tools with, for a machine where they can't be given an MCP
+   * server. It's run as `<toolsCli> <tool> --<argument> <value>`, and calls `DOVRE_MCP_URL` with the key in
+   * the file `DOVRE_MCP_TOKEN_FILE`.
    */
-  rex?: { session: string; client?: string; agents?: readonly AgentHarness[]; bridge?: AgentBridge };
+  rex?: { session: string; client?: string; agents?: readonly AgentHarness[]; bridge?: AgentBridge; toolsCli?: string };
   /** The packs' settings. */
   env?: Record<string, string | undefined>;
   /** Its own database file; in memory without one. Never one an older Dovre uses. */
@@ -159,8 +163,10 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   });
 
   const keys = opts.rex && !setup
-    ? await createRunKeys({ db, dir: opts.dbPath ? join(dirname(opts.dbPath), "run-keys") : mkdtempSync(join(tmpdir(), "dovre-run-keys-")), url: `${origin}/mcp`, now })
+    ? await createRunKeys({ db, dir: opts.dbPath ? join(dirname(opts.dbPath), "run-keys") : mkdtempSync(join(tmpdir(), "dovre-run-keys-")), url: `${origin}/mcp`, cli: Boolean(opts.rex.toolsCli), now })
     : undefined;
+  const toolsCli = opts.rex?.toolsCli;
+  const taskTools = (harness: string) => (toolsCli ? { command: toolsCli } : takesTools(harness));
   const agents = opts.rex && keys
     ? createLocalAgents({
         bridge: opts.rex.bridge ?? rexBridge({ codeDir: opts.codeDir, owners: opts.owners, session: opts.rex.session, client: opts.rex.client, host: forgeHost }),
@@ -168,7 +174,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
         checkouts,
         tasks,
         viewer: ME,
-        tools: { url: `${origin}/mcp`, keys },
+        tools: { url: `${origin}/mcp`, keys, cli: Boolean(toolsCli) },
         now,
       })
     : undefined;
@@ -180,7 +186,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
     owners: opts.owners,
     repos,
     timeZone: opts.timeZone,
-    ...(agents ? { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: takesTools } : {}),
+    ...(agents ? { launchRex: agents.launchTask, harnesses: agents.installed, taskTools } : {}),
     refresh: async (started) => void (await Promise.all([host.refresh("tasks"), ...(started ? [host.refresh("agents")] : [])])),
     now,
     log,
@@ -220,7 +226,7 @@ export async function createLocalWorkspace(opts: LocalOptions) {
   const act = createHostedActionHandler({
     owners: opts.owners,
     tasks,
-    ...(agents ? { agents: { launchRex: agents.launchTask, harnesses: agents.installed, taskTools: takesTools } } : {}),
+    ...(agents ? { agents: { launchRex: agents.launchTask, harnesses: agents.installed, taskTools } } : {}),
     deploys: ghe
       ? { ghe, db, list: () => (host.statuses().deploys?.data as { deploys?: Deploy[] } | null)?.deploys ?? [] }
       : undefined,

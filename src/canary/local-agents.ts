@@ -47,7 +47,7 @@ export function createLocalAgents(o: {
   /** Whose tasks these are. */
   viewer: string;
   /** Dovre's tools for an agent on a task (`agent-tools.ts`). */
-  tools: { url: string; keys: RunKeys };
+  tools: { url: string; keys: RunKeys; cli?: boolean };
   now: () => number;
 }) {
   const { keys } = o.tools;
@@ -131,13 +131,13 @@ export function createLocalAgents(o: {
       if (!agent) return { ok: false, message: "That agent isn't installed here." };
       const task = { kind: "task" as const, id: taskLabel(req.task.id, req.task.kind), prompt: req.prompt, agent };
       const still = `${agent} still has ${task.id} open in Rex. Tell it there what's next.`;
-      if (!takesTools(agent)) {
+      if (!o.tools.cli && !takesTools(agent)) {
         const res = await open(req.repo, task);
         return res.resumed ? { ok: true, message: still } : res;
       }
       const key = await keys.make(req.task.id, agent).catch(() => undefined);
       if (!key) return { ok: false, message: "Dovre couldn't write the file the agent reads its key from." };
-      const res = await open(req.repo, { ...task, tools: { url: o.tools.url, keyFile: key.file } });
+      const res = await open(req.repo, { ...task, tools: { url: o.tools.url, keyFile: key.file, ...(o.tools.cli ? { cli: true } : {}) } });
       if (res.ok && !res.resumed) {
         await keys.started(key.id, req.task.id);
         return res;
